@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod scan;
+mod ui;
 mod verify;
 
 use std::process::ExitCode;
@@ -12,13 +13,15 @@ const USAGE: &str = "\
 usage: cargo xtask <task>
 
   verify   run every check; the single gate of the project
-  scan     search tracked files for secrets and forbidden markers";
+  scan     search tracked files for secrets and forbidden markers
+  ui       build the browser interface into target/ui (--release for a small file)";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);
     let result = match task.as_deref() {
         Some("verify") => verify::run(),
         Some("scan") => scan::run().map(|report| println!("{report}")),
+        Some("ui") => ui::build(std::env::args().any(|arg| arg == "--release")),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
