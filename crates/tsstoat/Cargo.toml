@@ -12,6 +12,17 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+open = "5"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tss-ipc.workspace = true
+tss-web.workspace = true
+
+[dev-dependencies]
+bytes = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+serde_json.workspace = true
+tempfile.workspace = true
+tokio-stream = "0.1"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1", features = ["process"] }
+rustix = { version = "1.1", features = ["process", "termios"] }

@@ -53,6 +53,14 @@ impl Access {
         Ok(token)
     }
 
+    /// `true` while a one-time token can still be used.
+    pub fn is_waiting(&self) -> bool {
+        self.state()
+            .bootstrap
+            .as_ref()
+            .is_some_and(|(_, created)| created.elapsed() < BOOTSTRAP_LIFETIME)
+    }
+
     /// Exchanges the one-time token. A wrong try does not consume it, or any
     /// local program could block the launch.
     pub fn exchange(&self, token: &str) -> Result<Option<SessionGrant>, getrandom::Error> {
@@ -116,9 +124,11 @@ mod tests {
         let access = Access::default();
         let token = access.new_bootstrap().unwrap();
         assert_eq!(token.len(), 64);
+        assert!(access.is_waiting());
         assert!(access.exchange("").unwrap().is_none());
         let session = access.exchange(&token).unwrap().unwrap();
         assert!(access.exchange(&token).unwrap().is_none());
+        assert!(!access.is_waiting());
         assert!(access.is_valid(session.session.expose()));
         let proof = access.proof(session.session.expose()).unwrap();
         assert_eq!(proof.expose(), session.proof.expose());
