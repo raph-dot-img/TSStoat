@@ -1,5 +1,6 @@
 //! The database behaves like a map, whatever the order of commits, failures
 //! and reopenings.
+#![allow(clippy::unwrap_used)]
 
 use std::collections::HashMap;
 

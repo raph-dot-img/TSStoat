@@ -59,9 +59,9 @@ pub fn generate(list: WordList) -> Result<SecretString> {
     getrandom::fill(random.as_mut_slice())?;
 
     let mut passphrase = Zeroizing::new(String::with_capacity(GENERATED_WORDS * 16));
-    for pair in random.chunks_exact(2) {
+    for pair in random.as_chunks::<2>().0 {
         // The list has 2^11 words, so 11 random bits choose without bias.
-        let index = usize::from(u16::from_be_bytes([pair[0], pair[1]])) % words.len();
+        let index = usize::from(u16::from_be_bytes(*pair)) % words.len();
         if !passphrase.is_empty() {
             passphrase.push('-');
         }

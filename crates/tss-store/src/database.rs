@@ -508,7 +508,8 @@ mod tests {
     /// key `07` repeated. Each released schema keeps its fixture here.
     #[test]
     fn upgrades_from_each_released_schema() {
-        for fixture in [include_str!("../fixtures/schema-1.sql")] {
+        const FIXTURES: [&str; MIGRATIONS.len()] = [include_str!("../fixtures/schema-1.sql")];
+        for fixture in FIXTURES {
             let dir = tempfile::tempdir().unwrap();
             tamper(&dir, fixture);
             let database = open(&dir).unwrap();

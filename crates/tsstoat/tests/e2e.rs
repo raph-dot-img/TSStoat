@@ -2,6 +2,7 @@
 //!
 //! `cargo xtask verify` sets `TSSTOAT_BIN` to the release binary. Without it,
 //! the tests use the binary that Cargo built for them.
+#![allow(clippy::unwrap_used)]
 
 use std::process::Command;
 

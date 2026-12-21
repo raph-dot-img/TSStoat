@@ -1,4 +1,5 @@
 //! Attacks on the files of a profile, from outside the crate.
+#![allow(clippy::unwrap_used)]
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
