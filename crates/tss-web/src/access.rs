@@ -2,7 +2,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
-use tss_ipc::SecretInput;
+use tss_ipc::{SecretInput, SessionGrant};
 use zeroize::Zeroizing;
 
 pub const BOOTSTRAP_LIFETIME: Duration = Duration::from_secs(60);
@@ -14,7 +14,12 @@ type Token = Zeroizing<String>;
 #[derive(Default)]
 struct State {
     bootstrap: Option<(Token, Instant)>,
-    sessions: Vec<Token>,
+    sessions: Vec<Session>,
+}
+
+struct Session {
+    token: Token,
+    proof: Token,
 }
 
 #[derive(Default)]
@@ -50,7 +55,7 @@ impl Access {
 
     /// Exchanges the one-time token. A wrong try does not consume it, or any
     /// local program could block the launch.
-    pub fn exchange(&self, token: &str) -> Result<Option<SecretInput>, getrandom::Error> {
+    pub fn exchange(&self, token: &str) -> Result<Option<SessionGrant>, getrandom::Error> {
         self.exchange_at(token, Instant::now())
     }
 
@@ -58,7 +63,7 @@ impl Access {
         &self,
         token: &str,
         now: Instant,
-    ) -> Result<Option<SecretInput>, getrandom::Error> {
+    ) -> Result<Option<SessionGrant>, getrandom::Error> {
         let mut state = self.state();
         let Some((expected, created)) = &state.bootstrap else {
             return Ok(None);
@@ -70,20 +75,35 @@ impl Access {
         if !same(expected, token) {
             return Ok(None);
         }
-        let session = random_token()?;
+        let session = Session {
+            token: random_token()?,
+            proof: random_token()?,
+        };
+        let grant = SessionGrant {
+            session: SecretInput::from(session.token.to_string()),
+            proof: SecretInput::from(session.proof.to_string()),
+        };
         state.bootstrap = None;
         if state.sessions.len() == MAX_SESSIONS {
             state.sessions.remove(0);
         }
-        state.sessions.push(session.clone());
-        Ok(Some(SecretInput::from(session.to_string())))
+        state.sessions.push(session);
+        Ok(Some(grant))
     }
 
     pub fn is_valid(&self, token: &str) -> bool {
-        self.state()
-            .sessions
-            .iter()
-            .fold(false, |found, session| found | same(session, token))
+        self.proof(token).is_some()
+    }
+
+    /// What shows the page of this session that it talks to the same program.
+    pub fn proof(&self, token: &str) -> Option<SecretInput> {
+        self.state().sessions.iter().fold(None, |found, session| {
+            if same(&session.token, token) {
+                Some(SecretInput::from(session.proof.to_string()))
+            } else {
+                found
+            }
+        })
     }
 }
 
@@ -99,7 +119,10 @@ mod tests {
         assert!(access.exchange("").unwrap().is_none());
         let session = access.exchange(&token).unwrap().unwrap();
         assert!(access.exchange(&token).unwrap().is_none());
-        assert!(access.is_valid(session.expose()));
+        assert!(access.is_valid(session.session.expose()));
+        let proof = access.proof(session.session.expose()).unwrap();
+        assert_eq!(proof.expose(), session.proof.expose());
+        assert!(!access.is_valid(proof.expose()));
         assert!(!access.is_valid(&token));
         assert!(!access.is_valid(""));
     }
@@ -121,7 +144,7 @@ mod tests {
             let token = access.new_bootstrap().unwrap();
             sessions.push(access.exchange(&token).unwrap().unwrap());
         }
-        assert!(!access.is_valid(sessions[0].expose()));
-        assert!(access.is_valid(sessions[1].expose()));
+        assert!(!access.is_valid(sessions[0].session.expose()));
+        assert!(access.is_valid(sessions[1].session.expose()));
     }
 }

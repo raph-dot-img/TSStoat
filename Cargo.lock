@@ -4641,6 +4641,7 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -4963,6 +4964,8 @@ dependencies = [
  "bytes",
  "futures-util",
  "getrandom 0.4.4",
+ "hyper",
+ "hyper-util",
  "percent-encoding",
  "reqwest",
  "serde",

@@ -1,0 +1,435 @@
+//! Texts in French and English. A missing translation does not compile.
+use tss_ipc::{ErrorCode, Locale};
+
+macro_rules! texts {
+    ($($key:ident: $fr:literal, $en:literal;)*) => {
+        pub struct Texts { $(pub $key: &'static str,)* }
+        static FR: Texts = Texts { $($key: $fr,)* };
+        static EN: Texts = Texts { $($key: $en,)* };
+        #[cfg(test)]
+        const ALL: &[(&str, &str, &str)] = &[$((stringify!($key), $fr, $en),)*];
+    };
+}
+
+pub fn texts(locale: Locale) -> &'static Texts {
+    match locale {
+        Locale::Fr => &FR,
+        Locale::En => &EN,
+    }
+}
+
+/// Replaces `{}` in a translated text.
+pub fn fill(template: &str, value: impl std::fmt::Display) -> String {
+    template.replacen("{}", &value.to_string(), 1)
+}
+
+pub fn error_text(t: &'static Texts, code: ErrorCode) -> &'static str {
+    match code {
+        ErrorCode::Unauthorized => t.err_unauthorized,
+        ErrorCode::BadRequest => t.err_bad_request,
+        ErrorCode::Locked => t.err_locked,
+        ErrorCode::WrongPassphrase => t.err_wrong_passphrase,
+        ErrorCode::WeakPassphrase => t.err_weak_passphrase,
+        ErrorCode::VaultExists => t.err_vault_exists,
+        ErrorCode::NotLoggedIn => t.err_not_logged_in,
+        ErrorCode::InvalidCredentials => t.err_invalid_credentials,
+        ErrorCode::MfaRequired => t.err_mfa_required,
+        ErrorCode::InvalidMfaCode => t.err_invalid_mfa,
+        ErrorCode::InvalidInstance => t.err_invalid_instance,
+        ErrorCode::PermissionDenied => t.err_permission,
+        ErrorCode::NotFound => t.err_not_found,
+        ErrorCode::Conflict => t.err_conflict,
+        ErrorCode::PrivacyMismatch => t.err_privacy_mismatch,
+        ErrorCode::SendBlocked => t.err_send_blocked,
+        ErrorCode::EncryptionFailed => t.err_encryption,
+        ErrorCode::TooLarge => t.err_too_large,
+        ErrorCode::UnsupportedFile => t.err_unsupported_file,
+        ErrorCode::RateLimited => t.err_rate_limited,
+        ErrorCode::Offline => t.err_offline,
+        ErrorCode::InstanceRejected => t.err_instance,
+        ErrorCode::Unsupported => t.err_unsupported,
+        ErrorCode::Internal => t.err_internal,
+    }
+}
+
+texts! {
+    // General.
+    unofficial: "Client non officiel, sans lien avec Stoat ni avec Signal", "Unofficial client, not affiliated with Stoat or Signal";
+    source_code: "Code source (AGPL-3.0)", "Source code (AGPL-3.0)";
+    close: "Fermer", "Close";
+    cancel: "Annuler", "Cancel";
+    confirm: "Confirmer", "Confirm";
+    save: "Enregistrer", "Save";
+    create: "Créer", "Create";
+    delete: "Supprimer", "Delete";
+    edit: "Modifier", "Edit";
+    copy: "Copier", "Copy";
+    copied: "Copié", "Copied";
+    remove: "Retirer", "Remove";
+    add: "Ajouter", "Add";
+    back: "Retour", "Back";
+    retry: "Réessayer", "Try again";
+    loading: "Chargement…", "Loading…";
+    name: "Nom", "Name";
+    description: "Description", "Description";
+    search: "Rechercher", "Search";
+    skip_to_messages: "Aller aux messages", "Skip to messages";
+    menu: "Menu", "Menu";
+    none: "Aucun", "None";
+    suspicious_text: "Ce texte contient des caractères invisibles ou trompeurs", "This text contains invisible or deceptive characters";
+    // Link with the program.
+    no_session_title: "Ouvre TSStoat depuis le programme", "Open TSStoat from the program";
+    no_session_body: "Cette page n'a pas d'accès valide. Relance TSStoat, ou utilise l'adresse qu'il affiche.", "This page has no valid access. Start TSStoat again, or use the address that it shows.";
+    link_lost: "Le programme TSStoat ne répond plus. Nouvelle tentative…", "The TSStoat program does not answer. Trying again…";
+    offline: "Hors ligne. Nouvelle tentative dans {} s.", "Offline. New try in {} s.";
+    connecting: "Connexion à l'instance…", "Connecting to the instance…";
+    rate_limited: "Limite de débit atteinte. Attente : {} s.", "Rate limit reached. Wait: {} s.";
+    // First launch.
+    welcome: "Bienvenue dans TSStoat", "Welcome to TSStoat";
+    welcome_intro: "TSStoat est un client pour Stoat qui ajoute le chiffrement de bout en bout. Lis d'abord ses limites.", "TSStoat is a client for Stoat that adds end-to-end encryption. Read its limits first.";
+    limit_custom_client: "C'est un client personnalisé. Stoat ne le contrôle pas et ne l'assiste pas. Un client personnalisé peut mettre ton compte en danger : utilise seulement un programme de confiance.", "This is a custom client. Stoat does not control or support it. A custom client can put your account at risk: only use a program that you trust.";
+    limit_metadata: "Stoat voit toujours qui parle à qui, quand, la taille approchée et les membres des groupes.", "Stoat always sees who speaks to whom, when, the approximate size and the members of groups.";
+    limit_tofu: "Au premier contact, une instance malveillante peut se placer entre vous. Comparez votre numéro de sécurité par un autre moyen.", "At first contact, a malicious instance can sit between you. Compare your safety number by another channel.";
+    limit_machine: "Un ordinateur compromis, une extension de navigateur malveillante ou un correspondant qui copie tes messages ne sont pas couverts.", "A compromised computer, a malicious browser extension or a contact who copies your messages are not covered.";
+    limit_clear: "Les salons de serveur et les conversations en clair ne sont pas protégés.", "Server channels and clear conversations are not protected.";
+    limit_audit: "Ce logiciel n'a pas eu d'audit externe.", "This software has had no external audit.";
+    understood: "J'ai lu ces limites", "I have read these limits";
+    vault_title: "Crée ta phrase secrète", "Create your passphrase";
+    vault_intro: "Elle protège tes clés et tes messages sur cet ordinateur. Personne ne peut la retrouver : si tu la perds, tes données locales sont perdues.", "It protects your keys and your messages on this computer. Nobody can recover it: if you lose it, your local data is lost.";
+    passphrase: "Phrase secrète", "Passphrase";
+    passphrase_again: "Répète la phrase secrète", "Repeat the passphrase";
+    passphrase_mismatch: "Les deux phrases sont différentes", "The two passphrases are different";
+    passphrase_minimum: "12 caractères minimum", "12 characters minimum";
+    passphrase_generate: "Proposer une phrase", "Suggest a passphrase";
+    passphrase_generated: "Écris cette phrase dans un endroit sûr :", "Write this passphrase in a safe place:";
+    strength_weak: "Trop faible (environ {} bits)", "Too weak (about {} bits)";
+    strength_ok: "Acceptable (environ {} bits)", "Acceptable (about {} bits)";
+    create_vault: "Créer le coffre", "Create the vault";
+    unlock_title: "Coffre verrouillé", "Vault locked";
+    unlock: "Déverrouiller", "Unlock";
+    unlocking: "Déverrouillage…", "Unlocking…";
+    lock: "Verrouiller", "Lock";
+    // Account.
+    login_title: "Connecte ton compte Stoat", "Connect your Stoat account";
+    login_no_signup: "Pour créer un compte, utilise le client officiel.", "To create an account, use the official client.";
+    instance: "Adresse de l'API de l'instance", "Address of the instance API";
+    email: "E-mail", "E-mail";
+    password: "Mot de passe", "Password";
+    login: "Se connecter", "Log in";
+    logout: "Se déconnecter", "Log out";
+    login_with_token: "Utiliser un jeton de session", "Use a session token";
+    login_with_password: "Utiliser un mot de passe", "Use a password";
+    token: "Jeton de session", "Session token";
+    mfa_title: "Vérification en deux étapes", "Two-step verification";
+    mfa_method: "Méthode", "Method";
+    mfa_totp: "Code de l'application", "Code of the application";
+    mfa_recovery: "Code de récupération", "Recovery code";
+    // Navigation.
+    home: "Accueil", "Home";
+    servers: "Serveurs", "Servers";
+    channels: "Salons", "Channels";
+    conversations: "Conversations", "Conversations";
+    saved_notes: "Notes personnelles", "Saved notes";
+    friends: "Amis", "Friends";
+    members: "Membres", "Members";
+    settings: "Réglages", "Settings";
+    unread: "non lu", "unread";
+    mentions_count: "{} mentions", "{} mentions";
+    no_conversation: "Aucune conversation. Ajoute un ami pour commencer.", "No conversation. Add a friend to start.";
+    empty_channel: "Aucun message ici.", "No message here.";
+    voice_out_of_scope: "TSStoat ne gère pas les appels. Utilise le client officiel pour ce salon.", "TSStoat does not support calls. Use the official client for this channel.";
+    new_group: "Nouveau groupe", "New group";
+    group_name: "Nom du groupe", "Group name";
+    add_server: "Ajouter un serveur", "Add a server";
+    create_server: "Créer un serveur", "Create a server";
+    join_server: "Rejoindre avec une invitation", "Join with an invite";
+    invite_code: "Code ou lien d'invitation", "Invite code or link";
+    preview: "Voir", "Preview";
+    join: "Rejoindre", "Join";
+    invite_summary: "Invitation vers :", "Invite to:";
+    members_number: "{} membres", "{} members";
+    // Privacy.
+    badge_verified: "Chiffré et vérifié", "Encrypted and verified";
+    badge_unverified: "Chiffré, non vérifié", "Encrypted, not verified";
+    badge_clear: "En clair", "Not encrypted";
+    next_clear: "Le prochain message part en clair. L'instance peut le lire.", "The next message is not encrypted. The instance can read it.";
+    next_encrypted: "Le prochain message part chiffré.", "The next message is encrypted.";
+    next_blocked: "Envoi bloqué.", "Sending is blocked.";
+    encrypt_enable: "Activer le chiffrement", "Enable encryption";
+    encrypt_offer_sent: "Offre de chiffrement envoyée. La conversation reste en clair jusqu'à l'acceptation.", "Encryption offer sent. The conversation stays in clear until it is accepted.";
+    encrypt_offer_received: "{} propose de chiffrer cette conversation. Elle reste en clair jusqu'à ton accord.", "{} offers to encrypt this conversation. It stays in clear until you accept.";
+    encrypt_missing: "Le groupe reste en clair. Ces membres n'ont pas encore activé TSStoat :", "The group stays in clear. These members have not enabled TSStoat yet:";
+    offer_expires: "L'offre expire le {}.", "The offer expires on {}.";
+    accept: "Accepter", "Accept";
+    refuse: "Refuser", "Refuse";
+    offer_cancel: "Annuler l'offre", "Cancel the offer";
+    key_changed_title: "La clé de sécurité de {} a changé. L'envoi est bloqué.", "The security key of {} has changed. Sending is blocked.";
+    key_changed_causes: "Causes possibles : une nouvelle installation, une révocation d'appareil, ou quelqu'un qui intercepte la conversation. Compare le numéro de sécurité par un autre moyen avant de continuer.", "Possible causes: a new installation, a revoked device, or someone who intercepts the conversation. Compare the safety number by another channel before you continue.";
+    key_changed_accept: "Accepter la nouvelle clé sans la vérifier", "Accept the new key without verification";
+    new_members_title: "Nouveaux membres ou appareils non confirmés. L'envoi est bloqué.", "New members or devices are not confirmed. Sending is blocked.";
+    new_members_body: "La liste vient du serveur. Confirme seulement si tu attendais ces personnes :", "The list comes from the server. Confirm only if you expected these people:";
+    new_members_accept: "Confirmer ces membres", "Confirm these members";
+    needs_rekey: "La session ne marche plus. Aucun message ne part avant son renouvellement.", "The session no longer works. No message is sent until it is renewed.";
+    renew_session: "Renouveler la session", "Renew the session";
+    safety_number: "Numéro de sécurité", "Safety number";
+    safety_intro: "Compare ces 60 chiffres avec {}, de vive voix ou par un autre moyen que Stoat. S'ils sont identiques, personne ne s'interpose.", "Compare these 60 digits with {}, in person or by another channel than Stoat. If they are the same, nobody is in between.";
+    safety_qr: "QR code du numéro de sécurité", "QR code of the safety number";
+    safety_import: "Comparer avec une image de QR code", "Compare with an image of a QR code";
+    safety_match: "Les numéros sont identiques.", "The numbers are the same.";
+    safety_mismatch: "Les numéros sont différents. Ne marque pas ce contact comme vérifié.", "The numbers are different. Do not mark this contact as verified.";
+    safety_unreadable: "Aucun QR code lisible dans cette image.", "No readable QR code in this image.";
+    mark_verified: "Marquer comme vérifié", "Mark as verified";
+    unmark_verified: "Retirer la vérification", "Remove the verification";
+    trust_verified: "Vérifié", "Verified";
+    trust_unverified: "Non vérifié", "Not verified";
+    trust_changed: "Clé changée", "Key changed";
+    end_encryption: "Arrêter le chiffrement", "End encryption";
+    end_encryption_confirm: "Les prochains messages seront lisibles par l'instance. Chaque côté doit confirmer. Continuer ?", "The instance will be able to read the next messages. Each side must confirm. Continue?";
+    end_requested_by_me: "Tu as demandé d'arrêter le chiffrement. La conversation reste chiffrée jusqu'à l'accord de l'autre personne. Elle peut donc devenir claire à tout moment.", "You asked to end encryption. The conversation stays encrypted until the other person agrees. It can then become clear at any time.";
+    consent_clear: "Tu as écrit ce texte pour une conversation chiffrée. Elle est maintenant en clair : l'instance pourra le lire.", "You wrote this text for an encrypted conversation. It is now in clear: the instance will be able to read it.";
+    consent_clear_accept: "Autoriser l'envoi en clair", "Allow sending in clear";
+    end_requested: "{} demande d'arrêter le chiffrement. La conversation reste chiffrée jusqu'à ton accord.", "{} asks to end encryption. The conversation stays encrypted until you agree.";
+    timer: "Messages éphémères", "Disappearing messages";
+    timer_limit: "Le minuteur efface les copies locales. Il n'efface pas la copie chiffrée sur le serveur.", "The timer erases local copies. It does not erase the encrypted copy on the server.";
+    timer_off: "Désactivé", "Off";
+    hour: "1 heure", "1 hour";
+    day: "1 jour", "1 day";
+    week: "1 semaine", "1 week";
+    // Messages.
+    messages: "Messages", "Messages";
+    message_to: "Message pour {}", "Message to {}";
+    cannot_send: "Tu n'as pas la permission d'écrire ici.", "You are not allowed to write here.";
+    send: "Envoyer", "Send";
+    attach: "Joindre un fichier", "Attach a file";
+    keep_metadata: "Garder les métadonnées des images (lieu, appareil)", "Keep image metadata (place, device)";
+    metadata_not_removed: "Métadonnées non retirées : ce format n'est pas géré. Le fichier peut contenir un lieu.", "Metadata not removed: this format is not supported. The file can contain a place.";
+    emoji: "Emoji", "Emoji";
+    reply: "Répondre", "Reply";
+    replying_to: "Réponse à {}", "Replying to {}";
+    mention_author: "Mentionner l'auteur", "Mention the author";
+    editing: "Modification du message", "Editing the message";
+    edited: "modifié", "edited";
+    react: "Réagir", "React";
+    pin: "Épingler", "Pin";
+    unpin: "Désépingler", "Unpin";
+    pinned: "Messages épinglés", "Pinned messages";
+    copy_text: "Copier le texte", "Copy the text";
+    report: "Signaler", "Report";
+    more: "Plus d'actions", "More actions";
+    delete_message_confirm: "Supprimer ce message pour tout le monde ?", "Delete this message for everyone?";
+    older: "Messages plus anciens", "Older messages";
+    newer: "Revenir aux messages récents", "Back to recent messages";
+    typing_one: "{} écrit…", "{} is typing…";
+    typing_many: "Plusieurs personnes écrivent…", "Several people are typing…";
+    state_queued: "En attente", "Waiting";
+    state_sending: "Envoi {} %", "Sending {} %";
+    state_failed: "Non envoyé : {}", "Not sent: {}";
+    failed_elsewhere: "Un message n'est pas parti dans : {}", "A message was not sent in: {}";
+    quoted_missing: "Message d'origine non disponible", "Original message not available";
+    alert_clear: "Attention : ce message est arrivé EN CLAIR dans une conversation chiffrée. L'instance peut l'avoir lu ou écrit.", "Warning: this message arrived IN CLEAR in an encrypted conversation. The instance may have read or written it.";
+    unreadable_no_session: "Message illisible : session inconnue.", "Unreadable message: unknown session.";
+    unreadable_damaged: "Message illisible : contenu endommagé.", "Unreadable message: damaged content.";
+    unreadable_context: "Message rejeté : il ne vient pas de cette conversation ou de cet auteur.", "Message rejected: it does not come from this conversation or author.";
+    unreadable_device: "Message illisible : il n'est pas destiné à cet appareil.", "Unreadable message: it is not for this device.";
+    unreadable_version: "Message illisible : mets TSStoat à jour.", "Unreadable message: update TSStoat.";
+    download: "Télécharger", "Download";
+    show_media: "Afficher", "Show";
+    file_encrypted: "chiffré", "encrypted";
+    characters_over: "{} caractères en trop", "{} characters too many";
+    too_many_files: "Trop de fichiers. Maximum : {}", "Too many files. Maximum: {}";
+    file_too_big: "Fichier trop gros : {}", "File too big: {}";
+    link_title: "Ouvrir ce lien externe ?", "Open this external link?";
+    link_body: "Adresse réelle :", "Real address:";
+    link_open: "Ouvrir dans un nouvel onglet", "Open in a new tab";
+    webhook: "nom choisi par un robot", "name chosen by a bot";
+    bot: "robot", "bot";
+    // Search.
+    search_local: "Recherche dans les messages de cet ordinateur", "Search the messages of this computer";
+    search_instance: "Chercher aussi sur l'instance (elle voit ta recherche)", "Also search on the instance (it sees your search)";
+    search_empty: "Aucun résultat.", "No result.";
+    // System notices.
+    sys_added: "{} a rejoint le groupe", "{} joined the group";
+    sys_removed: "{} a été retiré du groupe", "{} was removed from the group";
+    sys_joined: "{} a rejoint le serveur", "{} joined the server";
+    sys_left: "{} est parti", "{} left";
+    sys_kicked: "{} a été expulsé", "{} was kicked";
+    sys_banned: "{} a été banni", "{} was banned";
+    sys_renamed: "Nouveau nom : {}", "New name: {}";
+    sys_description: "{} a changé la description", "{} changed the description";
+    sys_icon: "{} a changé l'icône", "{} changed the icon";
+    sys_owner: "{} est le nouveau propriétaire", "{} is the new owner";
+    sys_pinned: "{} a épinglé un message", "{} pinned a message";
+    sys_unpinned: "{} a désépinglé un message", "{} unpinned a message";
+    sys_offered: "{} propose une conversation chiffrée", "{} offers an encrypted conversation";
+    sys_started: "Conversation chiffrée à partir d'ici", "Encrypted conversation from here";
+    sys_ended: "Fin du chiffrement. La conversation est en clair.", "End of encryption. The conversation is in clear.";
+    sys_key: "La clé de sécurité de {} a changé", "The security key of {} has changed";
+    sys_timer: "{} a changé les messages éphémères", "{} changed disappearing messages";
+    sys_from_instance: "Message de l'instance : {}", "Message from the instance: {}";
+    // People.
+    friends_all: "Mes amis", "My friends";
+    friends_incoming: "Demandes reçues", "Received requests";
+    friends_outgoing: "Demandes envoyées", "Sent requests";
+    friends_blocked: "Personnes bloquées", "Blocked people";
+    friend_add_label: "Nom d'utilisateur complet (nom#0000)", "Full username (name#0000)";
+    friend_add: "Envoyer une demande", "Send a request";
+    friend_sent: "Demande envoyée", "Request sent";
+    friend_remove: "Retirer des amis", "Remove friend";
+    friend_remove_confirm: "Retirer cette personne de tes amis ?", "Remove this person from your friends?";
+    block: "Bloquer", "Block";
+    block_confirm: "Bloquer cette personne ?", "Block this person?";
+    unblock: "Débloquer", "Unblock";
+    send_message: "Écrire un message", "Send a message";
+    profile: "Profil", "Profile";
+    bio: "Présentation", "About";
+    mutual_friends: "Amis communs", "Mutual friends";
+    mutual_servers: "Serveurs communs", "Mutual servers";
+    online: "En ligne", "Online";
+    idle: "Absent", "Away";
+    focus: "Concentré", "Focus";
+    busy: "Occupé", "Busy";
+    invisible: "Invisible", "Invisible";
+    presence_offline: "Hors ligne", "Offline";
+    // Groups, channels and servers.
+    channel_settings: "Réglages du salon", "Channel settings";
+    server_settings: "Réglages du serveur", "Server settings";
+    group_add: "Ajouter une personne", "Add a person";
+    leave_group: "Quitter le groupe", "Leave the group";
+    close_direct: "Fermer la conversation", "Close the conversation";
+    delete_channel: "Supprimer le salon", "Delete the channel";
+    leave_server: "Quitter le serveur", "Leave the server";
+    delete_server: "Supprimer le serveur", "Delete the server";
+    irreversible: "Cette action est définitive. Continuer ?", "This cannot be undone. Continue?";
+    nsfw: "Contenu réservé aux adultes", "Adult content";
+    new_channel: "Nouveau salon", "New channel";
+    overview: "Général", "Overview";
+    roles: "Rôles", "Roles";
+    new_role: "Nouveau rôle", "New role";
+    colour: "Couleur", "Colour";
+    hoist: "Afficher ce rôle à part", "Show this role separately";
+    permissions: "Permissions", "Permissions";
+    everyone: "Tout le monde", "Everyone";
+    allow: "Permettre", "Allow";
+    inherit: "Hériter", "Inherit";
+    deny: "Interdire", "Deny";
+    categories: "Catégories", "Categories";
+    new_category: "Nouvelle catégorie", "New category";
+    category: "Catégorie", "Category";
+    invites: "Invitations", "Invites";
+    new_invite: "Créer une invitation", "Create an invite";
+    bans: "Bannissements", "Bans";
+    kick: "Expulser", "Kick";
+    ban: "Bannir", "Ban";
+    unban: "Lever le bannissement", "Unban";
+    reason: "Raison", "Reason";
+    nickname: "Surnom", "Nickname";
+    timeout: "Exclure temporairement", "Time out";
+    timeout_end: "Lever l'exclusion", "End the timeout";
+    owner: "propriétaire", "owner";
+    // Reports.
+    report_title: "Signaler ce message", "Report this message";
+    report_clear: "L'équipe de l'instance reçoit une référence vers ce message.", "The team of the instance receives a reference to this message.";
+    report_encrypted: "Ce message est chiffré. Le signalement révèle à l'équipe de l'instance exactement ceci :", "This message is encrypted. The report reveals exactly this to the team of the instance:";
+    report_nothing: "Aucun contenu déchiffré n'est envoyé.", "No decrypted content is sent.";
+    report_comment: "Précisions", "Details";
+    report_send: "Envoyer le signalement", "Send the report";
+    report_done: "Signalement envoyé", "Report sent";
+    reason_none: "Autre raison", "Other reason";
+    reason_illegal: "Contenu illégal", "Illegal content";
+    reason_malware: "Programme malveillant", "Malware";
+    reason_harassment: "Harcèlement", "Harassment";
+    reason_spam: "Spam", "Spam";
+    // Settings.
+    set_general: "Général", "General";
+    set_profile: "Mon profil", "My profile";
+    set_sessions: "Sessions Stoat", "Stoat sessions";
+    set_security: "Sécurité", "Security";
+    set_devices: "Appareils", "Devices";
+    set_backup: "Sauvegarde", "Backup";
+    set_about: "À propos", "About";
+    language: "Langue", "Language";
+    theme: "Thème", "Theme";
+    theme_system: "Comme le système", "Same as the system";
+    theme_light: "Clair", "Light";
+    theme_dark: "Sombre", "Dark";
+    auto_lock: "Verrouillage après inactivité (minutes)", "Lock after inactivity (minutes)";
+    notifications: "Notifications du système", "System notifications";
+    notifications_denied: "Le navigateur refuse les notifications.", "The browser refuses notifications.";
+    notification_content: "Montrer le contenu dans les notifications", "Show the content in notifications";
+    notification_hidden: "Nouveau message", "New message";
+    typing_clear: "Montrer quand j'écris, dans les conversations en clair", "Show when I type, in clear conversations";
+    typing_encrypted: "Montrer quand j'écris, dans les conversations chiffrées", "Show when I type, in encrypted conversations";
+    read_receipts: "Enregistrer sur Stoat ce que j'ai lu", "Record on Stoat what I have read";
+    display_name: "Nom affiché", "Display name";
+    status_text: "Statut", "Status";
+    presence: "Présence", "Presence";
+    avatar: "Image de profil", "Profile picture";
+    avatar_remove: "Retirer l'image", "Remove the picture";
+    session_current: "session actuelle", "current session";
+    session_revoke: "Révoquer", "Revoke";
+    session_revoke_others: "Révoquer toutes les autres", "Revoke all others";
+    passphrase_change: "Changer la phrase secrète", "Change the passphrase";
+    passphrase_current: "Phrase secrète actuelle", "Current passphrase";
+    passphrase_new: "Nouvelle phrase secrète", "New passphrase";
+    device_current: "cet appareil", "this device";
+    device_revoke_confirm: "Un appareil volé connaît ta clé d'identité. La révocation crée une nouvelle identité et tes contacts seront prévenus. Continuer ?", "A stolen device knows your identity key. Revocation creates a new identity and your contacts will be warned. Continue?";
+    device_link_new: "Lier cet appareil à un compte existant", "Link this device to an existing account";
+    device_link_step1: "1. Copie ce texte sur l'ancien appareil :", "1. Copy this text to the old device:";
+    device_link_step2: "2. Importe le paquet de liaison créé par l'ancien appareil :", "2. Import the link package that the old device created:";
+    device_link_old: "Autoriser un nouvel appareil", "Allow a new device";
+    device_link_recipient: "Texte affiché par le nouvel appareil", "Text shown by the new device";
+    device_link_make: "Créer le paquet de liaison", "Create the link package";
+    device_link_warn: "Transporte ce paquet toi-même. Ne l'envoie pas par Stoat.", "Carry this package yourself. Do not send it through Stoat.";
+    device_link_show: "Le nouvel appareil doit afficher exactement ces chiffres :", "The new device must show exactly these digits:";
+    device_link_compare: "Compare ces chiffres avec ceux de l'ancien appareil. S'ils sont différents, quelqu'un a fabriqué ce paquet : annule.", "Compare these digits with those of the old device. If they are different, someone else made this package: cancel.";
+    device_link_finish: "Les chiffres sont identiques, lier", "The digits are the same, link";
+    backup_export: "Exporter une sauvegarde", "Export a backup";
+    backup_contents: "La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et ton historique. Elle ne contient pas de session : après une restauration, tes échanges de clés recommencent.", "The backup holds your identities, your verified contacts, your settings and your history. It holds no session: after a restore, your key exchanges start again.";
+    backup_passphrase: "Phrase secrète de la sauvegarde", "Passphrase of the backup";
+    backup_import: "Restaurer une sauvegarde", "Restore a backup";
+    backup_file: "Fichier de sauvegarde", "Backup file";
+    backup_inspect: "Contrôler le fichier", "Check the file";
+    backup_valid: "Signature valide pour ce compte.", "Valid signature for this account.";
+    backup_unknown_key: "La signature correspond au fichier, mais cette installation ne connaît pas encore la clé du compte. Elle ne prouve donc pas l'origine.", "The signature matches the file, but this installation does not know the account key yet. It does not prove the origin.";
+    backup_summary: "{} messages", "{} messages";
+    done: "Fait", "Done";
+    // Errors.
+    err_unauthorized: "Accès refusé. Ouvre l'interface depuis le programme.", "Access denied. Open the interface from the program.";
+    err_bad_request: "Demande non valide.", "Invalid request.";
+    err_locked: "Le coffre est verrouillé.", "The vault is locked.";
+    err_wrong_passphrase: "Phrase secrète incorrecte.", "Wrong passphrase.";
+    err_weak_passphrase: "Phrase secrète trop faible.", "Passphrase too weak.";
+    err_vault_exists: "Un coffre existe déjà.", "A vault already exists.";
+    err_not_logged_in: "Aucun compte connecté.", "No account connected.";
+    err_invalid_credentials: "E-mail, mot de passe ou jeton incorrect.", "Wrong e-mail, password or token.";
+    err_mfa_required: "Une vérification en deux étapes est nécessaire.", "Two-step verification is needed.";
+    err_invalid_mfa: "Code incorrect.", "Wrong code.";
+    err_invalid_instance: "Cette adresse n'est pas une instance Stoat valide.", "This address is not a valid Stoat instance.";
+    err_permission: "Tu n'as pas la permission.", "You do not have permission.";
+    err_not_found: "Introuvable.", "Not found.";
+    err_conflict: "L'état a changé. Vérifie et recommence.", "The state has changed. Check and try again.";
+    err_privacy_mismatch: "L'état du chiffrement a changé. Rien n'est parti. Vérifie le badge et recommence.", "The encryption state has changed. Nothing was sent. Check the badge and try again.";
+    err_send_blocked: "Envoi bloqué par la sécurité de la conversation. Rien n'est parti.", "Sending is blocked by the security of the conversation. Nothing was sent.";
+    err_encryption: "Le chiffrement a échoué. Rien n'est parti.", "Encryption failed. Nothing was sent.";
+    err_too_large: "Trop gros.", "Too large.";
+    err_unsupported_file: "Type de fichier non géré.", "Unsupported file type.";
+    err_rate_limited: "Trop de demandes. Attends un peu.", "Too many requests. Wait a moment.";
+    err_offline: "Hors ligne.", "Offline.";
+    err_instance: "L'instance a refusé la demande.", "The instance refused the request.";
+    err_unsupported: "Cette version ne gère pas cette fonction.", "This version does not support this function.";
+    err_internal: "Erreur interne.", "Internal error.";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_languages_have_the_same_placeholders() {
+        for (key, fr, en) in ALL {
+            assert!(!fr.is_empty() && !en.is_empty(), "{key}");
+            assert_eq!(fr.matches("{}").count(), en.matches("{}").count(), "{key}");
+            assert!(fr.matches("{}").count() <= 1, "{key}");
+        }
+    }
+}

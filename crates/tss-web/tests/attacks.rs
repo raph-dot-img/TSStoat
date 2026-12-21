@@ -3,7 +3,8 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tss_ipc::*;
@@ -15,6 +16,9 @@ const PASSPHRASE: &str = "correct horse battery staple";
 struct TestBackend {
     unlocked: AtomicBool,
     calls: AtomicUsize,
+    finished: AtomicUsize,
+    /// Time that a command takes.
+    slow_ms: AtomicU64,
 }
 
 fn status(phase: Phase) -> AppStatus {
@@ -31,6 +35,8 @@ fn status(phase: Phase) -> AppStatus {
 impl Backend for TestBackend {
     async fn dispatch(&self, command: Command) -> Result<Reply, ApiError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(self.slow_ms.load(Ordering::SeqCst))).await;
+        self.finished.fetch_add(1, Ordering::SeqCst);
         match command {
             Command::Status => Ok(Reply::Status(status(Phase::Locked))),
             Command::Unlock { passphrase } if passphrase.expose() == PASSPHRASE => {
@@ -54,9 +60,13 @@ impl Backend for TestBackend {
     fn upload_limit(&self) -> usize {
         1000
     }
-    async fn upload(&self, upload: Upload) -> Result<UploadId, ApiError> {
+    async fn upload(&self, upload: Upload) -> Result<UploadReceipt, ApiError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
         assert!(!upload.name.contains('/'));
-        Ok(UploadId::new("u1").unwrap())
+        Ok(UploadReceipt {
+            id: UploadId::new("u1").unwrap(),
+            metadata: FileMetadata::NotApplicable,
+        })
     }
     async fn media(&self, media: MediaRef) -> Result<MediaBody, ApiError> {
         let (mime, bytes): (&str, &[u8]) = match media.as_str() {
@@ -78,6 +88,8 @@ struct Lab {
     address: SocketAddr,
     launcher: Launcher,
     backend: Arc<TestBackend>,
+    stop: Arc<tokio::sync::Notify>,
+    server: tokio::task::JoinHandle<std::io::Result<()>>,
 }
 
 struct Answer {
@@ -90,13 +102,15 @@ impl Lab {
     async fn start() -> Self {
         let server = LocalServer::bind(0).await.unwrap();
         let backend = Arc::new(TestBackend::default());
-        let lab = Self {
+        let stop = Arc::new(tokio::sync::Notify::new());
+        let stopped = Arc::clone(&stop);
+        Self {
             address: server.address(),
             launcher: server.launcher(),
             backend: Arc::clone(&backend),
-        };
-        tokio::spawn(server.serve(backend, std::future::pending()));
-        lab
+            stop,
+            server: tokio::spawn(server.serve(backend, async move { stopped.notified().await })),
+        }
     }
 
     fn origin(&self) -> String {
@@ -145,11 +159,14 @@ impl Lab {
     }
 
     async fn session(&self) -> String {
+        self.grant().await.session.expose().to_owned()
+    }
+
+    async fn grant(&self) -> SessionGrant {
         let body = format!(r#"{{"bootstrap":"{}"}}"#, self.bootstrap());
         let answer = self.post(paths::SESSION, None, &body).await;
         assert_eq!(answer.status, 200, "{}", answer.body);
-        let grant: SessionGrant = serde_json::from_str(&answer.body).unwrap();
-        grant.session.expose().to_owned()
+        serde_json::from_str(&answer.body).unwrap()
     }
 
     async fn unlock(&self, session: &str) {
@@ -314,6 +331,125 @@ async fn passphrase_tries_are_slowed_down() {
     assert_eq!(lab.calls(), 3);
 }
 
+/// Waits for a state of the backend, at most 5 seconds.
+async fn eventually(what: &str, check: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("never: {what}");
+}
+
+/// Sends a request, then leaves without reading the answer.
+async fn send_and_leave(lab: &Lab, session: &str, body: &str) {
+    let calls = lab.calls();
+    let request = format!(
+        "POST {} HTTP/1.1\r\nHost: {}\r\nOrigin: {}\r\nAuthorization: Bearer {session}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        paths::COMMAND,
+        lab.address,
+        lab.origin(),
+        body.len()
+    );
+    let mut stream = TcpStream::connect(lab.address).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    eventually("the command starts", || lab.calls() > calls).await;
+}
+
+#[tokio::test]
+async fn i8_a_command_finishes_when_the_page_leaves() {
+    let lab = Lab::start().await;
+    let session = lab.session().await;
+    lab.unlock(&session).await;
+    lab.backend.slow_ms.store(200, Ordering::SeqCst);
+    let before = lab.backend.finished.load(Ordering::SeqCst);
+    send_and_leave(&lab, &session, r#""get_settings""#).await;
+    eventually("the command ends", || {
+        lab.backend.finished.load(Ordering::SeqCst) > before
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn leaving_does_not_avoid_the_delay_between_tries() {
+    let lab = Lab::start().await;
+    let session = lab.session().await;
+    let wrong = r#"{"unlock":{"passphrase":"nope"}}"#;
+    lab.backend.slow_ms.store(200, Ordering::SeqCst);
+    for done in 1..=3 {
+        send_and_leave(&lab, &session, wrong).await;
+        // The first try still runs, so a second one is refused.
+        let answer = lab.post(paths::COMMAND, Some(&session), wrong).await;
+        assert_eq!(answer.status, 429);
+        eventually("the try ends", || {
+            lab.backend.finished.load(Ordering::SeqCst) == done
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // All three failures count: the delay of the third one is running.
+    let answer = lab.post(paths::COMMAND, Some(&session), wrong).await;
+    assert_eq!(answer.status, 429);
+    assert_eq!(lab.calls(), 3);
+}
+
+#[tokio::test]
+async fn an_upload_that_ends_after_the_lock_is_refused() {
+    let lab = Lab::start().await;
+    let session = lab.session().await;
+    lab.unlock(&session).await;
+    let calls = lab.calls();
+    let head = format!(
+        "POST {} HTTP/1.1\r\nConnection: close\r\nHost: {}\r\nOrigin: {}\r\n\
+         Authorization: Bearer {session}\r\nx-tss-file-name: a\r\nContent-Length: 2\r\n\r\nx",
+        paths::UPLOAD,
+        lab.address,
+        lab.origin(),
+    );
+    let mut stream = TcpStream::connect(lab.address).await.unwrap();
+    stream.write_all(head.as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    lab.backend.unlocked.store(false, Ordering::SeqCst);
+    stream.write_all(b"x").await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.contains("locked"), "{answer}");
+    assert_eq!(lab.calls(), calls);
+}
+
+#[tokio::test]
+async fn a_stalled_connection_does_not_stop_the_program_from_closing() {
+    let lab = Lab::start().await;
+    let mut stream = TcpStream::connect(lab.address).await.unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    lab.stop.notify_one();
+    let end = tokio::time::timeout(Duration::from_secs(5), lab.server).await;
+    end.expect("still open").unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn the_number_of_connections_is_bounded() {
+    let lab = Lab::start().await;
+    let mut held = Vec::new();
+    for _ in 0..64 {
+        let mut stream = TcpStream::connect(lab.address).await.unwrap();
+        stream.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
+        held.push(stream);
+    }
+    let mut extra = TcpStream::connect(lab.address).await.unwrap();
+    let mut byte = [0];
+    let read = tokio::time::timeout(Duration::from_secs(2), extra.read(&mut byte)).await;
+    // Closed at once: end of stream, or a reset.
+    assert!(matches!(read.expect("still open"), Ok(0) | Err(_)));
+    // A free place works again.
+    drop(held);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    lab.session().await;
+}
+
 #[tokio::test]
 async fn every_answer_has_the_security_headers() {
     let lab = Lab::start().await;
@@ -463,12 +599,32 @@ mod websocket {
             };
             assert_eq!(u16::from(frame.code), 4401);
         }
-        let session = lab.session().await;
-        let mut socket = connect(&lab, Some(&origin)).await.unwrap();
-        let hello = format!(r#"{{"session":"{session}"}}"#);
-        socket.send(Message::text(hello)).await.unwrap();
+        let mut socket = follow(&lab, &lab.grant().await).await;
         let first = socket.next().await.unwrap().unwrap();
         assert!(first.to_text().unwrap().starts_with(r#"{"status""#));
+    }
+
+    /// Opens the stream and checks the proof of the program.
+    async fn follow(lab: &Lab, grant: &SessionGrant) -> Socket {
+        let mut socket = connect(lab, Some(&lab.origin())).await.unwrap();
+        let hello = format!(r#"{{"session":"{}"}}"#, grant.session.expose());
+        socket.send(Message::text(hello)).await.unwrap();
+        let first = socket.next().await.unwrap().unwrap();
+        let welcome: StreamWelcome = serde_json::from_str(first.to_text().unwrap()).unwrap();
+        assert_eq!(welcome.proof.expose(), grant.proof.expose());
+        socket
+    }
+
+    #[tokio::test]
+    async fn the_page_learns_that_the_program_stops() {
+        let lab = Lab::start().await;
+        let mut socket = follow(&lab, &lab.grant().await).await;
+        let _status = socket.next().await;
+        lab.stop.notify_one();
+        let Some(Ok(Message::Close(Some(frame)))) = socket.next().await else {
+            panic!("not closed");
+        };
+        assert_eq!(u16::from(frame.code), close_codes::STOPPED);
     }
 }
 

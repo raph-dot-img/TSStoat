@@ -30,11 +30,12 @@ pub mod paths {
     pub const SESSION: &str = "/api/session";
     /// `POST` [`crate::Command`], answers [`crate::Reply`] or [`crate::ApiError`].
     pub const COMMAND: &str = "/api/command";
-    /// `POST` raw bytes, answers [`crate::UploadId`]. See the header names below.
+    /// `POST` raw bytes, answers [`crate::UploadReceipt`]. See the header names below.
     pub const UPLOAD: &str = "/api/upload";
     /// `POST` [`crate::MediaRef`], answers raw bytes.
     pub const MEDIA: &str = "/api/media";
-    /// WebSocket. The first frame is [`crate::StreamHello`].
+    /// WebSocket. The page sends [`crate::StreamHello`], the program answers
+    /// [`crate::StreamWelcome`], then one [`crate::Event`] per frame.
     pub const EVENTS: &str = "/api/events";
     /// Percent-encoded UTF-8 file name of an upload.
     pub const UPLOAD_NAME_HEADER: &str = "x-tss-file-name";
@@ -53,6 +54,8 @@ pub struct SessionRequest {
 pub struct SessionGrant {
     /// Access to the local interface only. It is not the Stoat token.
     pub session: SecretInput,
+    /// Only the program that gave the session knows it. See [`StreamWelcome`].
+    pub proof: SecretInput,
 }
 
 /// First frame that the page sends on the event stream.
@@ -60,6 +63,22 @@ pub struct SessionGrant {
 #[serde(deny_unknown_fields)]
 pub struct StreamHello {
     pub session: SecretInput,
+}
+
+/// First frame that the program sends on the event stream. After a stop of the
+/// program, another local process can take the port: without the proof, the page
+/// gives it nothing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StreamWelcome {
+    pub proof: SecretInput,
+}
+
+/// Close codes of the event stream.
+pub mod close_codes {
+    /// The session token is refused. The page stops trying again.
+    pub const UNAUTHORIZED: u16 = 4401;
+    /// The program stops. The page empties itself at once.
+    pub const STOPPED: u16 = 4410;
 }
 
 /// Stable error code. The interface translates it, so no internal text leaks.

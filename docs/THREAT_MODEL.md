@@ -11,7 +11,7 @@ TSStoat has had **no external audit**. Do not use it where a failure could put s
 | Text and files of encrypted conversations | Memory, encrypted database |
 | Private keys: libsignal identity, prekeys, sessions, Sender Keys, minisign key | Memory of the program, encrypted database |
 | Stoat session token | Memory of the program, encrypted database |
-| Vault passphrase | Typed in the interface, sent once to the program, then erased |
+| Vault passphrase | Typed in the interface, sent once to the program. Our copies are erased; see limit 5 |
 | Master key of the vault | `vault.age`, memory while unlocked |
 | Verified state of contacts | Encrypted database |
 | Local session token of the interface | Memory of the program, `sessionStorage` of one tab |
@@ -37,7 +37,7 @@ TSStoat has had **no external audit**. Do not use it where a failure could put s
 | Replays a message, or moves it to another channel | Ratchet, logical ID, and comparison of instance, channel and sender after decryption | None known |
 | Deletes, delays or reorders | Nothing can prevent it | The user can miss a message without notice |
 | Substitutes keys in the first exchange | Safety number comparison | **Until the comparison, an active instance can sit between the two people** |
-| Substitutes keys later | Key change blocks sending (I5) | The user must not confirm without checking |
+| Substitutes keys later | Key change blocks sending (I5). A decision names the exact key that was shown, so it cannot apply to another one | The user must not confirm without checking |
 | Adds a ghost member to a group | Each new member or device blocks sending until confirmation | The user must read the list |
 | Injects a clear message in an encrypted conversation | Red alert; never shown as protected | |
 | Forces a return to clear text | End of encryption is asked in an encrypted message and confirmed by each side (I3) | |
@@ -71,6 +71,8 @@ What remains: a site can find out that a program listens on the port, by timing.
 - With `--no-open`, the address with the token is printed in the terminal. Whoever sees the terminal within 60 seconds can use it, once.
 - A token does not unlock the vault: the passphrase is still needed.
 - Directories are `0700` and files `0600` on Unix; on Windows the ACL is limited to the user.
+- After the program stops, another program can take its port. The page then sends nothing: the event stream must first repeat a secret that only our program knows. **A page that is loaded again, or opened by hand, comes from whoever holds the port.** Always open the interface from TSStoat, and never type the passphrase in a page that you opened yourself.
+- Connections are limited in number and in time. Another user can still take all the places and make the interface slow or unavailable.
 - **An administrator of the machine is not covered.**
 
 ### E. A thief of the disk
@@ -96,7 +98,7 @@ What remains: a site can find out that a program listens on the port, by timing.
 2. **The first contact is trust on first use (TOFU).** An active instance can intercept it until both people compare the safety number by another channel. A minisign signature received through Stoat does not solve this by itself.
 3. **A compromised machine is not covered**: malware, debugger, keylogger, administrator.
 4. **A malicious browser extension is not covered.** An extension that can read all pages can read messages and the passphrase as it is typed.
-5. **Browser memory is not under our control.** We empty the page on lock, but we cannot prove that the browser erased its memory. WebAssembly memory is not wiped by the browser on request.
+5. **Browser memory is not under our control.** We empty the page on lock, but we cannot prove that the browser erased its memory. WebAssembly memory is not wiped by the browser on request. The network buffers of the browser and of the local server also hold what the user typed, and nothing erases them. The browser can offer to save the passphrase: refuse, or it is only as safe as the browser.
 6. **Server channels and clear conversations are not protected.**
 7. Group Sender Keys recover less well after a compromise than pairwise sessions.
 8. A stolen, unlocked device knows the account identity key. Revocation needs a new identity.
@@ -114,4 +116,6 @@ Anonymity, censorship resistance, protection of the Stoat account itself (its pa
 - Every route except the static files and the exchange of the one-time token requires the session token.
 - An error sent to the page contains a stable code, not internal text.
 - Lock erases session keys in the program, closes the event stream and empties the page.
+- When the program stops, the page empties itself: at once if it closes, after 5 seconds if it crashes.
+- When a reply and an event cross, the event wins (ADR 0204).
 - `Host`, `Origin` and token checks run in one layer that covers all routes, so that a new route cannot forget them.
