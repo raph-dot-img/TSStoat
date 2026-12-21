@@ -13,17 +13,21 @@ workspace = true
 
 [dependencies]
 bytes = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+qrcode = { version = "0.15", default-features = false }
+rqrr = { version = "0.11", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt"] }
+tss-ipc.workspace = true
 tss-stoat.workspace = true
 tss-store.workspace = true
 tss-wire.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["gif"] }
 proptest.workspace = true
 secrecy.workspace = true
 tempfile.workspace = true
