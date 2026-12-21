@@ -48,7 +48,7 @@ TSStoat has had **no external audit**. Do not use it where a failure could put s
 ### B. A network observer, including one who stores traffic
 
 - HTTPS protects the link with the instance. PQXDH and the post-quantum ratchet protect encrypted messages if the traffic is stored for a future quantum computer.
-- The age identity of a file is X25519, which is not post-quantum. It travels only inside a libsignal message. Its public recipient is never published, not even in a log, because a quantum attacker could compute the private key from it.
+- Each file has its own age identity, of the post-quantum type of the `age` crate. It travels only inside a libsignal message. Its public recipient is never published, not even in a log: this keeps the file secret even if the public-key algorithm falls.
 - The observer sees the instance, times and volumes.
 
 ### C. A malicious web site in the same browser

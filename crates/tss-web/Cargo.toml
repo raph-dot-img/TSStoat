@@ -12,3 +12,23 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "ws"] }
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom.workspace = true
+percent-encoding = "2.3"
+serde.workspace = true
+serde_json.workspace = true
+subtle = "2.6"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "sync", "time", "macros"] }
+tokio-stream = "0.1"
+tracing.workspace = true
+tss-ipc.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["full"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
