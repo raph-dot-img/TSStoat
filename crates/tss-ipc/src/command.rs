@@ -319,6 +319,10 @@ pub enum Command {
     RenewSession {
         channel: ChannelId,
     },
+    /// Sends clear text although other devices of the user seem to use encryption.
+    AllowClear {
+        channel: ChannelId,
+    },
     GetSafetyNumber {
         user: UserId,
     },
@@ -337,6 +341,13 @@ pub enum Command {
     /// Accepts the new key without marking it as verified. Answers `Conflict`
     /// if the key changed again.
     ConfirmKeyChange {
+        channel: ChannelId,
+        user: UserId,
+        key: KeyRef,
+    },
+    /// Refuses the new key: the old one stays. Answers `Conflict` if the key
+    /// changed again.
+    RefuseKeyChange {
         channel: ChannelId,
         user: UserId,
         key: KeyRef,

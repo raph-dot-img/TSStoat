@@ -27,8 +27,8 @@ pub enum Incoming {
     OwnKeyChanged,
     /// Another device of this account sent an offer. It has a session now.
     OwnDevice,
-    /// This device sent the message.
-    OwnMessage,
+    /// This device sent the message. With its line, if Stoat had not confirmed it.
+    OwnMessage(Option<LogicalId>),
     /// This message was already processed.
     AlreadyKnown,
     /// The message is for other devices only.
@@ -73,8 +73,10 @@ impl Secure {
         if !fits {
             return Ok(Incoming::Unreadable(CryptoError::Context("message type")));
         }
-        if author == &self.me && self.is_own(message, envelope, now)? {
-            return Ok(Incoming::OwnMessage);
+        if author == &self.me
+            && let Some(line) = self.is_own(message, envelope, now)?
+        {
+            return Ok(Incoming::OwnMessage(line));
         }
         let result = self.receive_new(channel, stored, author, message, envelope, now);
         let error = match result {
@@ -90,8 +92,9 @@ impl Secure {
                 }
             }
             CryptoError::Duplicate | CryptoError::OfferUsed => Incoming::AlreadyKnown,
-            CryptoError::OwnMessage => Incoming::OwnMessage,
+            CryptoError::OwnMessage => Incoming::OwnMessage(None),
             CryptoError::NotForThisDevice => {
+                self.drop_used_offer(channel, author, message, &decoded)?;
                 self.note_elsewhere(channel, kind, message, &decoded)?;
                 Incoming::NotForThisDevice
             }
@@ -102,6 +105,25 @@ impl Secure {
             }
             error => Incoming::Unreadable(error),
         })
+    }
+
+    /// Another installation of this account accepted the offer of the peer, so its
+    /// keys are used: this device can no longer accept it.
+    fn drop_used_offer(
+        &mut self,
+        channel: &Id,
+        author: &Id,
+        message: &Id,
+        envelope: &Envelope,
+    ) -> Result<()> {
+        let accepted = author == &self.me && matches!(envelope, Envelope::Acceptance { .. });
+        let used = self
+            .offer_of_peer(channel)?
+            .filter(|offer| accepted && offer.message < *message);
+        match used {
+            Some(offer) => self.decline_offer(channel, &offer.message),
+            None => Ok(()),
+        }
     }
 
     fn note_elsewhere(
@@ -130,17 +152,21 @@ impl Secure {
 
     /// Finds a message of this device that came back in the history before
     /// [`Secure::delivered`] was called.
-    fn is_own(&mut self, message: &Id, envelope: &[u8], now: u64) -> Result<bool> {
+    fn is_own(
+        &mut self,
+        message: &Id,
+        envelope: &[u8],
+        now: u64,
+    ) -> Result<Option<Option<LogicalId>>> {
         let hash: [u8; 32] = Sha256::digest(envelope).into();
         let entries = self.database.run(|db| Ok(db.scan(OUTGOING)?))?;
         for entry in entries {
             let outgoing: Outgoing = from_json(&entry?.value)?;
             if outgoing.hash == hash {
-                self.delivered(&outgoing.nonce, message, now)?;
-                return Ok(true);
+                return self.delivered(&outgoing.nonce, message, now).map(Some);
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     fn receive_new(
@@ -345,7 +371,7 @@ impl Secure {
         now: u64,
     ) -> Result<Incoming> {
         if info.device == self.device_id()? {
-            return Ok(Incoming::OwnMessage);
+            return Ok(Incoming::OwnMessage(None));
         }
         let (me, place) = (stoat_id(&self.me)?, stoat_id(channel)?);
         transact(

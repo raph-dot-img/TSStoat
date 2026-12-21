@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 use bytes::Bytes;
 use tss_ipc::{
     self as ipc, ApiError, Command, Connection, ErrorCode, Event, MessageId, MessagePage,
-    PageAnchor, Protection, ReactionEmoji, Reply, RequestId, Settings, UploadId,
+    PageAnchor, ReactionEmoji, Reply, RequestId, Settings, UploadId,
 };
 use tss_stoat::events::{Ready, ServerEvent};
 use tss_stoat::gateway::GatewayCommands;
@@ -19,18 +19,21 @@ use tss_stoat::{Client, EmojiRef, HumanAction, Id, MessageQuery, Nonce, SearchQu
 use tss_store::Batch;
 
 use crate::clear::{Learned, Orders};
-use crate::conversation::{Privacy, State};
+use crate::conversation::Privacy;
 use crate::error::outbox_error;
+use crate::exchange::Delivered;
 use crate::media::{MediaBook, MediaSource, sniff};
 use crate::outbox::{self, Item, OutboxError, Outcome, Status};
+use crate::sealed::{Book, Work};
+use crate::secure::{SealedKind, note_delivery};
 use crate::session::{Open, Sessions, lock};
 use crate::timeline::{Outgoing, Timeline, name_of};
 use crate::views::{self, Views, id, is_listed};
 
-type Result<T, E = ApiError> = std::result::Result<T, E>;
+pub(crate) type Result<T, E = ApiError> = std::result::Result<T, E>;
 
 /// Largest page of the instance.
-const PAGE: usize = 100;
+pub(crate) const PAGE: usize = 100;
 /// Quoted messages that one page reads from the instance.
 const MAX_QUOTED: usize = 5;
 const MAX_FOUND: usize = 100;
@@ -53,6 +56,8 @@ pub(crate) struct Link {
     pub connection: Connection,
     pub media: Arc<MediaBook>,
     pub timeline: Timeline,
+    /// The encrypted conversations.
+    pub sealed: Book,
     /// The connection came back: tasks that wait try again now.
     pub back: Arc<tokio::sync::Notify>,
     /// The vault is locked or the session is over. Nothing goes to the page.
@@ -70,6 +75,7 @@ impl Link {
             connection: Connection::Connecting,
             media: Arc::default(),
             timeline: Timeline::default(),
+            sealed: Book::default(),
             back: Arc::default(),
             closed: false,
         }
@@ -83,57 +89,39 @@ impl Link {
         };
     }
 
-    /// State of the encryption of a conversation.
-    #[allow(clippy::unused_self, reason = "the encryption layer will answer")]
-    fn conversation(&self, _channel: &Id) -> State {
-        State::Plain
-    }
-
-    fn security(_channel: &Id) -> ipc::ConversationSecurity {
-        ipc::ConversationSecurity::default()
-    }
-
     pub fn views<T>(&self, job: impl FnOnce(&Views<'_>) -> T) -> T {
         job(&Views {
             state: &self.state,
             media: &self.media,
-            security: &Self::security,
+            security: &|channel| self.sealed.security_of(channel),
             now: SystemTime::now(),
         })
     }
 
-    fn client(&self) -> Result<Client> {
+    pub fn client(&self) -> Result<Client> {
         self.client.clone().ok_or_else(|| ErrorCode::Offline.into())
     }
 
-    fn message_view(&self, message: &Message) -> ipc::MessageView {
-        self.views(|views| self.timeline.view(views, message, Protection::Clear))
-    }
-
-    fn queued_view(&self, outgoing: &Outgoing) -> ipc::MessageView {
-        self.views(|views| self.timeline.outgoing_view(views, outgoing))
-    }
-
     /// The current form of a message, on Stoat or not.
-    fn named_view(&self, name: &MessageId) -> Option<ipc::MessageView> {
+    pub fn named_view(&self, name: &MessageId) -> Option<ipc::MessageView> {
         if let Some(outgoing) = self.timeline.outgoing(name) {
-            return Some(self.queued_view(outgoing));
+            return self.queued_view(outgoing);
         }
         let message = self.timeline.seen(&self.timeline.stoat_id(name)?)?;
-        Some(self.message_view(message))
+        self.message_view(message)
     }
 
     /// Refuses a clear order if the page showed something else (I3, I4).
     fn check_privacy(&self, channel: &Id, seen: ipc::Privacy) -> Result<()> {
-        match (self.conversation(channel).privacy(), seen) {
+        match (self.privacy(channel), seen) {
             (Privacy::Clear, ipc::Privacy::Clear)
             | (Privacy::Encrypted, ipc::Privacy::Encrypted) => Ok(()),
-            (Privacy::Blocked, ipc::Privacy::Encrypted) => Err(ErrorCode::SendBlocked.into()),
+            (Privacy::Blocked, _) => Err(ErrorCode::SendBlocked.into()),
             _ => Err(ErrorCode::PrivacyMismatch.into()),
         }
     }
 
-    fn channel_event(&self, channel: &Id) -> Event {
+    pub fn channel_event(&self, channel: &Id) -> Event {
         match self.state.channel(channel) {
             Some(channel) if is_listed(channel) => {
                 Event::Channel(Box::new(self.views(|views| views.channel(channel))))
@@ -216,23 +204,47 @@ impl Link {
     fn after(&mut self, event: &ServerEvent, changes: &mut Changes) -> Vec<Event> {
         match event {
             ServerEvent::Message(message) => {
-                let me = self.state.me().clone();
-                changes.delivered = self.timeline.see((**message).clone(), &me);
+                let unread = self.is_unread_envelope(message);
+                changes.delivered = self.see((**message).clone());
+                if message.system.is_none()
+                    && self.privacy(&message.channel) != Privacy::Clear
+                    && crate::sealed::form(message).is_none()
+                {
+                    self.sealed.suspect(&message.id);
+                }
+                // The engine reads it first. For our own, the history follows.
+                let shown = if unread && changes.delivered.is_none() {
+                    changes.sealed = Some((message.channel.clone(), message.id.clone()));
+                    Vec::new()
+                } else if changes
+                    .delivered
+                    .as_ref()
+                    .is_some_and(|d| d.sealed.is_some())
+                {
+                    Vec::new()
+                } else {
+                    self.message_events(message)
+                };
                 let author = message
                     .user
                     .as_ref()
                     .and_then(|user| self.user_event(&user.id));
                 author
                     .into_iter()
-                    .chain([
-                        Event::Message(Box::new(self.message_view(message))),
-                        self.channel_event(&message.channel),
-                    ])
+                    .chain(shown)
+                    .chain([self.channel_event(&message.channel)])
                     .collect()
             }
             ServerEvent::MessageUpdate {
                 id, data, clear, ..
-            } => self.change_message(id, |message| message.update(data, clear)),
+            } => {
+                let events = self.change_message(id, |message| message.update(data, clear));
+                // A sealed edit takes the place of its target.
+                let unread = self.timeline.seen(id);
+                let unread = unread.filter(|message| self.is_unread_envelope(message));
+                changes.sealed = unread.map(|message| (message.channel.clone(), id.clone()));
+                events
+            }
             ServerEvent::MessageAppend { id, append, .. } => self.change_message(id, |message| {
                 message.embeds.extend(append.embeds.iter().cloned());
             }),
@@ -256,9 +268,12 @@ impl Link {
                 self.change_message(id, |message| drop(message.reactions.remove(emoji_id)))
             }
             ServerEvent::MessageDelete { id, channel } => {
+                changes.erased.push((channel.clone(), id.clone()));
                 vec![self.removed(channel, id), self.channel_event(channel)]
             }
             ServerEvent::BulkMessageDelete { channel, ids } => {
+                let erased = ids.iter().map(|id| (channel.clone(), id.clone()));
+                changes.erased.extend(erased);
                 let mut events: Vec<Event> =
                     ids.iter().map(|id| self.removed(channel, id)).collect();
                 events.push(self.channel_event(channel));
@@ -348,9 +363,13 @@ impl Link {
             }
             ServerEvent::ChannelGroupJoin { id, user } => {
                 changes.unknown_users = self.unknown(std::slice::from_ref(user));
+                changes.members = Some(id.clone());
                 vec![self.channel_event(id)]
             }
-            ServerEvent::ChannelGroupLeave { id, .. } => vec![self.channel_event(id)],
+            ServerEvent::ChannelGroupLeave { id, .. } => {
+                changes.members = Some(id.clone());
+                vec![self.channel_event(id)]
+            }
             ServerEvent::ChannelDelete { id: channel } => {
                 // The state no longer knows the server of the channel.
                 let servers: Vec<Id> = self.state.servers().map(|s| s.id.clone()).collect();
@@ -398,9 +417,8 @@ impl Link {
         change(found);
         self.timeline
             .seen(message)
-            .map(|message| Event::Message(Box::new(self.message_view(message))))
-            .into_iter()
-            .collect()
+            .map(|message| self.message_events(message))
+            .unwrap_or_default()
     }
 
     fn removed(&mut self, channel: &Id, message: &Id) -> Event {
@@ -434,7 +452,13 @@ impl Link {
 pub(crate) struct Changes {
     pub events: Vec<Event>,
     /// This message of the outbox is on Stoat.
-    delivered: Option<Nonce>,
+    delivered: Option<Delivered>,
+    /// The engine has to read this message, in this channel.
+    sealed: Option<(Id, Id)>,
+    /// Messages that are no longer on Stoat, with their channels.
+    erased: Vec<(Id, Id)>,
+    /// The members of this group changed.
+    members: Option<Id>,
     /// The instance did not say what the user may do in this server.
     unknown_member: Option<Id>,
     unknown_users: Vec<Id>,
@@ -447,11 +471,11 @@ fn add_reaction(message: &mut Message, emoji: &EmojiRef, user: &Id) {
     }
 }
 
-fn failed(error: tss_stoat::Error) -> ApiError {
+pub(crate) fn failed(error: tss_stoat::Error) -> ApiError {
     views::error(&error)
 }
 
-fn stoat(id: &impl std::fmt::Display) -> Result<Id> {
+pub(crate) fn stoat(id: &impl std::fmt::Display) -> Result<Id> {
     Id::parse(id.to_string()).map_err(|_| ErrorCode::BadRequest.into())
 }
 
@@ -474,7 +498,7 @@ pub(crate) struct Live {
 }
 
 impl Live {
-    fn lock(&self) -> Result<MutexGuard<'_, Link>> {
+    pub fn lock(&self) -> Result<MutexGuard<'_, Link>> {
         let link = lock(&self.link);
         if link.closed {
             return Err(ErrorCode::Locked.into());
@@ -484,7 +508,7 @@ impl Live {
 
     /// The guard proves that the account is still open: after a lock, nothing
     /// may follow the change of phase.
-    fn emit(&self, _link: &Link, events: impl IntoIterator<Item = Event>) {
+    pub fn emit(&self, _link: &Link, events: impl IntoIterator<Item = Event>) {
         for event in events {
             self.sessions.emit(event);
         }
@@ -495,6 +519,8 @@ impl Live {
         let Ok(mut link) = self.lock() else { return };
         link.state.ready(ready);
         self.emit(&link, [Event::Resync]);
+        drop(link);
+        self.catch_up();
     }
 
     /// Handles an event of the instance. It writes nothing on Stoat (I9).
@@ -502,8 +528,21 @@ impl Live {
         let Ok(mut link) = self.lock() else { return };
         let changes = link.apply(event);
         self.emit(&link, changes.events);
-        if let Some(nonce) = changes.delivered {
-            self.spawn(Self::remove_delivered, nonce);
+        if let Some(delivered) = changes.delivered {
+            self.spawn(Self::settle_later, delivered);
+        }
+        if let Some((channel, message)) = changes.sealed {
+            self.add_work(&mut link, &channel, Work::Message(message));
+        }
+        if let Some(channel) = changes.members
+            && link.sealed.overview(&channel).is_some()
+        {
+            self.add_work(&mut link, &channel, Work::Members);
+        }
+        for (channel, message) in changes.erased {
+            if let Some(line) = link.sealed.line_on(&channel, &message) {
+                self.spawn(Self::erase_later, (channel, line));
+            }
         }
         if let Some(server) = changes.unknown_member {
             self.spawn(Self::read_own_member, server);
@@ -513,18 +552,19 @@ impl Live {
         }
     }
 
-    fn spawn<T, F>(&self, job: impl FnOnce(Self, T) -> F, with: T)
+    pub fn spawn<T, F>(&self, job: impl FnOnce(Self, T) -> F, with: T)
     where
         F: Future<Output = ()> + Send + 'static,
     {
         self.open.spawn(job(self.clone(), with));
     }
 
-    async fn remove_delivered(self, nonce: Nonce) {
-        let database = &self.open.database;
-        if let Err(error) = outbox::forget(database, &nonce).await {
-            tracing::warn!(%error, "a delivered message stays in the outbox");
-        }
+    async fn settle_later(self, delivered: Delivered) {
+        self.settle(delivered).await;
+    }
+
+    async fn erase_later(self, (channel, line): (Id, crate::secure::Line)) {
+        self.erase(&channel, &line).await;
     }
 
     async fn read_own_member(self, server: Id) {
@@ -672,6 +712,29 @@ impl Live {
                 self.open.uploads().remove(&upload);
                 Ok(Reply::Done)
             }
+            command @ (Command::OfferEncryption { .. }
+            | Command::AcceptOffer { .. }
+            | Command::DropOffer { .. }
+            | Command::RenewSession { .. }
+            | Command::AllowClear { .. }
+            | Command::GetSafetyNumber { .. }
+            | Command::SetVerified { .. }
+            | Command::CompareQr { .. }
+            | Command::ConfirmKeyChange { .. }
+            | Command::RefuseKeyChange { .. }
+            | Command::ConfirmMembers { .. }
+            | Command::EndEncryption { .. }
+            | Command::SetTimer { .. }) => self.encryption(command).await,
+            Command::FetchProfile { user } => {
+                let trust = self.trust(&stoat(&user)?).await;
+                let reply = self.order(Command::FetchProfile { user }).await?;
+                Ok(match reply {
+                    Reply::Profile(profile) => {
+                        Reply::Profile(Box::new(ipc::ProfileView { trust, ..*profile }))
+                    }
+                    reply => reply,
+                })
+            }
             command => self.order(command).await,
         }
     }
@@ -682,13 +745,14 @@ impl Live {
 
     /// Runs an order that touches neither a message nor the encryption.
     async fn order(&self, command: Command) -> Result<Reply> {
-        let (client, state, media, session) = {
+        let (client, state, media, session, security) = {
             let link = self.lock()?;
             (
                 link.client()?,
                 link.state.clone(),
                 Arc::clone(&link.media),
                 link.session.clone(),
+                link.sealed.security(),
             )
         };
         let action = HumanAction::from_click();
@@ -703,7 +767,7 @@ impl Live {
             views: Views {
                 state: &state,
                 media: &media,
-                security: &Link::security,
+                security: &|channel| security.get(channel).cloned().unwrap_or_default(),
                 now: SystemTime::now(),
             },
             uploads: &uploads,
@@ -743,7 +807,7 @@ impl Live {
     fn typing(&self, channel: &Id, active: bool) -> Result<Reply> {
         let settings = self.settings();
         let link = self.lock()?;
-        let permitted = match link.conversation(channel).privacy() {
+        let permitted = match link.privacy(channel) {
             Privacy::Clear => settings.typing_in_clear,
             Privacy::Encrypted | Privacy::Blocked => settings.typing_in_encrypted,
         };
@@ -834,6 +898,7 @@ impl Live {
     ) -> Result<Reply> {
         page.messages.sort_by(|a, b| a.id.cmp(&b.id));
         page.messages.dedup_by(|a, b| a.id == b.id);
+        self.read_page(channel, &page.messages).await?;
         let here: HashSet<&Id> = page.messages.iter().map(|message| &message.id).collect();
         let quoted: HashSet<Id> = page
             .messages
@@ -859,31 +924,41 @@ impl Live {
 
         let mut delivered = Vec::new();
         let mut link = self.lock()?;
-        let me = link.state.me().clone();
         link.state.add_users(page.users.iter().cloned());
         link.state.add_members(page.members);
         for message in page.messages.iter().chain(&found) {
-            delivered.extend(link.timeline.see(message.clone(), &me));
+            delivered.extend(link.see(message.clone()));
         }
         let (has_older, has_newer) = ends(&link, page.messages.last().map(|message| &message.id));
         let mut messages: Vec<ipc::MessageView> = page
             .messages
             .iter()
-            .map(|message| link.message_view(message))
+            .filter_map(|message| link.message_view(message))
             .collect();
         if !has_newer {
             let waiting = link.timeline.waiting(channel);
-            messages.extend(
-                waiting
-                    .into_iter()
-                    .map(|outgoing| link.queued_view(outgoing)),
-            );
+            for view in waiting.into_iter().filter_map(|o| link.queued_view(o)) {
+                // A change of a message shows that message, already on the page.
+                if messages.iter().all(|known| known.id != view.id) {
+                    messages.push(view);
+                }
+            }
         }
-        let quoted: Vec<ipc::MessageView> = quoted
+        let mut quoted: Vec<ipc::MessageView> = quoted
             .iter()
             .filter_map(|quoted| link.timeline.seen(quoted))
-            .map(|message| link.message_view(message))
+            .filter_map(|message| link.message_view(message))
             .collect();
+        // A sealed answer names its message inside.
+        for name in messages.iter().flat_map(|message| &message.replies) {
+            let known = |view: &ipc::MessageView| view.id == *name;
+            if !messages.iter().any(known)
+                && !quoted.iter().any(known)
+                && let Some(view) = link.quoted_line(channel, name)
+            {
+                quoted.push(view);
+            }
+        }
         let authors: HashSet<&Id> = page.users.iter().map(|user| &user.id).collect();
         let quoted_authors: HashSet<Id> = quoted
             .iter()
@@ -902,8 +977,8 @@ impl Live {
                 .collect()
         });
         drop(link);
-        for nonce in delivered {
-            self.spawn(Self::remove_delivered, nonce);
+        for delivered in delivered {
+            self.spawn(Self::settle_later, delivered);
         }
         Ok(Reply::Messages(MessagePage {
             messages,
@@ -932,12 +1007,15 @@ impl Live {
                     .is_some_and(|text| text.as_str().to_lowercase().contains(&query))
             })
             .collect();
-        found.sort_by(|a, b| a.id.cmp(&b.id));
-        let extra = found.len().saturating_sub(MAX_FOUND);
-        let messages = found[extra..]
-            .iter()
-            .map(|message| link.message_view(message))
+        // The ciphertext of a sealed message is not a result.
+        found.retain(|message| crate::sealed::form(message).is_none());
+        let mut messages: Vec<ipc::MessageView> = found
+            .into_iter()
+            .filter_map(|message| link.message_view(message))
             .collect();
+        messages.extend(link.search_lines(channel, &query));
+        messages.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+        let messages = messages.split_off(messages.len().saturating_sub(MAX_FOUND));
         Ok(Reply::Messages(MessagePage {
             messages,
             users: Vec::new(),
@@ -955,15 +1033,35 @@ impl Live {
         draft: Draft,
         expected: ipc::Privacy,
     ) -> Result<Reply> {
-        let (item, view) = {
+        {
             let mut link = self.lock()?;
             if let Some(known) = link.timeline.known_request(&request) {
                 let view = link.named_view(known).ok_or(ErrorCode::NotFound)?;
                 return Ok(Reply::Queued(Box::new(view)));
             }
+            link.state
+                .channel(&draft.channel)
+                .ok_or(ErrorCode::NotFound)?;
+            link.check_privacy(&draft.channel, expected)?;
+            if expected == ipc::Privacy::Encrypted && !link.sealed.preparing.insert(request.clone())
+            {
+                return Err(ErrorCode::Conflict.into());
+            }
+        }
+        if expected == ipc::Privacy::Encrypted {
+            let sent = self.send_sealed(request.clone(), draft).await;
+            self.lock()?.sealed.preparing.remove(&request);
+            return sent;
+        }
+        let (item, view) = {
+            let mut link = self.lock()?;
+            // The same request can come twice at the same time.
+            if link.timeline.known_request(&request).is_some() {
+                return Err(ErrorCode::Conflict.into());
+            }
             let outgoing = self.prepare(&link, &draft, expected)?;
             let item = outgoing.item.clone();
-            let name = link.timeline.queue(request.clone(), outgoing);
+            let name = link.timeline.queue(Some(request.clone()), outgoing);
             let view = link.named_view(&name).ok_or(ErrorCode::Internal)?;
             (item, view)
         };
@@ -1042,6 +1140,7 @@ impl Live {
         Ok(Outgoing {
             item,
             files,
+            sealed: None,
             error: None,
             progress: None,
             sending: false,
@@ -1050,6 +1149,7 @@ impl Live {
     }
 
     async fn retry(&self, name: &MessageId, expected: ipc::Privacy) -> Result<Reply> {
+        let name = &self.lock()?.in_outbox(name).ok_or(ErrorCode::NotFound)?;
         let item = {
             let link = self.lock()?;
             let outgoing = link.timeline.outgoing(name).ok_or(ErrorCode::NotFound)?;
@@ -1059,8 +1159,13 @@ impl Live {
             if outgoing.lost_a_file() {
                 return Err(ErrorCode::NotFound.into());
             }
-            link.check_privacy(&outgoing.item.channel, expected)?;
-            if outgoing.item.is_clear() != (expected == ipc::Privacy::Clear) {
+            // A step of the key exchange leaves in any state.
+            if matches!(outgoing.sealed, None | Some(SealedKind::Message(_))) {
+                link.check_privacy(&outgoing.item.channel, expected)?;
+            }
+            if outgoing.sealed.is_none()
+                && outgoing.item.is_clear() != (expected == ipc::Privacy::Clear)
+            {
                 return Err(ErrorCode::PrivacyMismatch.into());
             }
             outgoing.item.clone()
@@ -1087,7 +1192,8 @@ impl Live {
     }
 
     async fn discard(&self, name: &MessageId) -> Result<Reply> {
-        let (channel, nonce) = {
+        let name = &self.lock()?.in_outbox(name).ok_or(ErrorCode::NotFound)?;
+        let (channel, nonce, sealed) = {
             let mut link = self.lock()?;
             let outgoing = link
                 .timeline
@@ -1098,11 +1204,18 @@ impl Live {
             }
             // The lane must not take it while the disk works.
             outgoing.held = true;
-            (outgoing.item.channel.clone(), outgoing.item.nonce.clone())
+            (
+                outgoing.item.channel.clone(),
+                outgoing.item.nonce.clone(),
+                outgoing.sealed,
+            )
         };
-        outbox::forget(&self.open.database, &nonce)
-            .await
-            .map_err(|error| outbox_error(&error))?;
+        match sealed {
+            Some(kind) => self.discard_sealed(&channel, &nonce, kind).await?,
+            None => outbox::forget(&self.open.database, &nonce)
+                .await
+                .map_err(|error| outbox_error(&error))?,
+        }
         let mut link = self.lock()?;
         link.timeline.discard(name);
         let removed = Event::MessageRemoved {
@@ -1132,6 +1245,10 @@ impl Live {
     ) -> Result<Reply> {
         let (client, channel, message) = self.on_stoat(name)?;
         self.lock()?.check_privacy(&channel, expected)?;
+        if expected == ipc::Privacy::Encrypted {
+            return self.edit_sealed(name, content).await;
+        }
+        self.refuse_sealed(&message)?;
         let edited = client
             .edit_message(
                 &channel,
@@ -1154,9 +1271,13 @@ impl Live {
         on: bool,
         expected: ipc::Privacy,
     ) -> Result<Reply> {
-        let emoji = emoji_ref(emoji)?;
         let (client, channel, message) = self.on_stoat(name)?;
         self.lock()?.check_privacy(&channel, expected)?;
+        if expected == ipc::Privacy::Encrypted {
+            return self.react_sealed(name, emoji, on).await;
+        }
+        self.refuse_sealed(&message)?;
+        let emoji = emoji_ref(emoji)?;
         let action = HumanAction::from_click();
         let user_id = client.user_id().clone();
         let event = if on {
@@ -1186,6 +1307,18 @@ impl Live {
         Ok(Reply::Done)
     }
 
+    /// After the end of the encryption, a clear edit or a clear reaction would
+    /// tell the instance something about a sealed message (I3).
+    fn refuse_sealed(&self, message: &Id) -> Result<()> {
+        let link = self.lock()?;
+        match link.timeline.seen(message) {
+            Some(message) if crate::sealed::form(message).is_some() => {
+                Err(ErrorCode::PrivacyMismatch.into())
+            }
+            _ => Ok(()),
+        }
+    }
+
     async fn pin(&self, name: &MessageId, pinned: bool) -> Result<Reply> {
         let (client, channel, message) = self.on_stoat(name)?;
         let action = HumanAction::from_click();
@@ -1203,10 +1336,10 @@ impl Live {
 
     // Outbox.
 
-    fn show_outgoing(&self, link: &Link, name: &MessageId) {
-        if let Some(outgoing) = link.timeline.outgoing(name) {
-            self.emit(link, [Event::Message(Box::new(link.queued_view(outgoing)))]);
-        }
+    pub fn show_outgoing(&self, link: &Link, name: &MessageId) {
+        let outgoing = link.timeline.outgoing(name);
+        let view = outgoing.and_then(|outgoing| link.queued_view(outgoing));
+        self.emit(link, view.map(|view| Event::Message(Box::new(view))));
     }
 
     /// Wakes the tasks that send, when the connection is back.
@@ -1218,7 +1351,7 @@ impl Live {
         }
     }
 
-    fn start_lane(&self, link: &mut Link, channel: &Id) {
+    pub fn start_lane(&self, link: &mut Link, channel: &Id) {
         if link.timeline.lanes.insert(channel.clone()) {
             self.spawn(Self::lane, channel.clone());
         }
@@ -1261,13 +1394,19 @@ impl Live {
 
     async fn try_once(&self, client: &Client, nonce: &Nonce) -> Result<Outcome, OutboxError> {
         self.upload_files(client, nonce).await?;
-        let privacy = {
+        let (privacy, sealed) = {
             let link = lock(&self.link);
             let outgoing = link.timeline.outgoing(&name_of(nonce));
             let outgoing = outgoing.ok_or(OutboxError::Missing)?;
-            link.conversation(&outgoing.item.channel).privacy()
+            (link.privacy(&outgoing.item.channel), outgoing.sealed)
         };
-        outbox::deliver(client, &self.open.database, nonce, privacy, |_, _| {}).await
+        let noted = nonce.clone();
+        let finish = move |message: &Message, batch: &mut Batch| {
+            if sealed.is_some() {
+                note_delivery(&noted, &message.id, batch);
+            }
+        };
+        outbox::deliver(client, &self.open.database, nonce, privacy, finish).await
     }
 
     /// Gives the files of a message to the instance. They are not public until
@@ -1276,7 +1415,7 @@ impl Live {
         let name = name_of(nonce);
         let mut before = 0;
         for index in 0.. {
-            let (file, action, privacy) = {
+            let (file, action, permitted) = {
                 let link = lock(&self.link);
                 let outgoing = link.timeline.outgoing(&name).ok_or(OutboxError::Missing)?;
                 let Some(slot) = outgoing.item.files().get(index) else {
@@ -1287,15 +1426,16 @@ impl Live {
                     continue;
                 }
                 let file = outgoing.files.get(index).cloned();
-                let privacy = link.conversation(&outgoing.item.channel).privacy();
+                // A clear file must not leave after the change to encryption (I3).
+                let permitted = !outgoing.item.is_clear()
+                    || link.privacy(&outgoing.item.channel) == Privacy::Clear;
                 (
                     file.ok_or(OutboxError::FileLost)?,
                     outgoing.item.action(),
-                    privacy,
+                    permitted,
                 )
             };
-            // A clear file must not leave after the change to encryption (I3).
-            if privacy != Privacy::Clear {
+            if !permitted {
                 return Err(OutboxError::NoLongerClear);
             }
             let (progress, mut moved) = tokio::sync::watch::channel(0_u64);
@@ -1334,13 +1474,33 @@ impl Live {
         let mut link = self.lock().ok()?;
         let error = match result {
             Ok(Outcome::Delivered(message)) => {
-                let events = link.apply(&ServerEvent::Message(message)).events;
-                self.emit(&link, events);
+                let outgoing = link.timeline.outgoing(&name);
+                let sealed = outgoing.and_then(|outgoing| outgoing.sealed);
+                // A sealed edit replaced a message, so it brings no new one.
+                let edited = outgoing.is_some() && link.timeline.seen(&message.id).is_some();
+                let changes = if edited {
+                    link.timeline.discard(&name);
+                    let new = (*message).clone();
+                    Changes {
+                        delivered: Some(Delivered {
+                            nonce: nonce.clone(),
+                            message: *message,
+                            sealed,
+                        }),
+                        events: link.change_message(&new.id.clone(), |message| *message = new),
+                        ..Changes::default()
+                    }
+                } else {
+                    link.apply(&ServerEvent::Message(message))
+                };
+                self.emit(&link, changes.events);
+                if let Some(delivered) = changes.delivered {
+                    self.spawn(Self::settle_later, delivered);
+                }
                 return None;
             }
             // The echo of the instance arrived before this failure.
             _ if link.timeline.outgoing(&name).is_none() => {
-                self.spawn(Self::remove_delivered, nonce.clone());
                 return None;
             }
             Ok(Outcome::Kept(status, error)) => {
@@ -1398,10 +1558,19 @@ impl Live {
             }
             (link.client()?.media(), source)
         };
+        if let MediaSource::Sealed {
+            channel,
+            remote_name,
+        } = &source
+        {
+            return self.sealed_file(channel, remote_name).await;
+        }
         let media = match &source {
             MediaSource::Image { tag, id } => client.preview(tag, id, MAX_IMAGE).await,
             MediaSource::File(file) => client.original(file, MAX_FILE).await,
-            MediaSource::Outgoing { .. } => return Err(ErrorCode::NotFound.into()),
+            MediaSource::Outgoing { .. } | MediaSource::Sealed { .. } => {
+                return Err(ErrorCode::NotFound.into());
+            }
         };
         Ok(media.map_err(failed)?.bytes)
     }
@@ -1414,10 +1583,10 @@ impl Live {
     }
 }
 
-struct Draft {
-    channel: Id,
-    content: String,
-    replies: Vec<MessageId>,
-    mention_replied: bool,
-    uploads: Vec<UploadId>,
+pub(crate) struct Draft {
+    pub channel: Id,
+    pub content: String,
+    pub replies: Vec<MessageId>,
+    pub mention_replied: bool,
+    pub uploads: Vec<UploadId>,
 }

@@ -6,11 +6,14 @@
 pub mod clear;
 pub mod conversation;
 mod error;
+mod exchange;
 mod live;
 pub mod media;
 pub mod metadata;
 pub mod outbox;
 pub mod program;
+pub mod qr;
+mod sealed;
 pub mod secure;
 pub mod session;
 mod timeline;

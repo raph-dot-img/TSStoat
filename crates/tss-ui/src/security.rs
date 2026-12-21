@@ -137,6 +137,23 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
                         .into_any(),
                 );
             }
+            Some(SendBlock::EncryptedElsewhere) => {
+                let channel = id.clone();
+                out.push(
+                    div()
+                        .class("notice danger")
+                        .role("alert")
+                        .child((
+                            p().child(t.encrypted_elsewhere),
+                            text_button(Tone::Plain, ui.t(|t| t.allow_clear), move || {
+                                ui.act(Command::AllowClear {
+                                    channel: channel.clone(),
+                                });
+                            }),
+                        ))
+                        .into_any(),
+                );
+            }
             None => {}
         }
 

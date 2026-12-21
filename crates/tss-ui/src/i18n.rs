@@ -170,6 +170,8 @@ texts! {
     new_members_body: "La liste vient du serveur. Confirme seulement si tu attendais ces personnes :", "The list comes from the server. Confirm only if you expected these people:";
     new_members_accept: "Confirmer ces membres", "Confirm these members";
     needs_rekey: "La session ne marche plus. Aucun message ne part avant son renouvellement.", "The session no longer works. No message is sent until it is renewed.";
+    encrypted_elsewhere: "Des messages chiffrés pour un autre appareil arrivent ici. Rien ne part en clair sans ton accord. Active le chiffrement, ou choisis le clair.", "Encrypted messages for another device arrive here. Nothing leaves in clear text without your consent. Enable encryption, or choose clear text.";
+    allow_clear: "Écrire en clair ici", "Write in clear text here";
     renew_session: "Renouveler la session", "Renew the session";
     safety_number: "Numéro de sécurité", "Safety number";
     safety_intro: "Compare ces 60 chiffres avec {}, de vive voix ou par un autre moyen que Stoat. S'ils sont identiques, personne ne s'interpose.", "Compare these 60 digits with {}, in person or by another channel than Stoat. If they are the same, nobody is in between.";

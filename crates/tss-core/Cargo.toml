@@ -14,6 +14,9 @@ workspace = true
 [dependencies]
 bytes = "1"
 secrecy.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+qrcode = { version = "0.15", default-features = false }
+rqrr = { version = "0.11", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -30,7 +33,7 @@ tss-wire.workspace = true
 zeroize = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["gif"] }
 proptest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

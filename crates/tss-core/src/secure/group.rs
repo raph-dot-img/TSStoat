@@ -1,5 +1,4 @@
 use tss_crypto::{Draft, GroupMember, OfferScope};
-use tss_stoat::FileId;
 
 use super::private::{Sent, seal};
 use super::*;
@@ -193,7 +192,7 @@ impl Secure {
         click: &Click<'_>,
         seen: Privacy,
         draft: Draft,
-        files: Vec<FileId>,
+        files: Vec<FileSlot>,
     ) -> Result<Sent> {
         let mut stored = self.load(click.channel)?.ok_or(NotAllowed)?;
         stored.require_group()?;

@@ -21,15 +21,18 @@ use tss_store::{Batch, Space, StoreError};
 use zeroize::Zeroizing;
 
 use crate::conversation::{Event, NotAllowed, Privacy, Side, State};
-use crate::outbox::{self, Item, OutboxError, SharedDatabase};
+use crate::outbox::{self, FileSlot, Item, OutboxError, SharedDatabase};
 
 mod group;
 mod history;
+mod overview;
 mod private;
 mod receive;
 
 pub use group::{GroupStatus, Member};
+pub(crate) use history::sort;
 pub use history::{Line, LineBody, Period, lines, note_delivery};
+pub use overview::{Overview, SealedKind, members_ref};
 pub use private::Sent;
 pub use receive::Incoming;
 
@@ -89,6 +92,8 @@ pub struct Click<'a> {
     pub channel: &'a Id,
     /// Last known message of the channel: see [`Item::sealed`].
     pub after: Option<&'a Id>,
+    /// For an edit: the Stoat message to replace. `None` makes a new message.
+    pub replaces: Option<&'a Id>,
     pub action: &'a HumanAction,
     /// Milliseconds since 1970.
     pub now: u64,
@@ -418,12 +423,32 @@ impl Secure {
 
     /// Stoat has a message of the outbox. [`Secure::apply_deliveries`] calls it. If a
     /// crash prevents it, [`Secure::receive`] does the same when the message comes back
-    /// in the history.
-    pub fn delivered(&mut self, nonce: &Nonce, message: &Id, now: u64) -> Result<()> {
+    /// in the history. Gives the line of the history that was in the item, if any.
+    pub fn delivered(
+        &mut self,
+        nonce: &Nonce,
+        message: &Id,
+        now: u64,
+    ) -> Result<Option<LogicalId>> {
         let key = nonce.as_str().as_bytes();
         let Some(outgoing) = self.read::<Outgoing>(OUTGOING, key)? else {
-            return Ok(());
+            return Ok(None);
         };
+        self.finish_delivery(nonce, message, &outgoing, now)?;
+        Ok(match outgoing.what.kind() {
+            SealedKind::Message(id) => Some(id),
+            SealedKind::Offer | SealedKind::Acceptance => None,
+        })
+    }
+
+    fn finish_delivery(
+        &mut self,
+        nonce: &Nonce,
+        message: &Id,
+        outgoing: &Outgoing,
+        now: u64,
+    ) -> Result<()> {
+        let key = nonce.as_str().as_bytes();
         match &outgoing.what {
             Sealed::Acceptance => {
                 let mut stored = self.load(&outgoing.channel)?.ok_or(SecureError::Damaged)?;
@@ -572,6 +597,14 @@ impl Secure {
         self.commit(|batch| {
             let key = user.as_str().as_bytes();
             batch.put(VERIFIED_KEYS, key, &contact.signal_identity);
+            Ok(())
+        })
+    }
+
+    /// The user takes back the verification of a contact.
+    pub fn forget_verified(&mut self, user: &Id) -> Result<()> {
+        self.commit(|batch| {
+            batch.delete(VERIFIED_KEYS, user.as_str().as_bytes());
             Ok(())
         })
     }

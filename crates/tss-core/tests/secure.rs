@@ -97,6 +97,7 @@ impl Device {
         let click = Click {
             channel: &channel,
             after: None,
+            replaces: None,
             action: &action,
             now: self.now,
         };
@@ -311,7 +312,7 @@ fn i8_a_stop_between_stoat_and_the_database_is_repaired_by_the_history() {
     alice.restart();
     assert!(matches!(
         channel.show(&mut alice, number),
-        Incoming::OwnMessage
+        Incoming::OwnMessage(_)
     ));
     assert_eq!(
         alice.state(),
@@ -332,7 +333,7 @@ fn i8_a_stop_between_stoat_and_the_database_is_repaired_by_the_history() {
     assert_eq!(alice.history(), [("x".to_owned(), true)]);
     assert!(matches!(
         channel.show(&mut alice, number),
-        Incoming::OwnMessage
+        Incoming::OwnMessage(_)
     ));
 }
 

@@ -51,6 +51,8 @@ handles!(
     MediaRef,
     MessageId,
     UploadId,
+    KeyRef,
+    MembersRef,
 );
 
 #[expect(clippy::expect_used, reason = "the source has a stricter form")]

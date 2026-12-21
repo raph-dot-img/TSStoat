@@ -51,7 +51,14 @@ impl Program {
     pub async fn dispatch(&self, command: Command) -> Result<Reply> {
         match self.0.dispatch(command).await? {
             Ok(reply) => Ok(reply),
-            Err(command) => self.0.live()?.dispatch(command).await,
+            Err(command) => {
+                let live = self.0.live()?;
+                // The page can close in the middle: the order still runs to its end,
+                // or a message could be in the outbox and not in the timeline.
+                tokio::spawn(async move { live.dispatch(command).await })
+                    .await
+                    .map_err(|_| ErrorCode::Internal)?
+            }
         }
     }
 

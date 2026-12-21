@@ -1,5 +1,4 @@
 use tss_crypto::{Draft, OfferScope, SealedOutbound};
-use tss_stoat::FileId;
 use tss_wire::limits::{DIRECT_OFFER_MS, GROUP_OFFER_MS};
 use tss_wire::{NOTICE_MESSAGE, NOTICE_OFFER};
 
@@ -9,7 +8,8 @@ use super::*;
 #[derive(Debug)]
 pub struct Sent {
     pub item: Item,
-    pub logical_id: LogicalId,
+    /// The new record of the history.
+    pub message: SecureMessage,
     /// Devices that cannot read the message, because they have no session.
     pub missing_devices: Vec<(Id, DeviceId)>,
 }
@@ -149,7 +149,7 @@ impl Secure {
         click: &Click<'_>,
         seen: Privacy,
         draft: Draft,
-        files: Vec<FileId>,
+        files: Vec<FileSlot>,
     ) -> Result<Sent> {
         if matches!(draft.body, Body::EndEncryption { .. }) {
             return Err(NotAllowed.into());
@@ -186,7 +186,7 @@ impl Secure {
         seen: Privacy,
         mut stored: StoredConversation,
         draft: Draft,
-        files: Vec<FileId>,
+        files: Vec<FileSlot>,
     ) -> Result<Sent> {
         let peer = stored.peer()?.clone();
         // An accepted end is already in `stored`, so the check uses the database.
@@ -252,7 +252,7 @@ pub(super) fn seal(
     me: &Id,
     click: &Click<'_>,
     draft: &Draft,
-    files: Vec<FileId>,
+    files: Vec<FileSlot>,
     stored: &StoredConversation,
     encrypt: impl FnOnce(&mut Engine) -> std::result::Result<Staged<SealedOutbound>, CryptoError>,
 ) -> Result<Sent> {
@@ -280,16 +280,21 @@ pub(super) fn seal(
             stoat_id: None,
             content: content.encode_padded()?,
         };
+        let shown = SecureMessage {
+            stoat_id: None,
+            content,
+        };
         let key = message_key(click.channel, me, sealed.logical_id);
         put_message(batch, click.channel, &key, &message)?;
         put_outgoing(batch, &item, &sealed.envelope, Sealed::Message { key })?;
         put_conversation(batch, click.channel, stored)?;
-        made = Some(item);
+        made = Some((item, shown));
         Ok(())
     })?;
+    let (item, message) = made.ok_or(SecureError::Damaged)?;
     Ok(Sent {
-        item: made.ok_or(SecureError::Damaged)?,
-        logical_id: sealed.logical_id,
+        item,
+        message,
         missing_devices: sealed
             .missing_devices
             .iter()
@@ -298,7 +303,12 @@ pub(super) fn seal(
     })
 }
 
-fn new_item(click: &Click<'_>, envelope: &[u8], notice: &str, files: Vec<FileId>) -> Result<Item> {
+fn new_item(
+    click: &Click<'_>,
+    envelope: &[u8],
+    notice: &str,
+    files: Vec<FileSlot>,
+) -> Result<Item> {
     Ok(Item::sealed(
         click.channel.clone(),
         envelope.to_vec(),
@@ -306,5 +316,6 @@ fn new_item(click: &Click<'_>, envelope: &[u8], notice: &str, files: Vec<FileId>
         files,
         click.after.cloned(),
         click.action,
-    )?)
+    )?
+    .replacing(click.replaces.cloned()))
 }

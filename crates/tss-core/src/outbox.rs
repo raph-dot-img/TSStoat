@@ -48,7 +48,7 @@ impl SharedDatabase {
     }
 }
 
-/// A file of a clear message. Its bytes stay in memory until Stoat has them, so
+/// A file of a message, encrypted if the message is. Its bytes stay in memory until Stoat has them, so
 /// a restart loses the ones that did not leave.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileSlot {
@@ -86,7 +86,9 @@ enum Payload {
         notice: String,
         /// The envelope on the file server, once it is there.
         file: Option<FileId>,
-        attachments: Vec<FileId>,
+        attachments: Vec<FileSlot>,
+        /// Stoat message that this edit replaces, if the short form fits.
+        replaces: Option<Id>,
     },
 }
 
@@ -164,7 +166,7 @@ impl Item {
         channel: Id,
         envelope: Vec<u8>,
         notice: &str,
-        attachments: Vec<FileId>,
+        attachments: Vec<FileSlot>,
         after: Option<Id>,
         action: &HumanAction,
     ) -> Result<Self> {
@@ -173,8 +175,19 @@ impl Item {
             notice: notice.to_owned(),
             file: None,
             attachments,
+            replaces: None,
         };
         Self::new(channel, payload, after, action)
+    }
+
+    /// Makes a sealed edit take the place of a Stoat message. If its text is too
+    /// long for that, the item is a new message.
+    #[must_use]
+    pub fn replacing(mut self, message: Option<Id>) -> Self {
+        if let Payload::Sealed { replaces, .. } = &mut self.payload {
+            *replaces = message;
+        }
+        self
     }
 
     fn new(channel: Id, payload: Payload, after: Option<Id>, action: &HumanAction) -> Result<Self> {
@@ -233,19 +246,22 @@ impl Item {
         }
     }
 
-    /// Files of a clear message.
     #[must_use]
     pub fn files(&self) -> &[FileSlot] {
         match &self.payload {
-            Payload::Clear { files, .. } => files,
-            Payload::Sealed { .. } => &[],
+            Payload::Clear { files, .. }
+            | Payload::Sealed {
+                attachments: files, ..
+            } => files,
         }
     }
 
     pub(crate) fn set_file(&mut self, index: usize, file: FileId) {
-        if let Payload::Clear { files, .. } = &mut self.payload
-            && let Some(slot) = files.get_mut(index)
-        {
+        let (Payload::Clear { files, .. }
+        | Payload::Sealed {
+            attachments: files, ..
+        }) = &mut self.payload;
+        if let Some(slot) = files.get_mut(index) {
             slot.stoat = Some(file);
         }
     }
@@ -257,6 +273,19 @@ impl Item {
             Payload::Clear { replies, .. } => replies,
             Payload::Sealed { .. } => &[],
         }
+    }
+
+    /// The message that this edit replaces, and its new text.
+    fn replacement(&self, limit: usize) -> Option<(Id, String)> {
+        let Payload::Sealed {
+            envelope,
+            replaces: Some(replaced),
+            ..
+        } = &self.payload
+        else {
+            return None;
+        };
+        Some((replaced.clone(), transport::encode_text(envelope, limit)?))
     }
 
     #[must_use]
@@ -348,6 +377,15 @@ pub async fn deliver(
     let wanted = nonce.clone();
     let mut item = with_database(database, move |database| load(database, &wanted)).await?;
 
+    let limit = client
+        .instance()
+        .limits
+        .for_account(client.user_id(), SystemTime::now())
+        .message_length;
+    if let Some((replaced, text)) = item.replacement(limit) {
+        return replace(client, database, item, &replaced, &text, finish).await;
+    }
+
     // First of all: an earlier try may have worked. This does not send anything.
     if item.status == Status::Unknown {
         match client
@@ -364,7 +402,7 @@ pub async fn deliver(
     }
 
     let action = item.action();
-    let message = match prepare(client, database, &mut item, &action).await? {
+    let message = match prepare(client, database, &mut item, limit, &action).await? {
         Ok(message) => message,
         // The file is not attached to a message, so nothing was published.
         Err(error) => {
@@ -394,13 +432,43 @@ pub async fn deliver(
     }
 }
 
+/// Writes a sealed edit over the Stoat message that it changes. A new try writes
+/// the same text again, so an unknown result is not a problem.
+async fn replace(
+    client: &Client,
+    database: &SharedDatabase,
+    item: Item,
+    message: &Id,
+    text: &str,
+    finish: impl FnOnce(&Message, &mut Batch) + Send + 'static,
+) -> Result<Outcome> {
+    let edited = client
+        .edit_message(&item.channel, message, &text.into(), &item.action())
+        .await;
+    match edited {
+        Ok(edited) => complete(database, item, edited, finish).await,
+        Err(error) => {
+            let status = match error.delivery() {
+                Delivery::Rejected => Status::Refused,
+                Delivery::NotSent | Delivery::Unknown => Status::Waiting,
+            };
+            keep(database, item, status, error).await
+        }
+    }
+}
+
 /// Builds the Stoat message. A long envelope is uploaded first.
 async fn prepare(
     client: &Client,
     database: &SharedDatabase,
     item: &mut Item,
+    limit: usize,
     action: &HumanAction,
 ) -> Result<std::result::Result<OutgoingMessage, Error>> {
+    let stored = |files: &[FileSlot]| -> Result<Vec<FileId>> {
+        let files = files.iter().map(|file| file.stoat.clone());
+        files.collect::<Option<_>>().ok_or(OutboxError::FileLost)
+    };
     let message = |content: &str, attachments: Vec<FileId>, replies: Vec<Reply>| OutgoingMessage {
         nonce: item.nonce.clone(),
         content: content.into(),
@@ -413,8 +481,7 @@ async fn prepare(
             files,
             replies,
         } => {
-            let files: Option<Vec<FileId>> = files.iter().map(|file| file.stoat.clone()).collect();
-            let files = files.ok_or(OutboxError::FileLost)?;
+            let files = stored(files)?;
             let replies = replies
                 .iter()
                 .map(|(id, mention)| Reply {
@@ -431,7 +498,7 @@ async fn prepare(
             attachments,
             ..
         } => {
-            let files = [std::slice::from_ref(file), attachments].concat();
+            let files = [vec![file.clone()], stored(attachments)?].concat();
             return Ok(Ok(message(notice, files, Vec::new())));
         }
         Payload::Sealed {
@@ -439,19 +506,14 @@ async fn prepare(
             notice,
             attachments,
             ..
-        } => (envelope, notice, attachments),
+        } => (envelope, notice, stored(attachments)?),
     };
 
-    let limit = client
-        .instance()
-        .limits
-        .for_account(client.user_id(), SystemTime::now())
-        .message_length;
     // The short form has its own notice, so an offer always uses the long form.
     if notice == transport::NOTICE_MESSAGE
         && let Some(text) = transport::encode_text(envelope, limit)
     {
-        return Ok(Ok(message(&text, attachments.clone(), Vec::new())));
+        return Ok(Ok(message(&text, attachments, Vec::new())));
     }
 
     let upload = Upload {
@@ -465,7 +527,7 @@ async fn prepare(
         Ok(uploaded) => uploaded,
         Err(error) => return Ok(Err(error)),
     };
-    let files = [std::slice::from_ref(&uploaded), attachments].concat();
+    let files = [vec![uploaded.clone()], attachments].concat();
     let message = message(notice, files, Vec::new());
     if let Payload::Sealed { file, .. } = &mut item.payload {
         *file = Some(uploaded);

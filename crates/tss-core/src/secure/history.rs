@@ -106,16 +106,39 @@ pub fn lines(messages: &[SecureMessage]) -> Result<Vec<Line>> {
             reactions: BTreeMap::new(),
         });
     }
-    // A change can come before its target, when the server mixes the order.
+    // A change can come before its target, when the server mixes the order. Edits
+    // are first, because one can take the place of a missing target.
+    changes.sort_by_key(|message| !matches!(message.content.body, Body::Edit { .. }));
     for message in changes {
         let author = message.author()?;
-        let Some(places) = places.get(&message.line()) else {
+        let known = places.entry(message.line()).or_default();
+        if let Body::Edit { target, text } = &message.content.body
+            && !known.iter().any(|place| lines[*place].author == author)
+        {
+            // The edit replaced its target on Stoat before we could read it. It is
+            // complete, so it takes the place of the message.
+            known.push(lines.len());
+            lines.push(Line {
+                author,
+                id: *target,
+                stoat_id: message.stoat_id.clone(),
+                sent_ms: message.content.sent_ms,
+                timer_s: message.content.timer_s,
+                reply_to: message.content.reply_to,
+                edited: true,
+                body: LineBody::Text(text.clone()),
+                attachments: message.content.attachments.clone(),
+                reactions: BTreeMap::new(),
+            });
+            continue;
+        }
+        let Some(first) = known.first().copied() else {
             continue;
         };
         match &message.content.body {
             Body::Edit { text, .. } => {
                 // Another member can copy a logical ID, so look for the author.
-                let target = places.iter().find(|place| lines[**place].author == author);
+                let target = known.iter().find(|place| lines[**place].author == author);
                 let Some(line) = target.map(|place| &mut lines[*place]) else {
                     continue;
                 };
@@ -127,11 +150,11 @@ pub fn lines(messages: &[SecureMessage]) -> Result<Vec<Line>> {
                 }
             }
             Body::Reaction { emoji, .. } => {
-                let users = lines[places[0]].reactions.entry(emoji.clone()).or_default();
+                let users = lines[first].reactions.entry(emoji.clone()).or_default();
                 users.insert(author);
             }
             Body::ReactionRemoval { emoji, .. } => {
-                let reactions = &mut lines[places[0]].reactions;
+                let reactions = &mut lines[first].reactions;
                 if let Some(users) = reactions.get_mut(emoji) {
                     users.remove(&author);
                     if users.is_empty() {
@@ -230,7 +253,7 @@ impl Secure {
     }
 }
 
-fn sort(messages: &mut [SecureMessage]) {
+pub(crate) fn sort(messages: &mut [SecureMessage]) {
     messages.sort_by(|a, b| {
         let waiting = |m: &SecureMessage| (m.stoat_id.is_none(), m.content.sent_ms);
         match (&a.stoat_id, &b.stoat_id) {
