@@ -5,6 +5,7 @@ mod api;
 mod chat;
 mod composer;
 mod dialogs;
+mod draft;
 mod gate;
 mod i18n;
 mod manage;

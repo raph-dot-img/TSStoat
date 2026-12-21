@@ -1,7 +1,10 @@
 //! State of the page. It is a copy of what the program sent: closing or locking
 //! drops all of it.
 use crate::api::{self, BlobUrl};
+use crate::draft::Draft;
 use crate::i18n::{self, Texts, error_text};
+use crate::text::plain_name;
+use futures_util::future::{AbortHandle, Abortable};
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -12,6 +15,8 @@ use tss_ipc::*;
 /// Rows kept in the page. Older ones are loaded again on demand.
 const MAX_ROWS: usize = 300;
 const TYPING_LIFETIME_MS: u32 = 6_000;
+/// The program is gone after that, and its automatic lock with it.
+const EMPTY_WHEN_LOST_MS: u32 = 5_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Link {
@@ -71,23 +76,6 @@ pub struct Row {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct PendingFile {
-    pub key: u64,
-    pub name: String,
-    pub size: u64,
-    pub id: Option<UploadId>,
-}
-
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct Draft {
-    pub text: String,
-    pub reply: Option<MessageId>,
-    pub mention: bool,
-    pub editing: Option<MessageId>,
-    pub files: Vec<PendingFile>,
-}
-
-#[derive(Clone, PartialEq, Eq)]
 pub struct Toast {
     pub key: u64,
     pub text: String,
@@ -125,6 +113,14 @@ pub struct Ui {
     /// Changes when a picture gets its size and moves the rows.
     pub layout: RwSignal<u32>,
     media: StoredValue<MediaCache>,
+    /// Work that must stop when the page empties itself.
+    tasks: StoredValue<HashMap<u64, AbortHandle>>,
+    /// Requests in progress, and the events that arrived since the oldest one.
+    crossing: StoredValue<(usize, Vec<Event>)>,
+    /// Names the last loss of the link.
+    lost: StoredValue<u64>,
+    /// Changes when another timeline replaces the current one.
+    timeline: StoredValue<u64>,
     counter: StoredValue<u64>,
     notified_at: StoredValue<TimestampMs>,
     active_at: StoredValue<f64>,
@@ -171,6 +167,10 @@ impl Ui {
             loading: RwSignal::new(false),
             layout: RwSignal::new(0),
             media: StoredValue::default(),
+            tasks: StoredValue::default(),
+            crossing: StoredValue::default(),
+            timeline: StoredValue::new(0),
+            lost: StoredValue::new(0),
             counter: StoredValue::new(0),
             notified_at: StoredValue::new(js_sys::Date::now() as TimestampMs),
             active_at: StoredValue::new(0.0),
@@ -232,14 +232,54 @@ impl Ui {
         self.toast(self.error_text(error), true);
     }
 
+    /// Runs work that shows or keeps content of the conversations. It stops when
+    /// the page empties itself, so a late answer cannot put anything back.
+    pub fn spawn(self, work: impl Future<Output = ()> + 'static) {
+        let key = self.next_key();
+        let (handle, registration) = AbortHandle::new_pair();
+        self.tasks.update_value(|all| drop(all.insert(key, handle)));
+        spawn_local(async move {
+            let _ = Abortable::new(work, registration).await;
+            self.tasks.update_value(|all| drop(all.remove(&key)));
+        });
+    }
+
+    /// Commands and events have no common order. A request that starts here
+    /// applies its answer, then calls [`Crossing::replay`]: the events win.
+    pub fn crossing(self) -> Crossing {
+        let since = self
+            .crossing
+            .try_update_value(|(running, events)| {
+                *running += 1;
+                events.len()
+            })
+            .unwrap_or_default();
+        Crossing { ui: self, since }
+    }
+
     /// Runs a command and shows its error, if any.
     pub fn ask(self, command: Command, then: impl FnOnce(Reply) + 'static) {
-        spawn_local(async move {
+        self.spawn(async move {
+            let crossing = self.crossing();
             match api::send(self, command).await {
-                Ok(reply) => then(reply),
-                Err(error) => self.fail(&error),
+                Ok(reply) => {
+                    then(reply);
+                    crossing.replay();
+                }
+                Err(error) => self.refused(&error),
             }
         });
+    }
+
+    /// Shows the error. If the page was late, it also asks for the real state.
+    pub fn refused(self, error: &ApiError) {
+        self.fail(error);
+        if matches!(
+            error.code,
+            ErrorCode::Conflict | ErrorCode::PrivacyMismatch | ErrorCode::SendBlocked
+        ) {
+            self.load_snapshot(false);
+        }
     }
 
     pub fn act(self, command: Command) {
@@ -329,7 +369,7 @@ impl Ui {
     }
 
     pub fn name(self, id: &UserId) -> String {
-        crate::text::safe_name(&self.name_in(id, None)).text
+        plain_name(&self.name_in(id, None))
     }
 
     pub fn other_person(self, channel: &ChannelView) -> Option<UserId> {
@@ -350,7 +390,7 @@ impl Ui {
         }
         match self.other_person(channel) {
             Some(user) => self.name(&user),
-            None => crate::text::safe_name(&channel.name).text,
+            None => plain_name(&channel.name),
         }
     }
 
@@ -365,9 +405,11 @@ impl Ui {
         self.media
             .update_value(|all| drop(all.insert(media.clone(), signal.clone())));
         let (slot, media) = (signal.clone(), media.clone());
-        spawn_local(async move {
-            if let Ok(url) = api::media(self, &media).await {
-                slot.set(Some(Arc::new(url)));
+        self.spawn(async move {
+            match api::media(self, &media).await {
+                Ok(url) => slot.set(Some(Arc::new(url))),
+                // The next display tries again.
+                Err(_) => self.media.update_value(|all| drop(all.remove(&media))),
             }
         });
         signal
@@ -375,13 +417,33 @@ impl Ui {
 
     // Conversation.
 
+    /// Privacy that the user sees for this channel now.
+    pub fn seen_privacy(self, channel: &ChannelId) -> Privacy {
+        self.channels.with_untracked(|all| {
+            all.get(channel)
+                .map_or(Privacy::Clear, |c| c.security.state.next_message())
+        })
+    }
+
+    pub fn edit_draft(self, channel: &ChannelId, edit: impl FnOnce(&mut Draft)) {
+        let seen = self.seen_privacy(channel);
+        self.drafts
+            .update(|all| all.entry(channel.clone()).or_default().change(seen, edit));
+    }
+
     pub fn open(self, id: ChannelId) {
+        self.open_at(id, PageAnchor::Latest);
+    }
+
+    pub fn open_at(self, id: ChannelId, anchor: PageAnchor) {
         self.server
             .set(self.channel_untracked(&id).and_then(|c| c.server));
         self.nav_open.set(false);
         self.route.set(Route::Channel(id.clone()));
-        self.load(id.clone(), PageAnchor::Latest);
-        self.mark_read(id);
+        self.load(id.clone(), anchor.clone());
+        if anchor == PageAnchor::Latest {
+            self.mark_read(id);
+        }
     }
 
     fn channel_untracked(self, id: &ChannelId) -> Option<ChannelView> {
@@ -395,6 +457,7 @@ impl Ui {
 
     /// Replaces the timeline.
     pub fn load(self, channel: ChannelId, anchor: PageAnchor) {
+        self.timeline.update_value(|n| *n += 1);
         self.rows.set(Vec::new());
         self.quoted.set(HashMap::new());
         self.has_older.set(false);
@@ -410,10 +473,13 @@ impl Ui {
             channel: channel.clone(),
             anchor: anchor.clone(),
         };
-        spawn_local(async move {
+        let timeline = self.timeline.get_value();
+        self.spawn(async move {
+            let crossing = self.crossing();
             let reply = api::send(self, command).await;
-            // The user may have opened another conversation in the meantime.
-            if !self.is_open(&channel) {
+            // The user may have gone elsewhere in the meantime. Two pages that do
+            // not touch would hide the messages between them.
+            if !self.is_open(&channel) || self.timeline.get_value() != timeline {
                 return;
             }
             self.loading.set(false);
@@ -430,6 +496,7 @@ impl Ui {
                         all.extend(page.quoted.into_iter().map(|m| (m.id.clone(), m)))
                     });
                     self.insert(page.messages, backwards);
+                    crossing.replay();
                 }
                 Ok(_) => {}
                 Err(error) => self.fail(&error),
@@ -510,13 +577,12 @@ impl Ui {
         }
     }
 
-    /// Shows a message of the outbox. Its events can arrive before the answer to
-    /// the command, and they are then more recent.
+    /// Shows a message of the outbox. Someone who sends while they read old
+    /// messages goes back to the recent ones, to see what happens to it.
     pub fn show_queued(self, message: MessageView) {
-        let known = self
-            .rows
-            .with_untracked(|rows| rows.iter().any(|r| r.id == message.id));
-        if !known {
+        if self.is_open(&message.channel) && self.has_newer.get_untracked() {
+            self.load(message.channel, PageAnchor::Latest);
+        } else {
             self.show_message(message);
         }
     }
@@ -524,13 +590,31 @@ impl Ui {
     // Events.
 
     pub fn link_lost(self) {
-        if self.link.get_untracked() == Link::Ready {
-            self.link.set(Link::Lost);
+        if self.link.get_untracked() != Link::Ready {
+            return;
         }
+        self.link.set(Link::Lost);
+        let key = self.next_key();
+        self.lost.set_value(key);
+        spawn_local(async move {
+            TimeoutFuture::new(EMPTY_WHEN_LOST_MS).await;
+            if self.link.get_untracked() == Link::Lost && self.lost.get_value() == key {
+                self.clear();
+            }
+        });
     }
 
     /// Removes every trace of the conversations from the page.
     pub fn clear(self) {
+        self.tasks.update_value(|all| {
+            for (_, task) in all.drain() {
+                task.abort();
+            }
+        });
+        self.crossing.update_value(|(_, events)| events.clear());
+        self.loading.set(false);
+        self.has_older.set(false);
+        self.has_newer.set(false);
         self.dialog.set(None);
         self.route.set(Route::Friends);
         self.server.set(None);
@@ -550,14 +634,15 @@ impl Ui {
         self.media.set_value(HashMap::new());
     }
 
-    pub fn load_snapshot(self) {
+    /// Asks for the whole state. `timeline` also loads the open conversation
+    /// again, for a page that missed events.
+    pub fn load_snapshot(self, timeline: bool) {
         self.ask(Command::Snapshot, move |reply| {
             let Reply::Snapshot(snapshot) = reply else {
                 return;
             };
             self.limits.set(Some(snapshot.limits));
             self.connection.set(snapshot.connection);
-            self.users.set(HashMap::new());
             self.learn(snapshot.users);
             self.servers.set(snapshot.servers);
             self.emojis.set(
@@ -576,10 +661,10 @@ impl Ui {
             );
             self.me.set(Some(snapshot.me));
             if let Route::Channel(id) = self.route.get_untracked() {
-                if self.channel_untracked(&id).is_some() {
-                    self.load(id, PageAnchor::Latest);
-                } else {
+                if self.channel_untracked(&id).is_none() {
                     self.route.set(Route::Friends);
+                } else if timeline {
+                    self.load(id, PageAnchor::Latest);
                 }
             }
         });
@@ -601,14 +686,66 @@ impl Ui {
             });
         }
         if phase == Phase::Ready {
-            self.load_snapshot();
+            self.load_snapshot(true);
         }
     }
 
     pub fn apply(self, event: Event) {
+        let phase = self
+            .status
+            .with_untracked(|s| s.as_ref().map_or(Phase::Locked, |s| s.phase));
         match event {
-            Event::Status(status) => self.set_status(status),
-            Event::Resync => self.load_snapshot(),
+            Event::Status(status) => return self.set_status(status),
+            Event::Settings(value) if phase == Phase::LoggedOut => {
+                return self.settings.set(value);
+            }
+            // A locked page must stay empty, whatever arrives late.
+            _ if phase != Phase::Ready => return,
+            Event::Resync => return self.load_snapshot(true),
+            Event::Typing {
+                channel,
+                user,
+                active,
+            } => return self.set_typing((channel, user), active),
+            Event::RateLimited { retry_after_ms } => {
+                let text = i18n::fill(self.texts().rate_limited, retry_after_ms.div_ceil(1000));
+                return self.toast(text, true);
+            }
+            Event::Message(ref message) => {
+                self.typing.update(|all| {
+                    all.remove(&(message.channel.clone(), message.author.clone()));
+                });
+                self.notify(message);
+                self.tell_failure(message);
+            }
+            _ => {}
+        }
+        self.crossing.update_value(|(running, events)| {
+            if *running > 0 {
+                events.push(event.clone());
+            }
+        });
+        self.store(event);
+    }
+
+    /// A failure in a conversation that is not on the screen is easy to miss.
+    fn tell_failure(self, message: &MessageView) {
+        if matches!(message.delivery, Delivery::Failed { .. }) && !self.is_open(&message.channel) {
+            let name = untrack(|| {
+                self.channel(&message.channel)
+                    .map(|c| self.channel_name(&c))
+                    .unwrap_or_default()
+            });
+            let texts = i18n::texts(self.settings.with_untracked(|s| s.locale));
+            self.toast(i18n::fill(texts.failed_elsewhere, name), true);
+        }
+    }
+
+    /// Keeps the new value of an object. Doing it twice changes nothing.
+    fn store(self, event: Event) {
+        match event {
+            Event::Status(_) | Event::Resync | Event::Typing { .. } | Event::RateLimited { .. } => {
+            }
             Event::Connection(value) => self.connection.set(value),
             Event::Settings(value) => self.settings.set(value),
             Event::User(user) => self.learn(vec![user]),
@@ -651,27 +788,12 @@ impl Ui {
                     members.remove(&user);
                 }
             }),
-            Event::Message(message) => {
-                self.typing.update(|all| {
-                    all.remove(&(message.channel.clone(), message.author.clone()));
-                });
-                self.notify(&message);
-                self.show_message(*message);
-            }
+            Event::Message(message) => self.show_message(*message),
             Event::MessageRemoved { channel, message } => {
                 if self.is_open(&channel) {
                     self.rows.update(|rows| rows.retain(|r| r.id != message));
                     self.quoted.update(|all| drop(all.remove(&message)));
                 }
-            }
-            Event::Typing {
-                channel,
-                user,
-                active,
-            } => self.set_typing((channel, user), active),
-            Event::RateLimited { retry_after_ms } => {
-                let text = i18n::fill(self.texts().rate_limited, retry_after_ms.div_ceil(1000));
-                self.toast(text, true);
             }
         }
     }
@@ -729,5 +851,35 @@ impl Ui {
         };
         // Refused by the browser: the message still shows in the page.
         let _ = web_sys::Notification::new_with_options(&title, &options);
+    }
+}
+
+/// A request in progress.
+pub struct Crossing {
+    ui: Ui,
+    since: usize,
+}
+
+impl Crossing {
+    /// Applies again the events that arrived during the request.
+    pub fn replay(&self) {
+        let events = self
+            .ui
+            .crossing
+            .with_value(|(_, events)| events.get(self.since..).map(<[_]>::to_vec));
+        for event in events.unwrap_or_default() {
+            self.ui.store(event);
+        }
+    }
+}
+
+impl Drop for Crossing {
+    fn drop(&mut self) {
+        self.ui.crossing.update_value(|(running, events)| {
+            *running = running.saturating_sub(1);
+            if *running == 0 {
+                events.clear();
+            }
+        });
     }
 }

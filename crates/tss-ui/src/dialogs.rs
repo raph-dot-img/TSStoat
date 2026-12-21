@@ -170,7 +170,7 @@ fn profile(user: UserId) -> AnyView {
                     .mutual_servers
                     .iter()
                     .filter_map(|id| ui.server_view(id))
-                    .map(|s| crate::text::safe_name(&s.name).text)
+                    .map(|s| crate::text::plain_name(&s.name))
                     .collect::<Vec<_>>()
                     .join(", ");
                 let friends = names(&p.mutual_friends);
@@ -506,7 +506,7 @@ fn search() -> AnyView {
         crate::state::Route::Friends => None,
     };
     // The instance must not learn a word of an encrypted conversation.
-    let remote = open.filter(|id| crate::chat::seen_privacy(ui, id) == Privacy::Clear);
+    let remote = open.filter(|id| ui.seen_privacy(id) == Privacy::Clear);
     (
         h2().child(ui.t(|t| t.search)),
         p().class("hint").child(ui.t(|t| t.search_local)),
@@ -572,6 +572,7 @@ fn report(message: MessageId) -> AnyView {
             return p().child(ui.t(|t| t.loading)).into_any();
         };
         let message = message.clone();
+        let id = shown.preview.clone();
         let nothing = shown.revealed_text.is_none() && shown.revealed_files.is_empty();
         (
             p().child(move || {
@@ -614,6 +615,7 @@ fn report(message: MessageId) -> AnyView {
             text_button(Tone::Danger, ui.t(|t| t.report_send), move || {
                 let command = Command::SubmitReport {
                     message: message.clone(),
+                    preview: id.clone(),
                     reason: reason.get_untracked(),
                     comment: comment.get_untracked(),
                 };

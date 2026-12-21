@@ -16,6 +16,8 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom.workspace = true
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
 percent-encoding = "2.3"
 serde.workspace = true
 serde_json.workspace = true

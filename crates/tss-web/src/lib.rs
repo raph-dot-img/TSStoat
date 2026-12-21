@@ -10,6 +10,7 @@ mod backend;
 mod guard;
 mod launch;
 mod routes;
+mod serve;
 mod throttle;
 
 pub use access::BOOTSTRAP_LIFETIME;
@@ -56,16 +57,17 @@ impl LocalServer {
         }
     }
 
-    /// Serves until `stop` ends.
+    /// Serves until `stop` ends. It then returns within a few seconds, whatever
+    /// the other sides do.
     pub async fn serve<B: Backend>(
         self,
         backend: Arc<B>,
         stop: impl Future<Output = ()> + Send + 'static,
     ) -> std::io::Result<()> {
-        let app = routes::router(backend, self.access, self.address);
-        axum::serve(self.listener, app)
-            .with_graceful_shutdown(stop)
-            .await
+        let (stopping, stopped) = tokio::sync::watch::channel(false);
+        let app = routes::router(backend, self.access, self.address, stopped);
+        serve::serve(self.listener, app, stop, stopping).await;
+        Ok(())
     }
 }
 

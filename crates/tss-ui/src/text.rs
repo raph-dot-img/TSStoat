@@ -47,6 +47,16 @@ pub fn safe_name(raw: &str) -> SafeName {
     SafeName { text, suspicious }
 }
 
+/// A name for a place that holds only text. The mark is part of the text.
+pub fn plain_name(raw: &str) -> String {
+    let name = safe_name(raw);
+    if name.suspicious {
+        format!("⚠ {}", name.text)
+    } else {
+        name.text
+    }
+}
+
 /// `true` if a text to show contains deceptive characters.
 pub fn is_suspicious(raw: &str) -> bool {
     let mut previous = None;

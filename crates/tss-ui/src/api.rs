@@ -1,5 +1,6 @@
 //! Calls to the local program. Nothing else is ever contacted.
 use crate::state::{Link, Ui};
+use futures_util::future::{Either, select};
 use futures_util::{SinkExt as _, StreamExt as _};
 use gloo_net::http::{Request, Response};
 use gloo_net::websocket::{Message, WebSocketError, futures::WebSocket};
@@ -11,7 +12,8 @@ use tss_ipc::*;
 use wasm_bindgen::JsValue;
 
 const SESSION_KEY: &str = "tss-session";
-const CLOSE_UNAUTHORIZED: u16 = 4401;
+const PROOF_KEY: &str = "tss-proof";
+const WELCOME_TIMEOUT_MS: u32 = 5_000;
 
 fn storage() -> Option<web_sys::Storage> {
     window().session_storage().ok().flatten()
@@ -21,9 +23,17 @@ fn session() -> Option<String> {
     storage()?.get_item(SESSION_KEY).ok().flatten()
 }
 
+/// `true` if the other side knows what the program gave with the session.
+fn is_our_program(welcome: &str) -> bool {
+    let known = storage().and_then(|s| s.get_item(PROOF_KEY).ok().flatten());
+    serde_json::from_str::<StreamWelcome>(welcome)
+        .is_ok_and(|welcome| known.is_some_and(|known| known == welcome.proof.expose()))
+}
+
 fn forget_session() {
     if let Some(storage) = storage() {
         let _ = storage.remove_item(SESSION_KEY);
+        let _ = storage.remove_item(PROOF_KEY);
     }
 }
 
@@ -47,21 +57,34 @@ pub async fn open_session() -> bool {
             && let Some(storage) = storage()
         {
             let _ = storage.set_item(SESSION_KEY, grant.session.expose());
+            let _ = storage.set_item(PROOF_KEY, grant.proof.expose());
         }
     }
     session().is_some()
 }
 
-fn post(path: &str) -> gloo_net::http::RequestBuilder {
-    Request::post(path).header(
+/// Nothing leaves before the event stream proved that the program is still the
+/// one that opened this page. Another program could have taken its port.
+fn post(ui: Ui, path: &str) -> Result<gloo_net::http::RequestBuilder, ApiError> {
+    if ui.link.get_untracked() != Link::Ready {
+        return Err(ErrorCode::Offline.into());
+    }
+    Ok(Request::post(path).header(
         "Authorization",
         &format!("Bearer {}", session().unwrap_or_default()),
-    )
+    ))
+}
+
+/// Ends the page: it has no access any more.
+fn leave(ui: Ui) {
+    forget_session();
+    ui.clear();
+    ui.link.set(Link::NoSession);
 }
 
 async fn check(ui: Ui, sent: Result<Response, gloo_net::Error>) -> Result<Response, ApiError> {
     let Ok(response) = sent else {
-        ui.link_lost();
+        // The event stream tells if the program is gone.
         return Err(ErrorCode::Offline.into());
     };
     if response.ok() {
@@ -72,15 +95,15 @@ async fn check(ui: Ui, sent: Result<Response, gloo_net::Error>) -> Result<Respon
         .await
         .unwrap_or(ApiError::new(ErrorCode::Internal));
     if error.code == ErrorCode::Unauthorized {
-        forget_session();
-        ui.clear();
-        ui.link.set(Link::NoSession);
+        leave(ui);
+        // Lets the page stop the caller, who would keep a part of the content.
+        TimeoutFuture::new(0).await;
     }
     Err(error)
 }
 
 pub async fn send(ui: Ui, command: Command) -> Result<Reply, ApiError> {
-    let request = post(paths::COMMAND)
+    let request = post(ui, paths::COMMAND)?
         .json(&command)
         .map_err(|_| ErrorCode::BadRequest)?;
     check(ui, request.send().await)
@@ -94,9 +117,9 @@ pub async fn upload(
     ui: Ui,
     file: web_sys::File,
     keep_metadata: bool,
-) -> Result<UploadId, ApiError> {
+) -> Result<UploadReceipt, ApiError> {
     let name = utf8_percent_encode(&file.name(), NON_ALPHANUMERIC).to_string();
-    let request = post(paths::UPLOAD)
+    let request = post(ui, paths::UPLOAD)?
         .header(paths::UPLOAD_NAME_HEADER, &name)
         .header(
             paths::UPLOAD_METADATA_HEADER,
@@ -110,6 +133,17 @@ pub async fn upload(
         .json()
         .await
         .map_err(|_| ErrorCode::Internal.into())
+}
+
+/// Sends a public picture. It has no preview where the user could read a
+/// warning, so one that keeps its metadata is refused.
+pub async fn upload_picture(ui: Ui, file: web_sys::File) -> Result<UploadId, ApiError> {
+    let receipt = upload(ui, file, false).await?;
+    if receipt.metadata == FileMetadata::NotRemoved {
+        let _ = send(ui, Command::DiscardUpload { upload: receipt.id }).await;
+        return Err(ErrorCode::UnsupportedFile.into());
+    }
+    Ok(receipt.id)
 }
 
 /// A `blob:` address. It uses memory until it is dropped.
@@ -128,7 +162,7 @@ impl Drop for BlobUrl {
 }
 
 pub async fn media(ui: Ui, media: &MediaRef) -> Result<BlobUrl, ApiError> {
-    let request = post(paths::MEDIA)
+    let request = post(ui, paths::MEDIA)?
         .json(media)
         .map_err(|_| ErrorCode::BadRequest)?;
     let response = check(ui, request.send().await).await?;
@@ -150,12 +184,7 @@ pub fn follow_events(ui: Ui) {
         let mut delay_ms = 500;
         loop {
             match follow_once(ui, &mut delay_ms).await {
-                End::Unauthorized => {
-                    forget_session();
-                    ui.clear();
-                    ui.link.set(Link::NoSession);
-                    return;
-                }
+                End::Closed => return leave(ui),
                 End::Lost => ui.link_lost(),
             }
             TimeoutFuture::new(delay_ms).await;
@@ -165,13 +194,14 @@ pub fn follow_events(ui: Ui) {
 }
 
 enum End {
-    Unauthorized,
+    /// This page has no access any more, or the program stopped.
+    Closed,
     Lost,
 }
 
 async fn follow_once(ui: Ui, delay_ms: &mut u32) -> End {
     let Some(session) = session() else {
-        return End::Unauthorized;
+        return End::Closed;
     };
     let host = window().location().host().unwrap_or_default();
     let Ok(socket) = WebSocket::open(&format!("ws://{host}{}", paths::EVENTS)) else {
@@ -187,6 +217,13 @@ async fn follow_once(ui: Ui, delay_ms: &mut u32) -> End {
     if sink.send(Message::Text(hello)).await.is_err() {
         return End::Lost;
     }
+    let timeout = TimeoutFuture::new(WELCOME_TIMEOUT_MS);
+    match select(source.next(), timeout).await {
+        Either::Left((Some(Ok(Message::Text(text))), _)) if is_our_program(&text) => {}
+        Either::Left((Some(Ok(_)), _)) => return End::Closed,
+        Either::Left((Some(Err(error)), _)) => return end(&error),
+        _ => return End::Lost,
+    }
     while let Some(message) = source.next().await {
         match message {
             Ok(Message::Text(text)) => {
@@ -196,11 +233,31 @@ async fn follow_once(ui: Ui, delay_ms: &mut u32) -> End {
                     Err(_) => leptos::logging::error!("event not understood"),
                 }
             }
-            Err(WebSocketError::ConnectionClose(close)) if close.code == CLOSE_UNAUTHORIZED => {
-                return End::Unauthorized;
-            }
-            _ => return End::Lost,
+            Ok(Message::Bytes(_)) => return End::Lost,
+            Err(error) => return end(&error),
         }
     }
     End::Lost
+}
+
+fn end(error: &WebSocketError) -> End {
+    match error {
+        WebSocketError::ConnectionClose(close)
+            if matches!(close.code, close_codes::UNAUTHORIZED | close_codes::STOPPED) =>
+        {
+            End::Closed
+        }
+        _ => End::Lost,
+    }
+}
+
+/// Random name of a new message.
+pub fn new_request_id() -> Option<RequestId> {
+    let mut bytes = [0u8; 16];
+    window()
+        .crypto()
+        .ok()?
+        .get_random_values_with_u8_array(&mut bytes)
+        .ok()?;
+    RequestId::new(bytes.map(|b| format!("{b:02x}")).concat())
 }

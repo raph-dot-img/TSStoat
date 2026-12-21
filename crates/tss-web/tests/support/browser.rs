@@ -83,21 +83,27 @@ impl Browser {
             next_id: 0,
             problems: Vec::new(),
         };
-        let page = browser
+        browser.new_tab().await;
+        browser.resize(width, height).await;
+        browser
+    }
+
+    /// Continues in a new tab. The old one stays open.
+    pub async fn new_tab(&mut self) {
+        self.target.clear();
+        let page = self
             .call("Target.createTarget", json!({"url": "about:blank"}))
             .await;
-        let attached = browser
+        let attached = self
             .call(
                 "Target.attachToTarget",
                 json!({"targetId": page["targetId"], "flatten": true}),
             )
             .await;
-        browser.target = attached["sessionId"].as_str().unwrap().to_owned();
+        self.target = attached["sessionId"].as_str().unwrap().to_owned();
         for domain in ["Page", "Runtime", "Log"] {
-            browser.call(&format!("{domain}.enable"), json!({})).await;
+            self.call(&format!("{domain}.enable"), json!({})).await;
         }
-        browser.resize(width, height).await;
-        browser
     }
 
     pub async fn resize(&mut self, width: u32, height: u32) {
@@ -155,6 +161,23 @@ impl Browser {
 
     pub async fn open(&mut self, url: &str) {
         self.call("Page.navigate", json!({"url": url})).await;
+    }
+
+    /// Enters the frame of the page that shows another site, if it is there.
+    pub async fn enter_frame(&mut self) -> bool {
+        let all = self.call("Target.getTargets", json!({})).await;
+        let targets = all["targetInfos"].as_array().unwrap();
+        let Some(frame) = targets.iter().find(|target| target["type"] == "iframe") else {
+            return false;
+        };
+        let attached = self
+            .call(
+                "Target.attachToTarget",
+                json!({"targetId": frame["targetId"], "flatten": true}),
+            )
+            .await;
+        self.target = attached["sessionId"].as_str().unwrap().to_owned();
+        true
     }
 
     pub async fn eval(&mut self, script: &str) -> Value {

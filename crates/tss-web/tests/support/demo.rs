@@ -27,6 +27,15 @@ pub struct State {
     pub uploads: Vec<(String, Bytes)>,
     count: u32,
     pub fail_next_send: Option<ErrorCode>,
+    /// Refuses the next message before it is in the outbox.
+    pub refuse_next_send: Option<ErrorCode>,
+    /// Time between the work and its answer. The events do not wait.
+    pub answer_delay: std::time::Duration,
+    /// Version of the identity key of Bob.
+    pub key_version: u32,
+    pub next_metadata: FileMetadata,
+    requests: BTreeMap<RequestId, MessageId>,
+    pub media_reads: u32,
 }
 
 pub fn user(name: &str) -> UserId {
@@ -246,6 +255,12 @@ impl Default for Demo {
                 uploads: Vec::new(),
                 count: 0,
                 fail_next_send: None,
+                refuse_next_send: None,
+                answer_delay: std::time::Duration::ZERO,
+                key_version: 1,
+                next_metadata: FileMetadata::NotApplicable,
+                requests: BTreeMap::new(),
+                media_reads: 0,
             }),
             events: broadcast::channel(256).0,
         }
@@ -342,6 +357,59 @@ fn page(messages: Vec<MessageView>, older: bool, newer: bool) -> Reply {
 
 impl Backend for Demo {
     async fn dispatch(&self, command: Command) -> Result<Reply, ApiError> {
+        let reply = self.run(command);
+        let delay = self.state().answer_delay;
+        tokio::time::sleep(delay).await;
+        reply
+    }
+
+    fn is_unlocked(&self) -> bool {
+        matches!(self.state().phase, Phase::Ready | Phase::LoggedOut)
+    }
+
+    fn events(&self) -> std::pin::Pin<Box<dyn tokio_stream::Stream<Item = Event> + Send>> {
+        let live = BroadcastStream::new(self.events.subscribe())
+            .map(|event| event.unwrap_or(Event::Resync));
+        let first = Event::Status(Self::status(self.state().phase));
+        Box::pin(tokio_stream::iter([first]).chain(live))
+    }
+
+    fn upload_limit(&self) -> usize {
+        20_000_000
+    }
+
+    async fn upload(&self, upload: Upload) -> Result<UploadReceipt, ApiError> {
+        let mut state = self.state();
+        state.uploads.push((upload.name, upload.bytes));
+        Ok(UploadReceipt {
+            id: UploadId::new(format!("u{}", state.uploads.len())).unwrap(),
+            metadata: state.next_metadata,
+        })
+    }
+
+    async fn media(&self, media: MediaRef) -> Result<MediaBody, ApiError> {
+        self.state().media_reads += 1;
+        let (mime, bytes): (_, &[u8]) = match media.as_str() {
+            "png" => ("image/png", include_bytes!("river.png")),
+            _ => (
+                "image/svg+xml",
+                b"<svg xmlns='http://www.w3.org/2000/svg' onload='window.pwned=1'/>",
+            ),
+        };
+        Ok(MediaBody {
+            mime: mime.into(),
+            bytes: Bytes::from_static(bytes),
+        })
+    }
+}
+
+impl Demo {
+    /// The key that the page must have shown for a decision to count.
+    pub fn key(state: &State) -> KeyRef {
+        KeyRef::new(format!("key-{}", state.key_version)).unwrap()
+    }
+
+    fn run(&self, command: Command) -> Result<Reply, ApiError> {
         let mut guard = self.state();
         let state = &mut *guard;
         state.log.push(command.clone());
@@ -446,6 +514,7 @@ impl Backend for Demo {
                 Ok(page(all[from..to].to_vec(), from > 0, to < all.len()))
             }
             Command::SendMessage {
+                request,
                 channel: id,
                 content,
                 replies,
@@ -453,6 +522,14 @@ impl Backend for Demo {
                 expected_privacy,
                 ..
             } => {
+                if let Some(error) = state.refuse_next_send.take() {
+                    return Err(error.into());
+                }
+                if let Some(known) = state.requests.get(&request) {
+                    let list = &state.messages[&id];
+                    let found = list.iter().find(|m| m.id == *known);
+                    return Ok(Reply::Queued(Box::new(found.unwrap().clone())));
+                }
                 let view = state.channels.get(&id).ok_or(ErrorCode::NotFound)?;
                 if view.security.state.next_message() != expected_privacy {
                     return Err(ErrorCode::PrivacyMismatch.into());
@@ -482,11 +559,12 @@ impl Backend for Demo {
                     },
                     None => Delivery::Sent,
                 };
+                state.requests.insert(request, new.id.clone());
                 state.messages.entry(id).or_default().push(new.clone());
                 self.emit(Event::Message(Box::new(new)));
                 Ok(Reply::Queued(Box::new(queued)))
             }
-            Command::RetryMessage { message } => {
+            Command::RetryMessage { message, .. } => {
                 self.edit_message(state, &message, |m| m.delivery = Delivery::Sent)
             }
             Command::EditMessage {
@@ -565,7 +643,8 @@ impl Backend for Demo {
             }
             Command::GetSafetyNumber { user } => Ok(Reply::SafetyNumber(SafetyNumberView {
                 user,
-                digits: "0123456789".repeat(6),
+                key: Self::key(state),
+                digits: format!("{:0>5}", state.key_version).repeat(12),
                 qr: QrMatrix {
                     width: 21,
                     cells: (0..441).map(|i| (i * 7 + i / 21) % 3 == 0).collect(),
@@ -575,7 +654,16 @@ impl Backend for Demo {
             Command::OfferEncryption { channel } => self.change_security(state, &channel, |s| {
                 s.state = EncryptionState::OfferSent;
             }),
-            Command::ConfirmKeyChange { channel, .. } => {
+            Command::SetVerified { key, .. } => {
+                if key != Self::key(state) {
+                    return Err(ErrorCode::Conflict.into());
+                }
+                self.change_security(state, &channel("bob"), |s| s.trust = Trust::Verified)
+            }
+            Command::ConfirmKeyChange { channel, key, .. } => {
+                if key != Self::key(state) {
+                    return Err(ErrorCode::Conflict.into());
+                }
                 self.change_security(state, &channel, |s| {
                     s.state = EncryptionState::Encrypted;
                     s.trust = Trust::Unverified;
@@ -589,40 +677,5 @@ impl Backend for Demo {
             | Command::DiscardUpload { .. } => Ok(Reply::Done),
             _ => Err(ErrorCode::Unsupported.into()),
         }
-    }
-
-    fn is_unlocked(&self) -> bool {
-        matches!(self.state().phase, Phase::Ready | Phase::LoggedOut)
-    }
-
-    fn events(&self) -> std::pin::Pin<Box<dyn tokio_stream::Stream<Item = Event> + Send>> {
-        let live = BroadcastStream::new(self.events.subscribe())
-            .map(|event| event.unwrap_or(Event::Resync));
-        let first = Event::Status(Self::status(self.state().phase));
-        Box::pin(tokio_stream::iter([first]).chain(live))
-    }
-
-    fn upload_limit(&self) -> usize {
-        20_000_000
-    }
-
-    async fn upload(&self, upload: Upload) -> Result<UploadId, ApiError> {
-        let mut state = self.state();
-        state.uploads.push((upload.name, upload.bytes));
-        Ok(UploadId::new(format!("u{}", state.uploads.len())).unwrap())
-    }
-
-    async fn media(&self, media: MediaRef) -> Result<MediaBody, ApiError> {
-        let (mime, bytes): (_, &[u8]) = match media.as_str() {
-            "png" => ("image/png", include_bytes!("river.png")),
-            _ => (
-                "image/svg+xml",
-                b"<svg xmlns='http://www.w3.org/2000/svg' onload='window.pwned=1'/>",
-            ),
-        };
-        Ok(MediaBody {
-            mime: mime.into(),
-            bytes: Bytes::from_static(bytes),
-        })
     }
 }

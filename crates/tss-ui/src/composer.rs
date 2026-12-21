@@ -1,16 +1,15 @@
 //! Text area, files and emojis of a conversation.
 use crate::api;
-use crate::chat::seen_privacy;
+use crate::draft::{Draft, PendingFile};
 use crate::i18n::fill;
 use crate::rich::{custom_emoji, summary};
 use crate::security;
-use crate::state::{Draft, PendingFile, Ui, ui};
+use crate::state::{Ui, ui};
 use crate::text::{file_size, safe_name};
 use crate::widgets::*;
 use leptos::ev;
 use leptos::html::*;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use tss_ipc::*;
 use wasm_bindgen::JsCast as _;
 
@@ -59,8 +58,7 @@ fn editor(
     let change = {
         let id = id.clone();
         Callback::new(move |edit: Box<dyn Fn(&mut Draft)>| {
-            ui.drafts
-                .update(|all| edit(all.entry(id.clone()).or_default()));
+            ui.edit_draft(&id, |draft| edit(draft));
         })
     };
     let emoji_open = RwSignal::new(false);
@@ -68,6 +66,8 @@ fn editor(
     let input_node = NodeRef::<Textarea>::new();
     let typed_at = StoredValue::new(0.0);
     let blocked = Memo::new(move |_| security.with(|s| s.block.is_some()));
+    let seen = Memo::new(move |_| security.with(|s| s.state.next_message()));
+    let consent = Memo::new(move |_| draft.with(|d| d.needs_consent(seen.get())));
     let text = Memo::new(move |_| draft.with(|d| d.text.clone()));
     let over = Memo::new(move |_| {
         let limit = ui.limits.with(|l| l.map_or(2_000, |l| l.message_length)) as usize;
@@ -75,10 +75,13 @@ fn editor(
     });
     let not_ready = Memo::new(move |_| {
         draft.with(|d| {
-            let waiting = d.files.iter().any(|f| f.id.is_none());
-            waiting || (d.text.trim().is_empty() && d.files.is_empty())
+            let waiting = d.files.iter().any(|f| f.receipt.is_none());
+            // An edition never makes a message empty: "delete" exists for that.
+            let nothing = d.editing.is_some() && d.text.trim().is_empty();
+            waiting || nothing || d.is_empty()
         }) || over.get() > 0
             || blocked.get()
+            || consent.get()
     });
 
     // The height follows the text.
@@ -95,7 +98,7 @@ fn editor(
         let id = id.clone();
         move || {
             if !not_ready.get_untracked() {
-                send_draft(ui, &id, draft.get_untracked());
+                send_draft(ui, &id);
             }
         }
     };
@@ -119,6 +122,16 @@ fn editor(
         })
         .child((
             security::composer_line(security),
+            move || {
+                consent.get().then(|| {
+                    div().class("notice danger").role("alert").child((
+                        p().child(ui.t(|t| t.consent_clear)),
+                        text_button(Tone::Danger, ui.t(|t| t.consent_clear_accept), move || {
+                            change.run(Box::new(Draft::consent));
+                        }),
+                    ))
+                })
+            },
             context_line(ui, draft, change),
             pending_files(ui, draft, change, keep_metadata),
             move || {
@@ -161,6 +174,12 @@ fn editor(
                     .rows("1")
                     .node_ref(input_node)
                     .dir("auto")
+                    // The browser must not write the draft on the disk, and its
+                    // spell checker can use an external service.
+                    .attr("autocomplete", "off")
+                    .attr("spellcheck", move || {
+                        (seen.get() == Privacy::Clear).to_string()
+                    })
                     .attr("aria-describedby", "privacy-state")
                     .aria_label(move || {
                         let name = view
@@ -199,20 +218,11 @@ fn editor(
                                 e.prevent_default();
                                 send_key();
                             }
-                            "Escape" => change.run(Box::new(|d| {
-                                if d.editing.take().is_some() {
-                                    d.text.clear();
-                                }
-                                d.reply = None;
-                            })),
+                            "Escape" => change.run(Box::new(Draft::stop_context)),
                             "ArrowUp" if text.with_untracked(String::is_empty) => {
-                                if let Some((id, content)) = last_own_message(ui, &last_mine) {
+                                if let Some(message) = last_own_message(ui, &last_mine) {
                                     e.prevent_default();
-                                    change.run(Box::new(move |d| {
-                                        d.editing = Some(id.clone());
-                                        d.reply = None;
-                                        d.text.clone_from(&content);
-                                    }));
+                                    change.run(Box::new(move |d| d.start_edit(&message)));
                                 }
                             }
                             _ => {}
@@ -250,7 +260,7 @@ fn editor(
         .into_any()
 }
 
-fn last_own_message(ui: Ui, channel: &ChannelId) -> Option<(MessageId, String)> {
+fn last_own_message(ui: Ui, channel: &ChannelId) -> Option<MessageView> {
     ui.rows.with_untracked(|rows| {
         rows.iter().rev().find_map(|row| {
             row.message.with_untracked(|m| {
@@ -259,14 +269,25 @@ fn last_own_message(ui: Ui, channel: &ChannelId) -> Option<(MessageId, String)> 
                     && m.delivery == Delivery::Sent
                     && !matches!(m.protection, Protection::Undecryptable(_))
                     && ui.me.with_untracked(|me| me.as_ref() == Some(&m.author));
-                ok.then(|| (m.id.clone(), m.content.clone()))
+                ok.then(|| m.clone())
             })
         })
     })
 }
 
-fn send_draft(ui: Ui, channel: &ChannelId, draft: Draft) {
-    let expected_privacy = seen_privacy(ui, channel);
+fn send_draft(ui: Ui, channel: &ChannelId) {
+    let expected_privacy = ui.seen_privacy(channel);
+    let taken = ui
+        .drafts
+        .try_update(|all| {
+            let draft = all.get_mut(channel)?;
+            let request = draft.request(api::new_request_id)?;
+            Some((draft.take(), request))
+        })
+        .flatten();
+    let Some((draft, request)) = taken else {
+        return;
+    };
     let content = draft.text.trim().to_owned();
     let command = match &draft.editing {
         Some(message) => Command::EditMessage {
@@ -275,29 +296,35 @@ fn send_draft(ui: Ui, channel: &ChannelId, draft: Draft) {
             expected_privacy,
         },
         None => Command::SendMessage {
+            request,
             channel: channel.clone(),
             content,
             replies: draft.reply.clone().into_iter().collect(),
             mention_replied: draft.mention,
-            uploads: draft.files.iter().filter_map(|f| f.id.clone()).collect(),
+            uploads: draft
+                .files
+                .iter()
+                .filter_map(|f| f.receipt.as_ref().map(|r| r.id.clone()))
+                .collect(),
             expected_privacy,
         },
     };
-    ui.drafts.update(|all| drop(all.remove(channel)));
     let channel = channel.clone();
-    spawn_local(async move {
+    ui.spawn(async move {
+        let crossing = ui.crossing();
         match api::send(ui, command).await {
-            Ok(Reply::Queued(message)) => ui.show_queued(*message),
-            Ok(_) => {}
+            Ok(reply) => {
+                if let Reply::Queued(message) = reply {
+                    ui.show_queued(*message);
+                }
+                crossing.replay();
+            }
             Err(error) => {
-                // Nothing was sent, so the user gets the text back.
+                let unsure = error.code == ErrorCode::Offline;
                 ui.drafts.update(|all| {
-                    let now = all.entry(channel).or_default();
-                    if now.text.is_empty() && now.files.is_empty() {
-                        *now = draft;
-                    }
+                    all.entry(channel).or_default().give_back(draft, unsure);
                 });
-                ui.fail(&error);
+                ui.refused(&error);
             }
         }
     });
@@ -306,7 +333,7 @@ fn send_draft(ui: Ui, channel: &ChannelId, draft: Draft) {
 fn tell_typing(ui: Ui, channel: &ChannelId, last: StoredValue<f64>) {
     let allowed = ui
         .settings
-        .with_untracked(|s| match seen_privacy(ui, channel) {
+        .with_untracked(|s| match ui.seen_privacy(channel) {
             Privacy::Clear => s.typing_in_clear,
             Privacy::Encrypted => s.typing_in_encrypted,
         });
@@ -318,16 +345,21 @@ fn tell_typing(ui: Ui, channel: &ChannelId, last: StoredValue<f64>) {
             active: true,
         };
         // A failure here is not worth a message to the user.
-        spawn_local(async move { drop(api::send(ui, command).await) });
+        ui.spawn(async move { drop(api::send(ui, command).await) });
     }
 }
 
 fn add_files(ui: Ui, channel: &ChannelId, files: Vec<web_sys::File>, keep_metadata: bool) {
     let limits = ui.limits.get_untracked();
     for file in files {
-        let have = ui
-            .drafts
-            .with_untracked(|all| all.get(channel).map_or(0, |d| d.files.len()));
+        let (have, editing) = ui.drafts.with_untracked(|all| {
+            all.get(channel)
+                .map_or((0, false), |d| (d.files.len(), d.editing.is_some()))
+        });
+        // An edition changes only the text.
+        if editing {
+            return;
+        }
         if let Some(limits) = limits {
             let t = ui.texts();
             if have >= limits.attachments as usize {
@@ -344,24 +376,23 @@ fn add_files(ui: Ui, channel: &ChannelId, files: Vec<web_sys::File>, keep_metada
             key,
             name: file.name(),
             size: file.size() as u64,
-            id: None,
+            receipt: None,
         };
-        ui.drafts
-            .update(|all| all.entry(channel.clone()).or_default().files.push(pending));
+        ui.edit_draft(channel, |draft| draft.files.push(pending));
         let channel = channel.clone();
-        spawn_local(async move {
+        ui.spawn(async move {
             let result = api::upload(ui, file, keep_metadata).await;
             let mut orphan = None;
             ui.drafts.update(|all| {
-                let Some(files) = all.get_mut(&channel).map(|d| &mut d.files) else {
-                    orphan = result.as_ref().ok().cloned();
-                    return;
-                };
-                match (&result, files.iter_mut().find(|f| f.key == key)) {
-                    (Ok(id), Some(file)) => file.id = Some(id.clone()),
-                    // The user removed the file during the copy.
-                    (Ok(id), None) => orphan = Some(id.clone()),
-                    (Err(_), _) => files.retain(|f| f.key != key),
+                let draft = all.get_mut(&channel);
+                match (&result, draft) {
+                    (Ok(receipt), draft) => match draft.and_then(|d| d.file_mut(key)) {
+                        Some(file) => file.receipt = Some(receipt.clone()),
+                        // The user removed the file during the copy.
+                        None => orphan = Some(receipt.id.clone()),
+                    },
+                    (Err(_), Some(draft)) => draft.remove_file(key),
+                    (Err(_), None) => {}
                 }
             });
             if let Some(upload) = orphan {
@@ -382,12 +413,7 @@ fn context_line(ui: Ui, draft: Memo<Draft>, change: Edit) -> AnyView {
     let mention = Memo::new(move |_| draft.with(|d| d.mention));
     (move || {
         let stop = icon_button(Icon::Close, ui.t(|t| t.cancel), move || {
-            change.run(Box::new(|d| {
-                if d.editing.take().is_some() {
-                    d.text.clear();
-                }
-                d.reply = None;
-            }));
+            change.run(Box::new(Draft::stop_context));
         });
         if editing.get() {
             return Some(
@@ -434,14 +460,24 @@ fn pending_files(
                 .into_iter()
                 .map(|file| {
                     let key = file.key;
-                    let id = file.id.clone();
+                    let id = file.receipt.as_ref().map(|r| r.id.clone());
+                    let not_cleaned = file
+                        .receipt
+                        .as_ref()
+                        .is_some_and(|r| r.metadata == FileMetadata::NotRemoved);
                     li().child((
                         icon(Icon::File),
                         name_view(&file.name),
                         span()
                             .class("hint")
                             .child(move || file_size(file.size, ui.french())),
-                        file.id
+                        not_cleaned.then(|| {
+                            span()
+                                .class("note warn")
+                                .role("alert")
+                                .child(ui.t(|t| t.metadata_not_removed))
+                        }),
+                        file.receipt
                             .is_none()
                             .then(|| span().class("hint").child(ui.t(|t| t.loading))),
                         icon_button(Icon::Close, ui.t(|t| t.remove), move || {

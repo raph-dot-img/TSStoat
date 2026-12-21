@@ -7,7 +7,6 @@ use crate::state::{Ui, ui};
 use crate::widgets::*;
 use leptos::html::*;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use tss_ipc::*;
 
 pub fn dialog() -> AnyView {
@@ -154,7 +153,7 @@ fn set_notifications(ui: Ui, on: bool) {
         change(ui, |s| s.notifications = false);
         return;
     }
-    spawn_local(async move {
+    ui.spawn(async move {
         let granted = match web_sys::Notification::request_permission() {
             Ok(promise) => wasm_bindgen_futures::JsFuture::from(promise)
                 .await
@@ -223,8 +222,8 @@ fn my_profile() -> AnyView {
             avatar(me.id.clone(), true),
             div().class("row").child((
                 file_button(ui.t(|t| t.avatar), IMAGES, move |file| {
-                    spawn_local(async move {
-                        match api::upload(ui, file, false).await {
+                    ui.spawn(async move {
+                        match api::upload_picture(ui, file).await {
                             Ok(id) => set_avatar(ui, Change::Set(id)),
                             Err(error) => ui.fail(&error),
                         }
@@ -361,7 +360,7 @@ fn vault() -> AnyView {
                     new: value.get_untracked().into(),
                 };
                 busy.set(true);
-                spawn_local(async move {
+                ui.spawn(async move {
                     let result = api::send(ui, command).await;
                     busy.try_set(false);
                     match result {
@@ -389,7 +388,7 @@ fn vault() -> AnyView {
 /// Asks for the media of a file that the program made, then saves it.
 fn save_reply(ui: Ui, reply: Reply) {
     if let Reply::File { media, name } = reply {
-        spawn_local(async move {
+        ui.spawn(async move {
             match api::media(ui, &media).await {
                 Ok(blob) => {
                     save_file(blob.as_str(), &name);
@@ -407,6 +406,7 @@ fn devices() -> AnyView {
     let ui = ui();
     let list = RwSignal::new(Vec::<DeviceView>::new());
     let recipient = RwSignal::new(String::new());
+    let made = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
     ui.ask(Command::ListDevices, move |reply| {
         if let Reply::Devices(found) = reply {
@@ -447,13 +447,31 @@ fn devices() -> AnyView {
                 let command = Command::CreateLinkPackage {
                     recipient: recipient.get_untracked().trim().to_owned(),
                 };
-                ui.ask(command, move |reply| save_reply(ui, reply));
+                ui.ask(command, move |reply| {
+                    if let Reply::LinkPackage {
+                        media,
+                        name,
+                        fingerprint,
+                    } = reply
+                    {
+                        made.try_set(Some(fingerprint));
+                        save_reply(ui, Reply::File { media, name });
+                    }
+                });
             },
             (
                 text_area(ui.t(|t| t.device_link_recipient), recipient),
                 submit(ui.t(|t| t.device_link_make), busy),
             ),
         ),
+        move || {
+            made.get().map(|digits| {
+                (
+                    p().child(ui.t(|t| t.device_link_show)),
+                    digits_view(&digits),
+                )
+            })
+        },
     )
         .into_any()
 }
@@ -462,6 +480,7 @@ fn devices() -> AnyView {
 pub fn link_this_device() -> AnyView {
     let ui = ui();
     let recipient = RwSignal::new(None::<String>);
+    let received = RwSignal::new(None::<(UploadId, String)>);
     div()
         .child(move || match recipient.get() {
             None => text_button(Tone::Plain, ui.t(|t| t.device_link_new), move || {
@@ -480,23 +499,51 @@ pub fn link_this_device() -> AnyView {
                     text_button(Tone::Plain, ui.t(|t| t.copy), move || copy(ui, &copied)),
                     p().child(ui.t(|t| t.device_link_step2)),
                     file_button(ui.t(|t| t.attach), "", move |file| {
-                        spawn_local(async move {
-                            let result = match api::upload(ui, file, true).await {
-                                Ok(package) => {
-                                    api::send(ui, Command::FinishDeviceLink { package }).await
-                                }
-                                Err(error) => Err(error),
-                            };
-                            if let Err(error) = result {
-                                ui.fail(&error);
+                        ui.spawn(async move {
+                            received.try_set(None);
+                            match inspect_package(ui, file).await {
+                                Ok(found) => drop(received.try_set(Some(found))),
+                                Err(error) => ui.fail(&error),
                             }
                         });
                     }),
+                    move || {
+                        received.get().map(|(package, fingerprint)| {
+                            div().class("notice danger").child((
+                                p().child(ui.t(|t| t.device_link_compare)),
+                                digits_view(&fingerprint),
+                                text_button(
+                                    Tone::Primary,
+                                    ui.t(|t| t.device_link_finish),
+                                    move || {
+                                        ui.act(Command::FinishDeviceLink {
+                                            package: package.clone(),
+                                            fingerprint: fingerprint.clone(),
+                                        });
+                                    },
+                                ),
+                                text_button(Tone::Plain, ui.t(|t| t.cancel), move || {
+                                    received.set(None);
+                                }),
+                            ))
+                        })
+                    },
                 )
                     .into_any()
             }
         })
         .into_any()
+}
+
+async fn inspect_package(ui: Ui, file: web_sys::File) -> Result<(UploadId, String), ApiError> {
+    let package = api::upload(ui, file, true).await?.id;
+    let command = Command::InspectLinkPackage {
+        package: package.clone(),
+    };
+    match api::send(ui, command).await? {
+        Reply::LinkFingerprint(fingerprint) => Ok((package, fingerprint)),
+        _ => Err(ErrorCode::Internal.into()),
+    }
 }
 
 fn backup() -> AnyView {
@@ -547,9 +594,9 @@ fn backup() -> AnyView {
                     file_button(ui.t(|t| t.backup_file), "", move |chosen| {
                         summary.set(None);
                         let name = chosen.name();
-                        spawn_local(async move {
+                        ui.spawn(async move {
                             match api::upload(ui, chosen, true).await {
-                                Ok(id) => drop(file.try_set(Some((id, name)))),
+                                Ok(receipt) => drop(file.try_set(Some((receipt.id, name)))),
                                 Err(error) => ui.fail(&error),
                             }
                         });

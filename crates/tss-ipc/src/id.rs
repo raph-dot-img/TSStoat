@@ -60,6 +60,16 @@ ids! {
     /// Opaque handle of a media. Only the program knows what it points to.
     MediaRef,
     MfaTicketRef,
+    /// Names one exact public identity key, for example by its hash. A decision
+    /// of the user carries it, so it cannot apply to a key they did not see.
+    KeyRef,
+    /// Names one exact list of members and devices, for the same reason.
+    MembersRef,
+    /// Names one exact report preview, for the same reason.
+    PreviewRef,
+    /// Chosen by the page for each new message. The program treats a repeat as
+    /// the same message, so a lost answer cannot make a duplicate.
+    RequestId,
 }
 
 #[cfg(test)]

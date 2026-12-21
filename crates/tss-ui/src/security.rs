@@ -7,7 +7,6 @@ use leptos::ev;
 use leptos::html::*;
 use leptos::prelude::*;
 use leptos::svg;
-use leptos::task::spawn_local;
 use tss_ipc::*;
 
 pub fn badge_text(ui: Ui, badge: Badge) -> &'static str {
@@ -96,15 +95,15 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
         let mut out: Vec<AnyView> = Vec::new();
 
         match &s.block {
-            Some(SendBlock::KeyChanged { users }) => {
-                for user in users {
-                    out.push(key_changed(ui, &id, user));
+            Some(SendBlock::KeyChanged { changes }) => {
+                for change in changes {
+                    out.push(key_changed(ui, &id, change));
                 }
             }
-            Some(SendBlock::NewMembers { users }) => {
+            Some(SendBlock::NewMembers { users, list }) => {
                 let command = Command::ConfirmMembers {
                     channel: id.clone(),
-                    users: users.clone(),
+                    list: list.clone(),
                 };
                 out.push(
                     div()
@@ -200,6 +199,14 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
             );
         }
 
+        if s.end_requested_by.as_ref().is_some_and(|by| ui.is_me(by)) {
+            out.push(
+                div()
+                    .class("notice")
+                    .child(p().child(t.end_requested_by_me))
+                    .into_any(),
+            );
+        }
         if let Some(by) = s.end_requested_by.as_ref().filter(|by| !ui.is_me(by)) {
             let command = Command::EndEncryption {
                 channel: id.clone(),
@@ -223,12 +230,14 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
 }
 
 /// The first choice is to compare the number, never to continue (7.7).
-fn key_changed(ui: Ui, channel: &ChannelId, user: &UserId) -> AnyView {
+fn key_changed(ui: Ui, channel: &ChannelId, change: &KeyChange) -> AnyView {
     let t = ui.texts();
+    let user = &change.user;
     let compare = user.clone();
     let command = Command::ConfirmKeyChange {
         channel: channel.clone(),
         user: user.clone(),
+        key: change.key.clone(),
     };
     div()
         .class("notice danger")
@@ -262,30 +271,43 @@ pub fn safety_dialog(user: UserId) -> AnyView {
             });
         }
     };
-    load();
+    // A new key can arrive while the user compares. The old digits then go.
+    let state = Memo::new({
+        let user = user.clone();
+        move |_| {
+            ui.channels.with(|all| {
+                let mut found: Vec<_> = all
+                    .values()
+                    .filter(|c| c.recipients.contains(&user))
+                    .map(|c| (c.id.clone(), c.security.trust, c.security.block.clone()))
+                    .collect();
+                found.sort_by(|a, b| a.0.cmp(&b.0));
+                found
+            })
+        }
+    });
+    Effect::new({
+        let load = load.clone();
+        move |_| {
+            state.with(|_| ());
+            view.set(None);
+            result.set(None);
+            load();
+        }
+    });
     let title = ui.name(&user);
     (
         h2().child(ui.t(|t| t.safety_number)),
         p().child(move || fill(ui.texts().safety_intro, &title)),
         move || {
             view.get().map(|number| {
-                let digits: Vec<String> = number
-                    .digits
-                    .as_bytes()
-                    .chunks(5)
-                    .map(|group| String::from_utf8_lossy(group).into_owned())
-                    .collect();
                 let user = number.user.clone();
-                let compare = user.clone();
+                let key = number.key.clone();
+                let compare = (user.clone(), key.clone());
                 let verified = number.trust == Trust::Verified;
                 let load = load.clone();
                 (
-                    p().class("safety-digits").child(
-                        digits
-                            .into_iter()
-                            .map(|group| span().child(group))
-                            .collect_view(),
-                    ),
+                    digits_view(&number.digits),
                     qr(ui, &number.qr),
                     p().child((strong().child(trust_text(ui, number.trust)),)),
                     div().class("row").child((
@@ -293,13 +315,13 @@ pub fn safety_dialog(user: UserId) -> AnyView {
                             ui.t(|t| t.safety_import),
                             "image/png,image/jpeg,image/webp",
                             move |file| {
-                                let user = compare.clone();
-                                spawn_local(async move {
-                                    match compare_qr(ui, user, file).await {
+                                let (user, key) = compare.clone();
+                                ui.spawn(async move {
+                                    match compare_qr(ui, user, key, file).await {
                                         Ok(value) => {
                                             result.try_set(Some(value));
                                         }
-                                        Err(error) => ui.fail(&error),
+                                        Err(error) => ui.refused(&error),
                                     }
                                 });
                             },
@@ -318,6 +340,7 @@ pub fn safety_dialog(user: UserId) -> AnyView {
                                 let load = load.clone();
                                 let command = Command::SetVerified {
                                     user: user.clone(),
+                                    key: key.clone(),
                                     verified: !verified,
                                 };
                                 ui.ask(command, move |_| load());
@@ -342,9 +365,14 @@ pub fn safety_dialog(user: UserId) -> AnyView {
         .into_any()
 }
 
-async fn compare_qr(ui: Ui, user: UserId, file: web_sys::File) -> Result<QrComparison, ApiError> {
-    let image = api::upload(ui, file, false).await?;
-    match api::send(ui, Command::CompareQr { user, image }).await? {
+async fn compare_qr(
+    ui: Ui,
+    user: UserId,
+    key: KeyRef,
+    file: web_sys::File,
+) -> Result<QrComparison, ApiError> {
+    let image = api::upload(ui, file, false).await?.id;
+    match api::send(ui, Command::CompareQr { user, key, image }).await? {
         Reply::QrComparison(result) => Ok(result),
         _ => Err(ErrorCode::Internal.into()),
     }

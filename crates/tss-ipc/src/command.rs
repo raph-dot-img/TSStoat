@@ -97,6 +97,7 @@ pub enum Command {
         anchor: PageAnchor,
     },
     SendMessage {
+        request: RequestId,
         channel: ChannelId,
         content: String,
         replies: Vec<MessageId>,
@@ -106,9 +107,11 @@ pub enum Command {
         /// real state is different (I3, I4).
         expected_privacy: Privacy,
     },
-    /// Sends the same bytes again. It never encrypts again (I8).
+    /// Sends the same bytes again. It never encrypts again (I8). The program
+    /// refuses a clear message if the conversation is encrypted now (I3).
     RetryMessage {
         message: MessageId,
+        expected_privacy: Privacy,
     },
     /// Cancels a message that is not sent yet.
     DiscardMessage {
@@ -287,8 +290,10 @@ pub enum Command {
     PrepareReport {
         message: MessageId,
     },
+    /// Answers `Conflict` if the message changed after this preview.
     SubmitReport {
         message: MessageId,
+        preview: PreviewRef,
         reason: String,
         comment: String,
     },
@@ -310,22 +315,29 @@ pub enum Command {
     GetSafetyNumber {
         user: UserId,
     },
+    /// Answers `Conflict` if `key` is not the current key of the user.
     SetVerified {
         user: UserId,
+        key: KeyRef,
         verified: bool,
     },
+    /// Answers `Conflict` if `key` is not the current key of the user.
     CompareQr {
         user: UserId,
+        key: KeyRef,
         image: UploadId,
     },
-    /// Accepts the new key without marking it as verified.
+    /// Accepts the new key without marking it as verified. Answers `Conflict`
+    /// if the key changed again.
     ConfirmKeyChange {
         channel: ChannelId,
         user: UserId,
+        key: KeyRef,
     },
+    /// Answers `Conflict` if the list changed again.
     ConfirmMembers {
         channel: ChannelId,
-        users: Vec<UserId>,
+        list: MembersRef,
     },
     /// Asks for the end of encryption, or confirms the request of the other.
     EndEncryption {
@@ -340,13 +352,19 @@ pub enum Command {
     ListDevices,
     /// On the new device. Answers the text to carry to the old one.
     BeginDeviceLink,
-    /// On the old device.
+    /// On the old device. Answers [`Reply::LinkPackage`].
     CreateLinkPackage {
         recipient: String,
     },
-    /// On the new device.
+    /// On the new device. Changes nothing, answers [`Reply::LinkFingerprint`].
+    InspectLinkPackage {
+        package: UploadId,
+    },
+    /// On the new device, after the user compared the fingerprints. Answers
+    /// `Conflict` if the package has another one.
     FinishDeviceLink {
         package: UploadId,
+        fingerprint: String,
     },
     RevokeDevice {
         device: DeviceId,
@@ -409,6 +427,13 @@ pub enum Reply {
     QrComparison(QrComparison),
     Devices(Vec<DeviceView>),
     LinkRecipient(String),
+    /// The file for the new device, and the 60 digits that both devices show.
+    LinkPackage {
+        media: MediaRef,
+        name: String,
+        fingerprint: String,
+    },
+    LinkFingerprint(String),
     /// A file to download through the media route.
     File {
         media: MediaRef,

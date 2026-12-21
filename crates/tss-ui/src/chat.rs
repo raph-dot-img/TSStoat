@@ -1,19 +1,19 @@
 //! One conversation: header, messages, members.
 use crate::api::{self, BlobUrl};
 use crate::composer;
+use crate::draft::Draft;
 use crate::i18n::{error_text, fill};
 use crate::markdown::SafeUrl;
 use crate::rich::{custom_emoji, link, rich_text, summary};
 use crate::security;
 use crate::shell::menu_button;
 use crate::state::{Dialog, Row, Ui, ui};
-use crate::text::{file_size, safe_name};
+use crate::text::{file_size, plain_name, safe_name};
 use crate::widgets::*;
 use leptos::either::Either;
 use leptos::ev;
 use leptos::html::*;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use std::sync::Arc;
 use tss_ipc::*;
 
@@ -89,6 +89,10 @@ fn top_bar(
             menu_button(),
             div().class("top-title").child((
                 h1().class("ellipsis").child(move || {
+                    // The server must not rename the other person.
+                    if let Some(user) = person.get() {
+                        return user_name(user, None).into_any();
+                    }
                     let raw = view.with(|c| c.as_ref().map(|c| c.name.clone()));
                     match raw.filter(|n| !n.is_empty()) {
                         Some(raw) => name_view(&raw).into_any(),
@@ -188,12 +192,14 @@ struct Placed {
 }
 
 fn place(rows: &[Row]) -> Vec<Placed> {
-    let mut previous: Option<(i64, UserId, bool)> = None;
+    let mut previous: Option<(i64, (UserId, Option<String>), bool)> = None;
     rows.iter()
         .map(|row| {
-            let (author, system) = row
-                .message
-                .with_untracked(|m| (m.author.clone(), m.system.is_some()));
+            let (author, system) = row.message.with_untracked(|m| {
+                // A bridge gives several names to one account.
+                let who = (m.author.clone(), m.masquerade_name.clone());
+                (who, m.system.is_some())
+            });
             let new_day = previous
                 .as_ref()
                 .is_none_or(|(at, ..)| day(*at) != day(row.at));
@@ -335,6 +341,10 @@ fn message_row(placed: Placed) -> AnyView {
         let message = message.clone();
         Memo::new(move |_| message.with(|m| m.mentions.iter().any(|u| ui.is_me(u))))
     };
+    let notice = {
+        let message = message.clone();
+        Memo::new(move |_| message.with(|m| m.system.clone()))
+    };
     let first = placed.first;
     (
         placed.new_day.then(|| {
@@ -348,25 +358,59 @@ fn message_row(placed: Placed) -> AnyView {
             .class(("mentioned", move || is_mention.get()))
             .id(format!("m-{id}"))
             .tabindex("-1")
-            .child(move || {
-                let m = body.get();
-                match m.system.clone() {
-                    Some(notice) => system_line(ui, &notice, at),
-                    None => (
-                        div().class("gutter").child(if first {
-                            Either::Left(author_avatar(ui, author.clone()))
-                        } else {
-                            Either::Right(span().class("hover-time").child(time_only(at)))
-                        }),
-                        div()
-                            .class("message-main")
-                            .child((first.then(|| message_head(ui, &m)), message_body(ui, &m))),
-                        message_actions(ui, &m),
-                    )
-                        .into_any(),
-                }
+            .child(move || match notice.get() {
+                Some(notice) => system_line(ui, &notice, at),
+                None => (
+                    div().class("gutter").child(if first {
+                        Either::Left(author_avatar(ui, author.clone()))
+                    } else {
+                        Either::Right(span().class("hover-time").child(time_only(at)))
+                    }),
+                    live_body(ui, body.clone(), first),
+                    {
+                        let body = body.clone();
+                        move || body.with(|m| message_actions(ui, m))
+                    },
+                )
+                    .into_any(),
             }),
     )
+        .into_any()
+}
+
+/// Body of a message in the timeline. A reaction or a progress must not load
+/// its media again, nor stop a video, so each part follows its own data.
+fn live_body(ui: Ui, message: ArcRwSignal<MessageView>, first: bool) -> AnyView {
+    let head = Memo::new({
+        let message = message.clone();
+        move |_| {
+            message.with(|m| MessageView {
+                reactions: Vec::new(),
+                delivery: Delivery::Sent,
+                ..m.clone()
+            })
+        }
+    });
+    let readable =
+        Memo::new(move |_| head.with(|m| !matches!(m.protection, Protection::Undecryptable(_))));
+    let files = Memo::new(move |_| head.with(|m| m.attachments.clone()));
+    div()
+        .class("message-main")
+        .child((
+            move || first.then(|| head.with(|m| message_head(ui, m))),
+            move || {
+                if !readable.get() {
+                    return head.with(|m| message_body(ui, m));
+                }
+                let message = message.clone();
+                (
+                    move || head.with(|m| body_top(ui, m)),
+                    move || files.with(|all| attachments(ui, all)),
+                    move || message.with(|m| body_end(ui, m)),
+                )
+                    .into_any()
+            },
+        ))
         .into_any()
 }
 
@@ -450,7 +494,15 @@ pub fn message_body(ui: Ui, m: &MessageView) -> AnyView {
             ))
             .into_any();
     }
-    let server = ui.server.get_untracked();
+    (
+        body_top(ui, m),
+        attachments(ui, &m.attachments),
+        body_end(ui, m),
+    )
+        .into_any()
+}
+
+fn body_top(ui: Ui, m: &MessageView) -> AnyView {
     (
         (m.protection == Protection::ClearInEncrypted).then(|| {
             p().class("note bad")
@@ -465,10 +517,20 @@ pub fn message_body(ui: Ui, m: &MessageView) -> AnyView {
         m.edited_at
             .is_some()
             .then(|| span().class("hint edited").child(ui.t(|t| t.edited))),
-        m.attachments
-            .iter()
-            .map(|a| attachment(ui, a.clone()))
-            .collect_view(),
+    )
+        .into_any()
+}
+
+fn attachments(ui: Ui, all: &[AttachmentView]) -> AnyView {
+    all.iter()
+        .map(|a| attachment(ui, a.clone()))
+        .collect_view()
+        .into_any()
+}
+
+fn body_end(ui: Ui, m: &MessageView) -> AnyView {
+    let server = ui.server.get_untracked();
+    (
         m.embeds.iter().map(|e| embed(ui, e)).collect_view(),
         reactions(ui, m, server),
         delivery(ui, m),
@@ -502,11 +564,8 @@ pub fn jump(ui: Ui, channel: &ChannelId, id: &MessageId) {
     if ui.is_open(channel) && crate::dialogs::focus_by_id(&element) {
         return;
     }
-    if !ui.is_open(channel) {
-        ui.open(channel.clone());
-    }
-    ui.load(channel.clone(), PageAnchor::Around(id.clone()));
-    spawn_local(async move {
+    ui.open_at(channel.clone(), PageAnchor::Around(id.clone()));
+    ui.spawn(async move {
         for _ in 0..40 {
             gloo_timers::future::TimeoutFuture::new(100).await;
             if crate::dialogs::focus_by_id(&element) {
@@ -523,7 +582,7 @@ fn attachment(ui: Ui, a: AttachmentView) -> AnyView {
     let media = a.media.clone();
     let load = move |then: fn(&BlobUrl, &str), name: String| {
         let media = media.clone();
-        spawn_local(async move {
+        ui.spawn(async move {
             match api::media(ui, &media).await {
                 Ok(blob) => {
                     then(&blob, &name);
@@ -618,20 +677,12 @@ fn embed(ui: Ui, e: &EmbedView) -> AnyView {
         .into_any()
 }
 
-/// Privacy that the user sees for this channel now.
-pub fn seen_privacy(ui: Ui, channel: &ChannelId) -> Privacy {
-    ui.channels.with_untracked(|all| {
-        all.get(channel)
-            .map_or(Privacy::Clear, |c| c.security.state.next_message())
-    })
-}
-
 pub fn react(ui: Ui, message: &MessageId, channel: &ChannelId, emoji: ReactionEmoji, on: bool) {
     ui.act(Command::SetReaction {
         message: message.clone(),
         emoji,
         on,
-        expected_privacy: seen_privacy(ui, channel),
+        expected_privacy: ui.seen_privacy(channel),
     });
 }
 
@@ -648,7 +699,7 @@ fn reactions(ui: Ui, m: &MessageView, server: Option<ServerId>) -> AnyView {
                 .users
                 .iter()
                 .take(20)
-                .map(|u| untrack(|| ui.name_in(u, server.as_ref())))
+                .map(|u| plain_name(&untrack(|| ui.name_in(u, server.as_ref()))))
                 .collect();
             let (id, channel, emoji) = (m.id.clone(), m.channel.clone(), reaction.emoji.clone());
             button()
@@ -674,6 +725,8 @@ fn reactions(ui: Ui, m: &MessageView, server: Option<ServerId>) -> AnyView {
 
 fn delivery(ui: Ui, m: &MessageView) -> AnyView {
     let id = m.id.clone();
+    let channel = m.channel.clone();
+    let clear = m.protection == Protection::Clear;
     let discard = {
         let id = id.clone();
         move || {
@@ -715,13 +768,22 @@ fn delivery(ui: Ui, m: &MessageView) -> AnyView {
             .role("alert")
             .child((
                 move || fill(ui.texts().state_failed, error_text(ui.texts(), error)),
-                can_retry.then(|| {
-                    text_button(Tone::Primary, ui.t(|t| t.retry), move || {
-                        ui.act(Command::RetryMessage {
-                            message: id.clone(),
-                        });
+                move || {
+                    // A clear message stays here if the conversation is encrypted
+                    // now. The user can copy it into a new message.
+                    let now = ui
+                        .channel(&channel)
+                        .map_or(Privacy::Clear, |c| c.security.state.next_message());
+                    let (id, channel) = (id.clone(), channel.clone());
+                    (can_retry && !(clear && now == Privacy::Encrypted)).then(|| {
+                        text_button(Tone::Primary, ui.t(|t| t.retry), move || {
+                            ui.act(Command::RetryMessage {
+                                message: id.clone(),
+                                expected_privacy: ui.seen_privacy(&channel),
+                            });
+                        })
                     })
-                }),
+                },
                 text_button(Tone::Plain, ui.t(|t| t.delete), discard),
             ))
             .into_any(),
@@ -742,14 +804,13 @@ fn message_actions(ui: Ui, m: &MessageView) -> AnyView {
     let id = m.id.clone();
     let update = {
         let channel = channel.clone();
-        move |change: &dyn Fn(&mut crate::state::Draft)| {
-            ui.drafts
-                .update(|all| change(all.entry(channel.clone()).or_default()));
+        move |change: &dyn Fn(&mut Draft)| {
+            ui.edit_draft(&channel, |draft| change(draft));
             crate::dialogs::focus_by_id("composer");
         }
     };
     let (reply_to, reply_update) = (id.clone(), update.clone());
-    let (edit_id, content) = (id.clone(), m.content.clone());
+    let edited = m.clone();
     let (react_id, pin_id, delete_id, report_id) = (id.clone(), id.clone(), id.clone(), id.clone());
     let copied = m.content.clone();
     let pinned = m.pinned;
@@ -766,18 +827,16 @@ fn message_actions(ui: Ui, m: &MessageView) -> AnyView {
             (abilities.send && readable).then(|| {
                 icon_button(Icon::Reply, ui.t(|t| t.reply), move || {
                     reply_update(&|draft| {
-                        draft.editing = None;
+                        if draft.editing.is_some() {
+                            draft.stop_context();
+                        }
                         draft.reply = Some(reply_to.clone());
                     });
                 })
             }),
             (mine && readable).then(|| {
                 icon_button(Icon::Edit, ui.t(|t| t.edit), move || {
-                    update(&|draft| {
-                        draft.reply = None;
-                        draft.editing = Some(edit_id.clone());
-                        draft.text = content.clone();
-                    });
+                    update(&|draft| draft.start_edit(&edited));
                 })
             }),
             (!m.content.is_empty()).then(|| {
@@ -827,7 +886,7 @@ fn system_line(ui: Ui, notice: &SystemNotice, at: TimestampMs) -> AnyView {
         SystemNotice::MemberLeft { user } => who(t.sys_left, user),
         SystemNotice::MemberKicked { user } => who(t.sys_kicked, user),
         SystemNotice::MemberBanned { user } => who(t.sys_banned, user),
-        SystemNotice::ChannelRenamed { name, .. } => fill(t.sys_renamed, safe_name(name).text),
+        SystemNotice::ChannelRenamed { name, .. } => fill(t.sys_renamed, plain_name(name)),
         SystemNotice::ChannelDescriptionChanged { by } => who(t.sys_description, by),
         SystemNotice::ChannelIconChanged { by } => who(t.sys_icon, by),
         SystemNotice::OwnerChanged { to, .. } => who(t.sys_owner, to),
@@ -838,7 +897,8 @@ fn system_line(ui: Ui, notice: &SystemNotice, at: TimestampMs) -> AnyView {
         SystemNotice::EncryptionEnded => t.sys_ended.to_owned(),
         SystemNotice::KeyChanged { user } => who(t.sys_key, user),
         SystemNotice::TimerChanged { by, .. } => who(t.sys_timer, by),
-        SystemNotice::Text(text) => safe_name(text).text,
+        // The instance writes this one. It must not look like our own notices.
+        SystemNotice::Text(text) => fill(t.sys_from_instance, plain_name(text)),
     };
     p().class("system")
         .child((

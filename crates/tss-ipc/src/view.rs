@@ -253,16 +253,24 @@ impl Badge {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyChange {
+    pub user: UserId,
+    /// The new key, not accepted yet.
+    pub key: KeyRef,
+}
+
 /// Why an encrypted conversation refuses to send.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SendBlock {
     KeyChanged {
-        users: Vec<UserId>,
+        changes: Vec<KeyChange>,
     },
     /// Members or devices that the user has not confirmed.
     NewMembers {
         users: Vec<UserId>,
+        list: MembersRef,
     },
     NeedsRekey,
 }
@@ -276,7 +284,8 @@ pub struct ConversationSecurity {
     /// Members of a group who have not enabled TSStoat.
     pub missing_members: Vec<UserId>,
     pub offer_expires_at: Option<TimestampMs>,
-    /// The other side asked, in an encrypted message, to end encryption.
+    /// One side asked, in an encrypted message, to end encryption. It can be
+    /// the user of this program.
     pub end_requested_by: Option<UserId>,
     pub timer_seconds: Option<u32>,
 }
@@ -600,6 +609,8 @@ pub struct QrMatrix {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SafetyNumberView {
     pub user: UserId,
+    /// Key of the user that these digits cover.
+    pub key: KeyRef,
     /// 60 digits.
     pub digits: String,
     pub qr: QrMatrix,
@@ -640,9 +651,30 @@ pub struct BackupSummary {
     pub signature: BackupSignature,
 }
 
+/// What happened to the metadata of an uploaded file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileMetadata {
+    Removed,
+    /// The user asked to keep it.
+    Kept,
+    /// The program does not know this format. The interface warns before the
+    /// message is sent (SPEC section 7.6).
+    NotRemoved,
+    /// Not an image.
+    NotApplicable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadReceipt {
+    pub id: UploadId,
+    pub metadata: FileMetadata,
+}
+
 /// Exactly what a report sends to the instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReportPreview {
+    pub preview: PreviewRef,
     pub message: MessageId,
     /// Decrypted text that becomes visible to the moderators, if any.
     pub revealed_text: Option<String>,

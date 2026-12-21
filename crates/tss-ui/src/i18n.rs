@@ -185,6 +185,9 @@ texts! {
     trust_changed: "Clé changée", "Key changed";
     end_encryption: "Arrêter le chiffrement", "End encryption";
     end_encryption_confirm: "Les prochains messages seront lisibles par l'instance. Chaque côté doit confirmer. Continuer ?", "The instance will be able to read the next messages. Each side must confirm. Continue?";
+    end_requested_by_me: "Tu as demandé d'arrêter le chiffrement. La conversation reste chiffrée jusqu'à l'accord de l'autre personne. Elle peut donc devenir claire à tout moment.", "You asked to end encryption. The conversation stays encrypted until the other person agrees. It can then become clear at any time.";
+    consent_clear: "Tu as écrit ce texte pour une conversation chiffrée. Elle est maintenant en clair : l'instance pourra le lire.", "You wrote this text for an encrypted conversation. It is now in clear: the instance will be able to read it.";
+    consent_clear_accept: "Autoriser l'envoi en clair", "Allow sending in clear";
     end_requested: "{} demande d'arrêter le chiffrement. La conversation reste chiffrée jusqu'à ton accord.", "{} asks to end encryption. The conversation stays encrypted until you agree.";
     timer: "Messages éphémères", "Disappearing messages";
     timer_limit: "Le minuteur efface les copies locales. Il n'efface pas la copie chiffrée sur le serveur.", "The timer erases local copies. It does not erase the encrypted copy on the server.";
@@ -199,6 +202,7 @@ texts! {
     send: "Envoyer", "Send";
     attach: "Joindre un fichier", "Attach a file";
     keep_metadata: "Garder les métadonnées des images (lieu, appareil)", "Keep image metadata (place, device)";
+    metadata_not_removed: "Métadonnées non retirées : ce format n'est pas géré. Le fichier peut contenir un lieu.", "Metadata not removed: this format is not supported. The file can contain a place.";
     emoji: "Emoji", "Emoji";
     reply: "Répondre", "Reply";
     replying_to: "Réponse à {}", "Replying to {}";
@@ -220,6 +224,7 @@ texts! {
     state_queued: "En attente", "Waiting";
     state_sending: "Envoi {} %", "Sending {} %";
     state_failed: "Non envoyé : {}", "Not sent: {}";
+    failed_elsewhere: "Un message n'est pas parti dans : {}", "A message was not sent in: {}";
     quoted_missing: "Message d'origine non disponible", "Original message not available";
     alert_clear: "Attention : ce message est arrivé EN CLAIR dans une conversation chiffrée. L'instance peut l'avoir lu ou écrit.", "Warning: this message arrived IN CLEAR in an encrypted conversation. The instance may have read or written it.";
     unreadable_no_session: "Message illisible : session inconnue.", "Unreadable message: unknown session.";
@@ -260,6 +265,7 @@ texts! {
     sys_ended: "Fin du chiffrement. La conversation est en clair.", "End of encryption. The conversation is in clear.";
     sys_key: "La clé de sécurité de {} a changé", "The security key of {} has changed";
     sys_timer: "{} a changé les messages éphémères", "{} changed disappearing messages";
+    sys_from_instance: "Message de l'instance : {}", "Message from the instance: {}";
     // People.
     friends_all: "Mes amis", "My friends";
     friends_incoming: "Demandes reçues", "Received requests";
@@ -374,6 +380,9 @@ texts! {
     device_link_recipient: "Texte affiché par le nouvel appareil", "Text shown by the new device";
     device_link_make: "Créer le paquet de liaison", "Create the link package";
     device_link_warn: "Transporte ce paquet toi-même. Ne l'envoie pas par Stoat.", "Carry this package yourself. Do not send it through Stoat.";
+    device_link_show: "Le nouvel appareil doit afficher exactement ces chiffres :", "The new device must show exactly these digits:";
+    device_link_compare: "Compare ces chiffres avec ceux de l'ancien appareil. S'ils sont différents, quelqu'un a fabriqué ce paquet : annule.", "Compare these digits with those of the old device. If they are different, someone else made this package: cancel.";
+    device_link_finish: "Les chiffres sont identiques, lier", "The digits are the same, link";
     backup_export: "Exporter une sauvegarde", "Export a backup";
     backup_contents: "La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et ton historique. Elle ne contient pas de session : après une restauration, tes échanges de clés recommencent.", "The backup holds your identities, your verified contacts, your settings and your history. It holds no session: after a restore, your key exchanges start again.";
     backup_passphrase: "Phrase secrète de la sauvegarde", "Passphrase of the backup";

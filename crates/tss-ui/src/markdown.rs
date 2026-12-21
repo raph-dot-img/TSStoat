@@ -37,16 +37,18 @@ pub enum Inline {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SafeUrl(String);
 
+/// In bytes.
+const MAX_URL_LEN: usize = 2048;
+
 impl SafeUrl {
     pub fn new(raw: &str) -> Option<Self> {
-        const MAX_LEN: usize = 2048;
         let lower = raw.get(..8.min(raw.len())).map(str::to_ascii_lowercase);
         let lower = lower.unwrap_or_default();
         let known = ["http://", "https://", "mailto:"]
             .iter()
             .any(|scheme| lower.starts_with(scheme) && raw.len() > scheme.len());
         let clean = !raw.contains(|c: char| c.is_control() || c.is_whitespace() || c == '\\');
-        (known && clean && raw.len() <= MAX_LEN).then(|| Self(raw.to_owned()))
+        (known && clean && raw.len() <= MAX_URL_LEN).then(|| Self(raw.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -352,17 +354,37 @@ fn emoji(text: &str) -> Option<(Inline, usize)> {
 }
 
 fn bare_url(text: &str) -> Option<(Inline, usize)> {
+    // The scheme first: scanning at each `h` of a long text would be slow.
+    let is_address = ["http://", "https://"].iter().any(|scheme| {
+        text.get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    });
+    if !is_address {
+        return None;
+    }
     let end = text
-        .find(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"'))
-        .unwrap_or(text.len());
+        .char_indices()
+        .take(MAX_URL_LEN + 1)
+        .find(|(_, c)| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"'))
+        .map(|(at, _)| at);
+    let end = match end {
+        Some(end) => end,
+        None if text.len() <= MAX_URL_LEN => text.len(),
+        None => return None,
+    };
     // A control character inside an address hides where it really goes.
     if text[end..].starts_with(|c: char| c.is_control() && !c.is_whitespace()) {
         return None;
     }
     let mut url = text[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', '\'']);
     // "(see https://a.example)" must not take the parenthesis.
-    while url.ends_with(')') && url.matches(')').count() > url.matches('(').count() {
+    let mut extra = url
+        .matches(')')
+        .count()
+        .saturating_sub(url.matches('(').count());
+    while extra > 0 && url.ends_with(')') {
         url = &url[..url.len() - 1];
+        extra -= 1;
     }
     let safe = SafeUrl::new(url)?;
     let label = vec![Inline::Text(url.to_owned())];
@@ -499,6 +521,24 @@ mod tests {
             let blocks = parse(&source);
             assert!(depth(&blocks) <= MAX_DEPTH + 1);
             assert!(format!("{blocks:?}").contains("deep"));
+        }
+    }
+
+    #[test]
+    fn a_hostile_text_does_not_freeze_the_page() {
+        let size = 64 * 1024;
+        for text in [
+            format!("http://a{}", ")".repeat(size)),
+            "-h".repeat(size / 2),
+            "(http://a".repeat(size / 9),
+            "http://".repeat(size / 7),
+            "<h:".repeat(size / 3),
+        ] {
+            let start = std::time::Instant::now();
+            parse(&text);
+            let time = start.elapsed();
+            // A quadratic scan takes several seconds here, even when optimised.
+            assert!(time.as_millis() < 1_000, "{time:?} {}", &text[..12]);
         }
     }
 }

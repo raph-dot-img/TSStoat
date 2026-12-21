@@ -142,7 +142,8 @@ pub fn field(
     kind: &'static str,
     value: RwSignal<String>,
 ) -> AnyView {
-    // A browser must not store the passphrase of the vault.
+    // The browser does not fill in a saved password of another site. It can still
+    // offer to save this one: THREAT_MODEL.md says so.
     let complete = if kind == "password" {
         "new-password"
     } else {
@@ -252,6 +253,19 @@ pub fn name_view(raw: &str) -> impl IntoView + use<> {
                 .child(icon(Icon::Warning))
         }),
     ))
+}
+
+/// The 60 digits of a fingerprint, by groups of five.
+pub fn digits_view(digits: &str) -> AnyView {
+    p().class("safety-digits")
+        .child(
+            digits
+                .as_bytes()
+                .chunks(5)
+                .map(|group| span().child(String::from_utf8_lossy(group).into_owned()))
+                .collect_view(),
+        )
+        .into_any()
 }
 
 pub fn user_name(id: UserId, server: Option<ServerId>) -> impl IntoView {

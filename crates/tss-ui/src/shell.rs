@@ -166,7 +166,7 @@ fn rail_server(id: ServerId) -> AnyView {
     let name = move || {
         view.with(|s| {
             s.as_ref()
-                .map(|s| crate::text::safe_name(&s.name).text)
+                .map(|s| crate::text::plain_name(&s.name))
                 .unwrap_or_default()
         })
     };

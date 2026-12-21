@@ -1,4 +1,4 @@
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const FIRST_DELAY: Duration = Duration::from_secs(1);
@@ -18,8 +18,8 @@ struct State {
 }
 
 /// One try at a time, so that parallel requests cannot pass the delay.
-pub struct Attempt<'a> {
-    throttle: &'a Throttle,
+pub struct Attempt {
+    throttle: Arc<Throttle>,
 }
 
 impl Throttle {
@@ -38,11 +38,11 @@ impl Throttle {
     }
 
     /// Starts a try, or tells how long to wait.
-    pub fn begin(&self) -> Result<Attempt<'_>, Duration> {
+    pub fn begin(self: &Arc<Self>) -> Result<Attempt, Duration> {
         self.begin_at(Instant::now())
     }
 
-    fn begin_at(&self, now: Instant) -> Result<Attempt<'_>, Duration> {
+    fn begin_at(self: &Arc<Self>, now: Instant) -> Result<Attempt, Duration> {
         let mut state = self.state();
         if let Some(until) = state.blocked_until
             && until > now
@@ -53,11 +53,13 @@ impl Throttle {
             return Err(FIRST_DELAY);
         }
         state.running = true;
-        Ok(Attempt { throttle: self })
+        Ok(Attempt {
+            throttle: Arc::clone(self),
+        })
     }
 }
 
-impl Attempt<'_> {
+impl Attempt {
     pub fn succeeded(self) {
         let mut state = self.throttle.state();
         state.failures = 0;
@@ -78,7 +80,7 @@ impl Attempt<'_> {
     }
 }
 
-impl Drop for Attempt<'_> {
+impl Drop for Attempt {
     fn drop(&mut self) {
         self.throttle.state().running = false;
     }
@@ -90,7 +92,7 @@ mod tests {
 
     #[test]
     fn delay_grows_and_success_clears_it() {
-        let throttle = Throttle::default();
+        let throttle = Arc::new(Throttle::default());
         let mut now = Instant::now();
         let mut delays = Vec::new();
         for _ in 0..13 {
@@ -110,7 +112,7 @@ mod tests {
 
     #[test]
     fn parallel_tries_are_refused() {
-        let throttle = Throttle::default();
+        let throttle = Arc::new(Throttle::default());
         let first = throttle.begin().ok().unwrap();
         assert!(throttle.begin().is_err());
         drop(first);

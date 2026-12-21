@@ -6,7 +6,9 @@ use crate::throttle::Throttle;
 use axum::body::Body;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{DefaultBodyLimit, FromRef, FromRequestParts, Request, State};
+use axum::extract::{
+    DefaultBodyLimit, FromRef, FromRequest as _, FromRequestParts, Request, State,
+};
 use axum::http::{HeaderMap, StatusCode, Uri, header, request::Parts};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -15,16 +17,20 @@ use futures_util::{SinkExt as _, StreamExt as _};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::{Semaphore, watch};
 use tss_ipc::{
-    ApiError, Command, ErrorCode, MediaRef, Reply, SessionGrant, SessionRequest, StreamHello, paths,
+    ApiError, Command, ErrorCode, MediaRef, Reply, SessionGrant, SessionRequest, StreamHello,
+    StreamWelcome, close_codes, paths,
 };
 
 const COMMAND_LIMIT: usize = 256 * 1024;
 const HELLO_LIMIT: usize = 1024;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_NAME_LEN: usize = 255;
-/// Close code for a refused token. The page then stops trying again.
-const CLOSE_UNAUTHORIZED: u16 = 4401;
+/// Holds one token. No session is needed to send it, so it stays small.
+const SESSION_LIMIT: usize = 1024;
+/// Event streams, with those that have not shown their token yet.
+const MAX_STREAMS: usize = 64;
 
 /// Types that a browser shows without running anything. SVG, HTML and PDF are
 /// absent on purpose.
@@ -48,6 +54,8 @@ struct Shared<B> {
     backend: Arc<B>,
     access: Arc<Access>,
     unlock: Arc<Throttle>,
+    streams: Arc<Semaphore>,
+    stopping: watch::Receiver<bool>,
 }
 
 impl<B> Clone for Shared<B> {
@@ -56,6 +64,8 @@ impl<B> Clone for Shared<B> {
             backend: Arc::clone(&self.backend),
             access: Arc::clone(&self.access),
             unlock: Arc::clone(&self.unlock),
+            streams: Arc::clone(&self.streams),
+            stopping: self.stopping.clone(),
         }
     }
 }
@@ -66,14 +76,24 @@ impl<B> FromRef<Shared<B>> for Arc<Access> {
     }
 }
 
-pub fn router<B: Backend>(backend: Arc<B>, access: Arc<Access>, address: SocketAddr) -> Router {
+pub fn router<B: Backend>(
+    backend: Arc<B>,
+    access: Arc<Access>,
+    address: SocketAddr,
+    stopping: watch::Receiver<bool>,
+) -> Router {
     let shared = Shared {
         backend,
         access,
         unlock: Arc::new(Throttle::default()),
+        streams: Arc::new(Semaphore::new(MAX_STREAMS)),
+        stopping,
     };
     Router::new()
-        .route(paths::SESSION, post(session::<B>))
+        .route(
+            paths::SESSION,
+            post(session::<B>).layer(DefaultBodyLimit::max(SESSION_LIMIT)),
+        )
         .route(paths::COMMAND, post(command::<B>))
         .route(paths::MEDIA, post(media::<B>))
         .route(
@@ -170,15 +190,22 @@ async fn asset(uri: Uri) -> Response {
 
 async fn session<B: Backend>(
     State(shared): State<Shared<B>>,
-    body: Result<Json<SessionRequest>, JsonRejection>,
+    request: Request,
 ) -> Result<Json<SessionGrant>, Failure> {
+    // The only body that is read before the token is known.
+    let body = tokio::time::timeout(
+        HELLO_TIMEOUT,
+        Json::<SessionRequest>::from_request(request, &()),
+    )
+    .await
+    .map_err(|_| ErrorCode::BadRequest)?;
     let Json(request) = body?;
-    let session = shared
+    let grant = shared
         .access
         .exchange(request.bootstrap.expose())
         .map_err(|_| ErrorCode::Internal)?
         .ok_or(ErrorCode::Unauthorized)?;
-    Ok(Json(SessionGrant { session }))
+    Ok(Json(grant))
 }
 
 async fn command<B: Backend>(
@@ -197,11 +224,24 @@ async fn command<B: Backend>(
     ) {
         return passphrase_command(&shared, command).await;
     }
-    let mut reply = shared.backend.dispatch(command).await?;
+    let backend = Arc::clone(&shared.backend);
+    let mut reply = finish(async move { backend.dispatch(command).await }).await?;
     if let Reply::Status(status) = &mut reply {
         status.unlock_wait_ms = millis(shared.unlock.remaining());
     }
     Ok(Json(reply))
+}
+
+/// Runs work to its end, even if the page closes the connection. Stopping a
+/// command between two steps could lose a message, or hide a wrong passphrase
+/// from the throttle.
+async fn finish<T: Send + 'static>(
+    work: impl Future<Output = Result<T, ApiError>> + Send + 'static,
+) -> Result<T, Failure> {
+    match tokio::spawn(work).await {
+        Ok(result) => result.map_err(Failure),
+        Err(_) => Err(ErrorCode::Internal.into()),
+    }
 }
 
 async fn passphrase_command<B: Backend>(
@@ -212,20 +252,25 @@ async fn passphrase_command<B: Backend>(
         .unlock
         .begin()
         .map_err(|wait| ApiError::retry_after(ErrorCode::RateLimited, millis(wait)))?;
-    match shared.backend.dispatch(command).await {
-        Ok(reply) => {
-            attempt.succeeded();
-            Ok(Json(reply))
-        }
-        Err(mut error) => {
-            if error.code == ErrorCode::WrongPassphrase {
-                attempt.failed();
-                let wait = millis(shared.unlock.remaining());
-                error.retry_after_ms = (wait > 0).then_some(wait);
+    let backend = Arc::clone(&shared.backend);
+    let throttle = Arc::clone(&shared.unlock);
+    finish(async move {
+        match backend.dispatch(command).await {
+            Ok(reply) => {
+                attempt.succeeded();
+                Ok(Json(reply))
             }
-            Err(error.into())
+            Err(mut error) => {
+                if error.code == ErrorCode::WrongPassphrase {
+                    attempt.failed();
+                    let wait = millis(throttle.remaining());
+                    error.retry_after_ms = (wait > 0).then_some(wait);
+                }
+                Err(error)
+            }
         }
-    }
+    })
+    .await
 }
 
 fn millis(duration: Duration) -> u64 {
@@ -240,6 +285,8 @@ async fn media<B: Backend>(
     let Json(media) = body?;
     require_unlocked(&shared)?;
     let body = shared.backend.media(media).await?;
+    // The vault can lock while the file is read.
+    require_unlocked(&shared)?;
     let inline = INLINE_TYPES.iter().find(|mime| **mime == body.mime);
     Ok((
         [
@@ -266,15 +313,16 @@ async fn upload<B: Backend>(
         .get(paths::UPLOAD_METADATA_HEADER)
         .is_some_and(|value| value == "keep");
     let bytes = read_body(request.into_body(), shared.backend.upload_limit()).await?;
-    let id = shared
-        .backend
-        .upload(Upload {
-            name,
-            keep_metadata,
-            bytes,
-        })
-        .await?;
-    Ok(Json(id).into_response())
+    // The vault can lock while the file arrives.
+    require_unlocked(&shared)?;
+    let backend = Arc::clone(&shared.backend);
+    let file = Upload {
+        name,
+        keep_metadata,
+        bytes,
+    };
+    let receipt = finish(async move { backend.upload(file).await }).await?;
+    Ok(Json(receipt).into_response())
 }
 
 async fn read_body(body: Body, limit: usize) -> Result<bytes::Bytes, Failure> {
@@ -307,26 +355,42 @@ async fn events<B: Backend>(
     State(shared): State<Shared<B>>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
+    let Ok(place) = Arc::clone(&shared.streams).try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
     upgrade
         .max_message_size(HELLO_LIMIT)
         .max_frame_size(HELLO_LIMIT)
-        .on_upgrade(move |socket| stream(shared, socket))
+        .on_upgrade(move |socket| async move {
+            stream(shared, socket).await;
+            drop(place);
+        })
 }
 
-async fn stream<B: Backend>(shared: Shared<B>, mut socket: WebSocket) {
+fn close_frame(code: u16) -> Message {
+    Message::Close(Some(CloseFrame {
+        code,
+        reason: "".into(),
+    }))
+}
+
+async fn stream<B: Backend>(mut shared: Shared<B>, mut socket: WebSocket) {
     let hello = tokio::time::timeout(HELLO_TIMEOUT, socket.recv()).await;
-    let accepted = match hello {
+    let proof = match hello {
         Ok(Some(Ok(Message::Text(text)))) => serde_json::from_str::<StreamHello>(&text)
-            .is_ok_and(|hello| shared.access.is_valid(hello.session.expose())),
-        _ => false,
+            .ok()
+            .and_then(|hello| shared.access.proof(hello.session.expose())),
+        _ => None,
     };
-    if !accepted {
-        let frame = CloseFrame {
-            code: CLOSE_UNAUTHORIZED,
-            reason: "".into(),
-        };
+    let Some(proof) = proof else {
         // The other side may be gone already.
-        let _ = socket.send(Message::Close(Some(frame))).await;
+        let _ = socket.send(close_frame(close_codes::UNAUTHORIZED)).await;
+        return;
+    };
+    let Ok(welcome) = serde_json::to_string(&StreamWelcome { proof }) else {
+        return;
+    };
+    if socket.send(Message::Text(welcome.into())).await.is_err() {
         return;
     }
     let (mut sink, mut source) = socket.split();
@@ -348,6 +412,10 @@ async fn stream<B: Backend>(shared: Shared<B>, mut socket: WebSocket) {
             incoming = source.next() => match incoming {
                 Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                 _ => break,
+            },
+            () = async { drop(shared.stopping.wait_for(|stopping| *stopping).await) } => {
+                let _ = sink.send(close_frame(close_codes::STOPPED)).await;
+                break;
             }
         }
     }

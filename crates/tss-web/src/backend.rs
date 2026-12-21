@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use std::pin::Pin;
 use tokio_stream::Stream;
-use tss_ipc::{ApiError, Command, Event, MediaRef, Reply, UploadId};
+use tss_ipc::{ApiError, Command, Event, MediaRef, Reply, UploadReceipt};
 
 /// A file that the user chose. It stays in memory, never in a clear temporary
 /// file (I7).
@@ -26,20 +26,25 @@ pub type EventStream = Pin<Box<dyn Stream<Item = Event> + Send>>;
 /// the cryptography: it checks access, then calls this trait.
 pub trait Backend: Send + Sync + 'static {
     /// Runs one order. It must check again all that concerns privacy: the page
-    /// is not trusted for it.
+    /// is not trusted for it. The server lets it finish even if the page leaves.
     fn dispatch(&self, command: Command) -> impl Future<Output = Result<Reply, ApiError>> + Send;
 
     /// `true` while the vault is open. The server refuses media, uploads and
     /// most commands otherwise.
     fn is_unlocked(&self) -> bool;
 
-    /// The first event must be [`Event::Status`].
+    /// The first event must be [`Event::Status`]. Every change of an object that a
+    /// [`Reply`] can hold must also give an event: the page keeps the event when a
+    /// reply and an event cross.
     fn events(&self) -> EventStream;
 
     /// Largest file that the user can give now, in bytes.
     fn upload_limit(&self) -> usize;
 
-    fn upload(&self, upload: Upload) -> impl Future<Output = Result<UploadId, ApiError>> + Send;
+    fn upload(
+        &self,
+        upload: Upload,
+    ) -> impl Future<Output = Result<UploadReceipt, ApiError>> + Send;
 
     /// Reads a media. A [`MediaRef`] is a handle that the program created, so
     /// the page cannot ask for an address of its choice.

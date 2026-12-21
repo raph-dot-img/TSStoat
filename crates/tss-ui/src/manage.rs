@@ -7,7 +7,6 @@ use crate::widgets::*;
 use leptos::ev;
 use leptos::html::*;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use tss_ipc::*;
 
 /// Permission bits of Stoat: `crates/core/permissions/src/models/channel.rs`.
@@ -132,8 +131,8 @@ fn name_change(before: &str, now: &str) -> Option<String> {
 
 /// Sends a picture, then runs the command that uses it.
 fn change_icon(ui: Ui, file: web_sys::File, command: impl FnOnce(UploadId) -> Command + 'static) {
-    spawn_local(async move {
-        let result = match api::upload(ui, file, false).await {
+    ui.spawn(async move {
+        let result = match api::upload_picture(ui, file).await {
             Ok(id) => api::send(ui, command(id)).await.map(|_| ()),
             Err(error) => Err(error),
         };

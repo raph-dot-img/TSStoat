@@ -5,6 +5,7 @@
 mod support;
 
 use std::sync::Arc;
+use std::time::Duration;
 use support::browser::Browser;
 use support::demo::{Demo, PASSPHRASE, PASSWORD, channel, message, user};
 use tss_ipc::*;
@@ -18,9 +19,18 @@ async fn start() -> (Arc<Demo>, Launcher) {
     (demo, launcher)
 }
 
+fn pause(ms: u64) -> tokio::time::Sleep {
+    tokio::time::sleep(Duration::from_millis(ms))
+}
+
 /// Opens the interface as the program does, and goes to the conversations.
 async fn signed_in(width: u32, height: u32) -> (Arc<Demo>, Launcher, Browser) {
     let (demo, launcher) = start().await;
+    let browser = sign_in(&launcher, width, height).await;
+    (demo, launcher, browser)
+}
+
+async fn sign_in(launcher: &Launcher, width: u32, height: u32) -> Browser {
     let mut browser = Browser::start(width, height).await;
     browser.open(&launcher.one_time_url().unwrap()).await;
     browser.click("J'ai lu ces limites").await;
@@ -36,7 +46,7 @@ async fn signed_in(width: u32, height: u32) -> (Arc<Demo>, Launcher, Browser) {
     browser
         .wait("document.querySelector('.panel')?.textContent.includes('Sortie kayak')")
         .await;
-    (demo, launcher, browser)
+    browser
 }
 
 fn no_problem(browser: &Browser) {
@@ -48,7 +58,7 @@ fn last_command(demo: &Demo) -> String {
 }
 
 #[tokio::test]
-async fn first_launch_to_conversations() {
+async fn the_launch_file_opens_the_first_screen() {
     let (_demo, launcher) = start().await;
     let mut browser = Browser::start(1200, 800).await;
 
@@ -72,8 +82,7 @@ async fn access_needs_the_program() {
     // The token leaves the address bar.
     assert_eq!(browser.eval("location.href.includes('#')").await, false);
     // Another tab has its own storage, and the token worked already.
-    browser.eval("sessionStorage.clear()").await;
-    browser.open("about:blank").await;
+    browser.new_tab().await;
     browser.open(&url).await;
     browser.wait_text("Ouvre TSStoat depuis le programme").await;
 }
@@ -206,7 +215,10 @@ async fn i4_the_state_is_visible_and_i5_a_key_change_blocks() {
         c.security.state = EncryptionState::KeyChanged;
         c.security.trust = Trust::KeyChanged;
         c.security.block = Some(SendBlock::KeyChanged {
-            users: vec![user("bob")],
+            changes: vec![KeyChange {
+                user: user("bob"),
+                key: KeyRef::new("key-1").unwrap(),
+            }],
         });
     });
     b.wait_text("La clé de sécurité de Bob Marin a changé")
@@ -239,7 +251,7 @@ async fn i4_the_state_is_visible_and_i5_a_key_change_blocks() {
 }
 
 #[tokio::test]
-async fn a_stale_page_never_sends_in_clear() {
+async fn a_late_page_tells_the_state_it_shows_and_keeps_the_text() {
     let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
     let b = &mut browser;
     b.click("Alice").await;
@@ -400,4 +412,460 @@ async fn language_theme_and_small_screen() {
     b.wait_text("Encrypted and verified").await;
     b.screenshot("encrypted-dark").await;
     no_problem(b);
+}
+
+/// A program that can disappear without a word, as after a crash.
+struct Doomed {
+    runtime: tokio::runtime::Runtime,
+    stop: Arc<tokio::sync::Notify>,
+    port: u16,
+}
+
+async fn start_doomed() -> (Doomed, Launcher) {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let stop = Arc::new(tokio::sync::Notify::new());
+    let stopped = Arc::clone(&stop);
+    let (port, launcher) = runtime
+        .spawn(async move {
+            let server = LocalServer::bind(0).await.unwrap();
+            let known = (server.address().port(), server.launcher());
+            let demo = Arc::new(Demo::default());
+            tokio::spawn(server.serve(demo, async move { stopped.notified().await }));
+            known
+        })
+        .await
+        .unwrap();
+    (
+        Doomed {
+            runtime,
+            stop,
+            port,
+        },
+        launcher,
+    )
+}
+
+/// Takes the port of a dead program and plays its role. Gives all that the page
+/// posted to it.
+async fn take_port(port: u16, first_frame: &'static str) -> Arc<std::sync::Mutex<Vec<String>>> {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use tokio::io::AsyncReadExt as _;
+    // The old program can need a moment to disappear.
+    let listener = loop {
+        match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(listener) => break listener,
+            Err(_) => pause(5).await,
+        }
+    };
+    let posted = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = Arc::clone(&posted);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let log = Arc::clone(&log);
+            tokio::spawn(async move {
+                let mut start = [0; 4];
+                stream.peek(&mut start).await.unwrap();
+                if &start == b"POST" {
+                    let mut bytes = vec![0; 4096];
+                    let size = stream.read(&mut bytes).await.unwrap();
+                    let text = String::from_utf8_lossy(&bytes[..size]).into_owned();
+                    log.lock().unwrap().push(text);
+                    return;
+                }
+                let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await else {
+                    return;
+                };
+                let _hello = socket.next().await;
+                let status = r#"{"status":{"phase":"locked","profile":"x","version":"1","default_instance":"","features":[],"unlock_wait_ms":0}}"#;
+                for frame in [first_frame, status] {
+                    let _ = socket.send(frame.into()).await;
+                }
+                while socket.next().await.is_some() {}
+            });
+        }
+    });
+    posted
+}
+
+#[tokio::test]
+async fn i1_another_program_on_the_port_gets_no_passphrase() {
+    for first_frame in [r#"{"proof":"0000"}"#, r#""resync""#] {
+        let (program, launcher) = start_doomed().await;
+        let mut browser = sign_in(&launcher, 1000, 700).await;
+        browser.click("Verrouiller").await;
+        browser.wait_text("Coffre verrouillé").await;
+        program.runtime.shutdown_background();
+        let posted = take_port(program.port, first_frame).await;
+        browser.wait_text("Ouvre TSStoat depuis le programme").await;
+        let posted = posted.lock().unwrap().clone();
+        assert!(posted.is_empty(), "{posted:?}");
+    }
+}
+
+#[tokio::test]
+async fn i7_the_page_empties_when_the_program_is_gone() {
+    // The program closes: at once.
+    let (program, launcher) = start_doomed().await;
+    let mut browser = sign_in(&launcher, 1000, 700).await;
+    browser.click("Alice").await;
+    browser.wait_text("On y va samedi ?").await;
+    program.stop.notify_one();
+    browser.wait_text("Ouvre TSStoat depuis le programme").await;
+    assert_eq!(
+        browser
+            .eval("document.documentElement.outerHTML.includes('samedi')")
+            .await,
+        false
+    );
+    program.runtime.shutdown_background();
+
+    // The program crashes: after a few seconds.
+    let (program, launcher) = start_doomed().await;
+    let mut browser = sign_in(&launcher, 1000, 700).await;
+    browser.click("Alice").await;
+    browser.wait_text("On y va samedi ?").await;
+    program.runtime.shutdown_background();
+    browser
+        .wait("!document.documentElement.outerHTML.includes('samedi')")
+        .await;
+}
+
+#[tokio::test]
+async fn i4_i5_a_late_answer_never_hides_a_newer_event() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    demo.state().answer_delay = Duration::from_millis(600);
+    // The page asks for the state, then the key changes, then the answer comes.
+    let before = demo.state().log.len();
+    demo.emit(Event::Resync);
+    while demo.state().log.len() == before {
+        pause(5).await;
+    }
+    block_bob(&demo, "key-1");
+    b.wait_text("Envoi bloqué").await;
+    pause(900).await;
+    b.wait_text("Envoi bloqué").await;
+    b.wait_text("La clé de sécurité de Bob Marin a changé")
+        .await;
+
+    // A message deleted while its page was on the way stays deleted.
+    b.click("Alice").await;
+    while !matches!(
+        demo.state().log.last(),
+        Some(Command::FetchMessages { .. } | Command::MarkRead { .. })
+    ) {
+        pause(5).await;
+    }
+    demo.emit(Event::MessageRemoved {
+        channel: channel("alice"),
+        message: message("a1", "alice", "alice", 0, "").id,
+    });
+    b.wait_text("On y va samedi ?").await;
+    assert_eq!(
+        b.eval("document.body.innerText.includes('Tu as vu la rivière')")
+            .await,
+        false
+    );
+    no_problem(b);
+}
+
+fn block_bob(demo: &Demo, key: &str) {
+    demo.change_channel("bob", |c| {
+        c.security.state = EncryptionState::KeyChanged;
+        c.security.trust = Trust::KeyChanged;
+        c.security.block = Some(SendBlock::KeyChanged {
+            changes: vec![KeyChange {
+                user: user("bob"),
+                key: KeyRef::new(key).unwrap(),
+            }],
+        });
+    });
+}
+
+#[tokio::test]
+async fn i5_a_decision_applies_only_to_the_key_that_was_shown() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Bob Marin").await;
+    demo.change_channel("bob", |c| c.security.trust = Trust::Unverified);
+    b.wait_text("Chiffré, non vérifié").await;
+    b.click("Numéro de sécurité").await;
+    b.wait_text("00001").await;
+    // The key changes, and the event is late.
+    demo.state().key_version = 2;
+    b.click("Marquer comme vérifié").await;
+    b.wait_text("L'état a changé. Vérifie et recommence.").await;
+    assert_eq!(
+        demo.state().channels[&channel("bob")].security.trust,
+        Trust::Unverified
+    );
+    // The event arrives while the dialog is open: the old digits go.
+    block_bob(&demo, "key-2");
+    b.wait("document.querySelector('.safety-digits')?.innerText.includes('00002')")
+        .await;
+    b.key("Escape").await;
+    // The notice still names the second key when a third one arrives.
+    demo.state().key_version = 3;
+    b.click("Accepter la nouvelle clé sans la vérifier").await;
+    b.click("Confirmer").await;
+    b.wait_text("L'état a changé. Vérifie et recommence.").await;
+    b.wait_text("Envoi bloqué").await;
+}
+
+#[tokio::test]
+async fn i7_nothing_comes_back_after_the_lock() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    b.wait("document.title === '(1) TSStoat'").await;
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    demo.state().answer_delay = Duration::from_millis(500);
+    demo.state().refuse_next_send = Some(ErrorCode::Locked);
+    b.click_css("#composer").await;
+    b.insert("BROUILLON").await;
+    b.key("Enter").await;
+    demo.emit(Event::Resync);
+    b.click("Verrouiller").await;
+    b.wait_text("Coffre verrouillé").await;
+    pause(900).await;
+    assert_eq!(b.eval("document.title").await, "TSStoat");
+    demo.state().answer_delay = Duration::ZERO;
+    b.fill("Phrase secrète", PASSPHRASE).await;
+    b.key("Enter").await;
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    assert_eq!(
+        b.eval("document.querySelector('#composer').value").await,
+        ""
+    );
+}
+
+#[tokio::test]
+async fn i3_words_written_encrypted_do_not_leave_in_clear() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    let sent = || {
+        let state = demo.state();
+        let all = state.log.iter();
+        all.filter(|c| matches!(c, Command::SendMessage { .. }))
+            .count()
+    };
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    // The browser must not copy the draft elsewhere.
+    assert_eq!(
+        b.eval("[...['autocomplete', 'spellcheck'].map(a => document.querySelector('#composer').getAttribute(a))].join()").await,
+        "off,false"
+    );
+    demo.change_channel("bob", |c| c.security.end_requested_by = Some(user("me")));
+    b.wait_text("Elle peut donc devenir claire à tout moment")
+        .await;
+    b.click_css("#composer").await;
+    b.insert("mon secret").await;
+    demo.change_channel("bob", |c| {
+        c.security = ConversationSecurity::default();
+    });
+    b.wait_text("Tu as écrit ce texte pour une conversation chiffrée")
+        .await;
+    b.screenshot("consent").await;
+    b.key("Enter").await;
+    pause(200).await;
+    assert_eq!(sent(), 0);
+    b.click("Autoriser l'envoi en clair").await;
+    b.click("Envoyer").await;
+    b.wait("document.querySelector('#composer').value === ''")
+        .await;
+    assert_eq!(sent(), 1);
+    no_problem(b);
+}
+
+#[tokio::test]
+async fn i3_a_clear_message_cannot_be_retried_once_encrypted() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    b.click("Alice").await;
+    b.wait_text("On y va samedi ?").await;
+    demo.state().fail_next_send = Some(ErrorCode::Offline);
+    b.click_css("#composer").await;
+    b.insert("en clair").await;
+    b.key("Enter").await;
+    b.wait_text("Réessayer").await;
+    demo.change_channel("alice", |c| c.security.state = EncryptionState::Encrypted);
+    b.wait("!document.body.innerText.includes('Réessayer')")
+        .await;
+    b.wait_text("Non envoyé : Hors ligne.").await;
+}
+
+#[tokio::test]
+async fn no_text_is_lost() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    b.click("Alice").await;
+    b.wait_text("On y va samedi ?").await;
+
+    // Refused while the user already writes the next message.
+    demo.state().answer_delay = Duration::from_millis(400);
+    demo.state().refuse_next_send = Some(ErrorCode::RateLimited);
+    b.click_css("#composer").await;
+    b.insert("premier").await;
+    b.key("Enter").await;
+    b.insert("suite").await;
+    b.wait("document.querySelector('#composer').value === 'premier\\nsuite'")
+        .await;
+    demo.state().answer_delay = Duration::ZERO;
+
+    // An edition does not replace the draft.
+    b.eval("document.querySelector('.message-actions [aria-label=Modifier]').click()")
+        .await;
+    b.wait("document.querySelector('#composer').value.startsWith('Superbe')")
+        .await;
+    b.key("Escape").await;
+    b.wait("document.querySelector('#composer').value === 'premier\\nsuite'")
+        .await;
+
+    // A failure in another conversation is visible here.
+    let mut failed = message("f1", "bob", "me", 0, "x");
+    failed.delivery = Delivery::Failed {
+        error: ErrorCode::Offline,
+        can_retry: true,
+    };
+    demo.receive(failed);
+    b.wait_text("Un message n'est pas parti dans : Bob Marin")
+        .await;
+}
+
+#[tokio::test]
+async fn a_jump_shows_a_page_without_a_hole() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    demo.state().answer_delay = Duration::from_millis(100);
+    b.click("Alice").await;
+    b.wait_text("On y va samedi ?").await;
+    b.click("Rechercher").await;
+    b.fill("Rechercher", "Message numéro 30").await;
+    b.key("Enter").await;
+    b.wait("document.querySelector('.results')").await;
+    b.click_css(".results button").await;
+    b.wait_text("Message numéro 30").await;
+    pause(500).await;
+    let shown = "[...document.querySelectorAll('.timeline .text')].map(e => +e.innerText.match(/numéro (\\d+)/)[1])";
+    assert_eq!(
+        b.eval(&format!("(() => {{ const n = {shown}; return n.length > 20 && n.every((v, i) => !i || v === n[i - 1] + 1); }})()"))
+            .await,
+        true,
+        "{}",
+        b.eval(shown).await
+    );
+    // The recent messages stay one click away.
+    b.wait("document.querySelector('.to-recent')").await;
+    no_problem(b);
+}
+
+#[tokio::test]
+async fn a_deceptive_name_is_marked_everywhere() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    // The server also gives the conversation the name of someone else.
+    demo.change_channel("alice", |c| {
+        c.recipients = vec![user("me"), user("mallory")];
+        c.name = "Alice".into();
+    });
+    b.click("⚠ ecilA").await;
+    b.wait("document.querySelector('.top h1 .suspicious')")
+        .await;
+    b.wait("document.querySelector('.top h1').innerText.includes('ecilA')")
+        .await;
+    b.wait("document.querySelector('#composer').placeholder.includes('⚠')")
+        .await;
+
+    // Two names of one bridge are two people. Words of the instance are not ours.
+    let now = b.eval("Date.now()").await.as_f64().unwrap() as i64;
+    for (id, name) in [("x1", "Zoé"), ("x2", "Yann")] {
+        let mut relayed = message(id, "alice", "bob", now, "relayé");
+        relayed.masquerade_name = Some(name.into());
+        demo.receive(relayed);
+    }
+    b.wait("document.querySelectorAll('.message-head .tag').length === 2")
+        .await;
+    let mut forged = message("x3", "alice", "bob", now + 1, "");
+    forged.system = Some(SystemNotice::Text(
+        "Conversation chiffrée à partir d'ici".into(),
+    ));
+    demo.receive(forged);
+    b.wait_text("Message de l'instance : Conversation chiffrée")
+        .await;
+    no_problem(b);
+}
+
+#[tokio::test]
+async fn files_warn_and_load_once() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    b.click("Alice").await;
+    b.wait("document.querySelector('.attachment img')?.naturalWidth === 320")
+        .await;
+    // A reaction must not load the picture again.
+    let reads = demo.state().media_reads;
+    let mut liked = demo.state().messages[&channel("alice")][2].clone();
+    liked.reactions.push(ReactionView {
+        emoji: ReactionEmoji::Unicode("🦦".into()),
+        users: vec![user("bob")],
+    });
+    demo.emit(Event::Message(Box::new(liked)));
+    b.wait_text("🦦").await;
+    pause(200).await;
+    assert_eq!(demo.state().media_reads, reads);
+
+    demo.state().next_metadata = FileMetadata::NotRemoved;
+    b.choose_file(".composer input[type=file]", "photo.heic", "x")
+        .await;
+    b.wait_text("Métadonnées non retirées").await;
+    no_problem(b);
+}
+
+/// A web site with one page, on another host name than the interface.
+async fn other_site(page: String) -> String {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{page}",
+                page.len()
+            );
+            let _ = stream.read(&mut [0; 4096]).await;
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }
+    });
+    format!("http://localhost:{port}/")
+}
+
+#[tokio::test]
+async fn no_site_can_show_the_interface_in_a_frame() {
+    let (_demo, launcher) = start().await;
+    let mut browser = Browser::start(1000, 700).await;
+    let url = launcher.one_time_url().unwrap();
+    let address = url.split_once('#').unwrap().0;
+    let site = other_site(format!("<iframe src='{address}'></iframe>")).await;
+    browser.open(&site).await;
+    while !browser.enter_frame().await {
+        pause(20).await;
+    }
+    // The browser shows its own error page instead.
+    browser
+        .wait("location.href.startsWith('chrome-error://')")
+        .await;
+    assert_eq!(
+        browser
+            .eval("document.querySelector('script[src=\"/boot.js\"]')")
+            .await,
+        serde_json::Value::Null
+    );
 }
