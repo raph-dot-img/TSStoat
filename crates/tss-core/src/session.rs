@@ -20,7 +20,8 @@ use tss_store::passphrase::{self, WordList};
 use tss_store::{Batch, Database, Profile, Space};
 use zeroize::Zeroizing;
 
-use crate::error::{api_error, outbox_error, store_error};
+use crate::error::{outbox_error, store_error};
+use crate::views::error as api_error;
 use crate::outbox::{SharedDatabase, with_database};
 
 const SPACE: Space = Space::new("program");

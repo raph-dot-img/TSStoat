@@ -36,6 +36,7 @@ pub struct State {
     pub next_metadata: FileMetadata,
     requests: BTreeMap<RequestId, MessageId>,
     pub media_reads: u32,
+    old_session_revoked: bool,
 }
 
 pub fn user(name: &str) -> UserId {
@@ -261,6 +262,7 @@ impl Default for Demo {
                 next_metadata: FileMetadata::NotApplicable,
                 requests: BTreeMap::new(),
                 media_reads: 0,
+                old_session_revoked: false,
             }),
             events: broadcast::channel(256).0,
         }
@@ -446,6 +448,28 @@ impl Demo {
                     return Err(ErrorCode::InvalidMfaCode.into());
                 }
                 self.enter(state, Phase::Ready)
+            }
+            Command::ListAccountSessions => Ok(Reply::AccountSessions(
+                [("s1", "TSStoat", true), ("s2", "Vieux téléphone", false)]
+                    .into_iter()
+                    .filter(|(id, ..)| *id == "s1" || !state.old_session_revoked)
+                    .map(|(id, name, current)| AccountSessionView {
+                        id: AccountSessionId::new(id).unwrap(),
+                        name: name.into(),
+                        current,
+                    })
+                    .collect(),
+            )),
+            Command::RevokeAccountSession {
+                session,
+                method,
+                code,
+            } => {
+                if (session.as_str(), method, code.expose()) != ("s2", MfaMethod::Totp, "123456") {
+                    return Err(ErrorCode::InvalidMfaCode.into());
+                }
+                state.old_session_revoked = true;
+                Ok(Reply::Done)
             }
             Command::GetSettings => Ok(Reply::Settings(state.settings.clone())),
             Command::SetSettings(settings) => {

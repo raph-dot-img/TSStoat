@@ -396,6 +396,7 @@ pub struct EmojiView {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limits {
+    /// In bytes of UTF-8, not in characters.
     pub message_length: u32,
     pub attachments: u32,
     pub attachment_bytes: u64,
@@ -489,24 +490,61 @@ pub struct ReactionView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SystemNotice {
-    MemberAdded { user: UserId, by: Option<UserId> },
-    MemberRemoved { user: UserId, by: Option<UserId> },
-    MemberJoined { user: UserId },
-    MemberLeft { user: UserId },
-    MemberKicked { user: UserId },
-    MemberBanned { user: UserId },
-    ChannelRenamed { name: String, by: UserId },
-    ChannelDescriptionChanged { by: UserId },
-    ChannelIconChanged { by: UserId },
-    OwnerChanged { from: UserId, to: UserId },
-    MessagePinned { by: UserId },
-    MessageUnpinned { by: UserId },
-    EncryptionOffered { by: UserId },
+    MemberAdded {
+        user: UserId,
+        by: Option<UserId>,
+    },
+    MemberRemoved {
+        user: UserId,
+        by: Option<UserId>,
+    },
+    MemberJoined {
+        user: UserId,
+    },
+    MemberLeft {
+        user: UserId,
+    },
+    MemberKicked {
+        user: UserId,
+    },
+    MemberBanned {
+        user: UserId,
+    },
+    ChannelRenamed {
+        name: String,
+        by: UserId,
+    },
+    ChannelDescriptionChanged {
+        by: UserId,
+    },
+    ChannelIconChanged {
+        by: UserId,
+    },
+    OwnerChanged {
+        from: UserId,
+        to: UserId,
+    },
+    MessagePinned {
+        by: UserId,
+    },
+    MessageUnpinned {
+        by: UserId,
+    },
+    EncryptionOffered {
+        by: UserId,
+    },
     EncryptionStarted,
     EncryptionEnded,
-    KeyChanged { user: UserId },
-    TimerChanged { by: UserId, seconds: Option<u32> },
+    KeyChanged {
+        user: UserId,
+    },
+    TimerChanged {
+        by: UserId,
+        seconds: Option<u32>,
+    },
     Text(String),
+    /// A notice that this version does not know, or a call.
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

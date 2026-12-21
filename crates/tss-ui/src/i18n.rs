@@ -235,7 +235,7 @@ texts! {
     download: "Télécharger", "Download";
     show_media: "Afficher", "Show";
     file_encrypted: "chiffré", "encrypted";
-    characters_over: "{} caractères en trop", "{} characters too many";
+    text_too_long: "Message trop long, de {} octets. Un accent ou un emoji compte pour plusieurs octets.", "Message too long, by {} bytes. An accent or an emoji counts for several bytes.";
     too_many_files: "Trop de fichiers. Maximum : {}", "Too many files. Maximum: {}";
     file_too_big: "Fichier trop gros : {}", "File too big: {}";
     link_title: "Ouvrir ce lien externe ?", "Open this external link?";
@@ -265,6 +265,7 @@ texts! {
     sys_ended: "Fin du chiffrement. La conversation est en clair.", "End of encryption. The conversation is in clear.";
     sys_key: "La clé de sécurité de {} a changé", "The security key of {} has changed";
     sys_timer: "{} a changé les messages éphémères", "{} changed disappearing messages";
+    sys_unknown: "Événement non géré par cette version", "Event not supported by this version";
     sys_from_instance: "Message de l'instance : {}", "Message from the instance: {}";
     // People.
     friends_all: "Mes amis", "My friends";
@@ -367,6 +368,7 @@ texts! {
     avatar_remove: "Retirer l'image", "Remove the picture";
     session_current: "session actuelle", "current session";
     session_revoke: "Révoquer", "Revoke";
+    session_proof: "Stoat demande une preuve. Donne ton mot de passe, ou un code si ton compte a la vérification en deux étapes.", "Stoat asks for a proof. Give your password, or a code if your account has two-step verification.";
     session_revoke_others: "Révoquer toutes les autres", "Revoke all others";
     passphrase_change: "Changer la phrase secrète", "Change the passphrase";
     passphrase_current: "Phrase secrète actuelle", "Current passphrase";
