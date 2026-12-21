@@ -601,21 +601,16 @@ impl Live {
                 unreadable(UndecryptableReason::NotForThisDevice)
             }
             Incoming::UpdateNeeded => unreadable(UndecryptableReason::UnsupportedVersion),
-            Incoming::Unreadable(error) => unreadable(
-                match {
-                    eprintln!("UNREADABLE {error:?}");
-                    error
-                } {
-                    CryptoError::Context(_) => UndecryptableReason::WrongContext,
-                    CryptoError::NoSession | CryptoError::UnknownContact => {
-                        UndecryptableReason::NoSession
-                    }
-                    CryptoError::Wire(WireError::UnsupportedVersion(_)) => {
-                        UndecryptableReason::UnsupportedVersion
-                    }
-                    _ => UndecryptableReason::Damaged,
-                },
-            ),
+            Incoming::Unreadable(error) => unreadable(match error {
+                CryptoError::Context(_) => UndecryptableReason::WrongContext,
+                CryptoError::NoSession | CryptoError::UnknownContact => {
+                    UndecryptableReason::NoSession
+                }
+                CryptoError::Wire(WireError::UnsupportedVersion(_)) => {
+                    UndecryptableReason::UnsupportedVersion
+                }
+                _ => UndecryptableReason::Damaged,
+            }),
         };
         // A line that is already in the book needs nothing more.
         let shown = shown.filter(|_| link.sealed.line_on(channel, &message.id).is_none());

@@ -8,7 +8,13 @@ use tss_store::Profile;
 use tss_web::{Backend, EventStream, MediaBody, Upload};
 
 /// What this version can do. The interface hides the rest.
-const FEATURES: &[Feature] = &[Feature::Notifications];
+const FEATURES: &[Feature] = &[
+    Feature::DirectEncryption,
+    Feature::GroupEncryption,
+    Feature::EncryptedFiles,
+    Feature::DisappearingMessages,
+    Feature::Notifications,
+];
 
 pub struct RealBackend(Program);
 

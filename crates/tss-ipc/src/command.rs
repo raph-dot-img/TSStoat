@@ -386,6 +386,9 @@ pub enum Command {
     },
     RevokeDevice {
         device: DeviceId,
+        /// Somebody else can have its keys: the account gets new ones, and the
+        /// contacts see a key change.
+        stolen: bool,
     },
     ExportBackup {
         passphrase: SecretInput,
@@ -397,6 +400,8 @@ pub enum Command {
     ImportBackup {
         file: UploadId,
         passphrase: SecretInput,
+        /// The devices of the backup still exist. If not, they are removed.
+        keep_devices: bool,
     },
 }
 
@@ -445,7 +450,7 @@ pub enum Reply {
     QrComparison(QrComparison),
     Devices(Vec<DeviceView>),
     LinkRecipient(String),
-    /// The file for the new device, and the 60 digits that both devices show.
+    /// The file for the new device, and the 30 digits that both devices show.
     LinkPackage {
         media: MediaRef,
         name: String,

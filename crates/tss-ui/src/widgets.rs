@@ -1,4 +1,5 @@
 //! Small pieces shared by the screens. Builder syntax only (ADR 0202).
+use crate::i18n::fill;
 use crate::state::{Ui, ui};
 use crate::text::{hue, initials, safe_name};
 use leptos::either::Either;
@@ -180,6 +181,30 @@ pub fn text_area(
         .into_any()
 }
 
+/// With a limit, in characters, and the count of those that are left.
+pub fn short_text_area(
+    label_text: impl Fn() -> &'static str + Send + 'static,
+    value: RwSignal<String>,
+    limit: usize,
+) -> AnyView {
+    let ui = ui();
+    let left = move || limit.saturating_sub(value.with(|v| v.chars().count()));
+    label()
+        .class("field")
+        .child((
+            span().child(label_text),
+            textarea()
+                .rows("3")
+                .maxlength(limit.to_string())
+                .prop("value", value)
+                .on(ev::input, move |e| value.set(event_target_value(&e))),
+            span()
+                .class("hint")
+                .child(move || fill(ui.texts().characters_left, left())),
+        ))
+        .into_any()
+}
+
 pub fn toggle(
     label_text: impl Fn() -> &'static str + Send + 'static,
     value: impl Fn() -> bool + Send + Sync + 'static,
@@ -292,7 +317,12 @@ pub fn round_picture(
             let url = media.get().and_then(|media| ui.picture(&media).get());
             match url {
                 Some(url) => Either::Left(img().src(url.as_str().to_owned()).alt("")),
-                None => Either::Right(initials(&name.get())),
+                // A drawing made by the style sheet, not a text of the page.
+                None => Either::Right(
+                    span()
+                        .class("initials")
+                        .attr("data-initials", initials(&name.get())),
+                ),
             }
         })
         .into_any()

@@ -300,7 +300,8 @@ impl Secure {
                 .map_err(|_| SecureError::Damaged)?;
             let user = local_id(&document.account.user)?;
             let verified = self
-.database.run(|db| Ok(db.get(VERIFIED_KEYS, user.as_str().as_bytes())?));
+                .database
+                .run(|db| Ok(db.get(VERIFIED_KEYS, user.as_str().as_bytes())?));
             let verified = verified.map_err(SecureError::from)?;
             data.contacts.push(ContactData {
                 identity: contact.identity.encode(),

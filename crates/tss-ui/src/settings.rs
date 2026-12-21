@@ -459,9 +459,10 @@ fn devices() -> AnyView {
                 .map(|device| {
                     let command = Command::RevokeDevice {
                         device: device.id.clone(),
+                        stolen: true,
                     };
                     li().child((
-                        span().class("grow").child(name_view(&device.name)),
+                        span().class("grow").child(name_view(device.id.as_str())),
                         span().class("hint").child(date_time(ui, device.added_at)),
                         if device.current {
                             span()
@@ -670,6 +671,7 @@ fn backup() -> AnyView {
                         let command = Command::ImportBackup {
                             file: id,
                             passphrase: import_passphrase.get_untracked().into(),
+                            keep_devices: false,
                         };
                         ui.ask(command, move |_| ui.toast(ui.texts().done, false));
                     }),

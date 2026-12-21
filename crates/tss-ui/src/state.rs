@@ -191,6 +191,21 @@ impl Ui {
         move || pick(self.texts())
     }
 
+    /// Before the instance answers, nobody knows if a list is empty.
+    pub fn t_or_loading(
+        self,
+        pick: fn(&'static Texts) -> &'static str,
+    ) -> impl Fn() -> &'static str + Copy + Send + Sync + 'static {
+        move || {
+            let texts = self.texts();
+            if self.connection.get() == Connection::Online {
+                pick(texts)
+            } else {
+                texts.loading
+            }
+        }
+    }
+
     pub fn french(self) -> bool {
         self.settings.with(|s| s.locale == Locale::Fr)
     }
@@ -267,6 +282,32 @@ impl Ui {
                     crossing.replay();
                 }
                 Err(error) => self.refused(&error),
+            }
+        });
+    }
+
+    /// Gets what the open dialog shows. On a failure, the dialog closes: it has
+    /// nothing to show, and the error is visible in the page.
+    pub fn ask_for_dialog<T: Send + Sync + 'static>(
+        self,
+        command: Command,
+        slot: RwSignal<Option<T>>,
+        pick: impl FnOnce(Reply) -> Option<T> + 'static,
+    ) {
+        self.spawn(async move {
+            let crossing = self.crossing();
+            match api::send(self, command).await {
+                Ok(reply) => {
+                    slot.try_set(pick(reply));
+                    crossing.replay();
+                }
+                Err(error) => {
+                    // The slot goes away with its dialog.
+                    if !slot.is_disposed() {
+                        self.dialog.set(None);
+                    }
+                    self.refused(&error);
+                }
             }
         });
     }
@@ -497,6 +538,11 @@ impl Ui {
                     });
                     self.insert(page.messages, backwards);
                     crossing.replay();
+                    // The control that opened the conversation can be gone, and
+                    // the keyboard would start again at the top of the page.
+                    if focus_is_lost() {
+                        crate::dialogs::focus_by_id("messages");
+                    }
                 }
                 Ok(_) => {}
                 Err(error) => self.fail(&error),
@@ -852,6 +898,12 @@ impl Ui {
         // Refused by the browser: the message still shows in the page.
         let _ = web_sys::Notification::new_with_options(&title, &options);
     }
+}
+
+pub fn focus_is_lost() -> bool {
+    document()
+        .active_element()
+        .is_none_or(|element| element.tag_name() == "BODY")
 }
 
 /// A request in progress.

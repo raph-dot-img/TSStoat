@@ -281,10 +281,10 @@ pub fn safety_dialog(user: UserId) -> AnyView {
     let load = {
         let user = user.clone();
         move || {
-            ui.ask(Command::GetSafetyNumber { user: user.clone() }, move |r| {
-                if let Reply::SafetyNumber(number) = r {
-                    view.try_set(Some(number));
-                }
+            let command = Command::GetSafetyNumber { user: user.clone() };
+            ui.ask_for_dialog(command, view, |reply| match reply {
+                Reply::SafetyNumber(number) => Some(number),
+                _ => None,
             });
         }
     };

@@ -911,3 +911,121 @@ async fn the_length_limit_counts_bytes() {
     b.wait_text("Message trop long, de 2 octets").await;
     b.wait("document.querySelector('.send').disabled").await;
 }
+
+async fn audit(b: &mut Browser, screen: &str, failures: &mut Vec<String>) {
+    for failure in b.accessibility().await {
+        failures.push(format!("{screen}: {failure}"));
+    }
+}
+
+/// Opens each tab of the dialog, checks it, then closes the dialog.
+async fn audit_tabs(b: &mut Browser, screen: &str, failures: &mut Vec<String>) {
+    b.wait("document.querySelector('dialog .tab-list button')")
+        .await;
+    let count = b
+        .eval("document.querySelectorAll('dialog .tab-list button').length")
+        .await;
+    for index in 0..count.as_u64().unwrap() {
+        b.eval(&format!(
+            "document.querySelectorAll('dialog .tab-list button')[{index}].click()"
+        ))
+        .await;
+        b.wait("!document.querySelector('dialog').innerText.includes('Chargement…')")
+            .await;
+        audit(b, &format!("{screen} {index}"), failures).await;
+    }
+    b.key("Escape").await;
+    b.wait("!document.querySelector('dialog')").await;
+}
+
+async fn audit_theme(theme: &str) {
+    let (demo, launcher) = start().await;
+    let mut browser = Browser::start(1280, 800).await;
+    let b = &mut browser;
+    let mut failures = Vec::new();
+    let found = &mut failures;
+    b.prefer(theme).await;
+    b.open(&launcher.one_time_url().unwrap()).await;
+    b.wait_text("J'ai lu ces limites").await;
+    audit(b, "limits", found).await;
+    b.click("J'ai lu ces limites").await;
+    b.wait_text("Répète la phrase secrète").await;
+    audit(b, "new vault", found).await;
+    b.fill("Phrase secrète", PASSPHRASE).await;
+    b.fill("Répète la phrase secrète", PASSPHRASE).await;
+    b.click("Créer le coffre").await;
+    b.wait_text("Mot de passe").await;
+    audit(b, "account", found).await;
+    b.fill("E-mail", "otter@example.org").await;
+    b.fill("Mot de passe", PASSWORD).await;
+    b.click("Se connecter").await;
+    b.wait_text("Code de l'application").await;
+    audit(b, "second factor", found).await;
+    b.fill("Code de l'application", "123456").await;
+    b.click("Se connecter").await;
+    b.wait_text("Sortie kayak").await;
+    audit(b, "friends", found).await;
+
+    b.click("Alice").await;
+    b.wait_text("On y va samedi ?").await;
+    audit(b, "clear", found).await;
+    b.tool("Réagir").await;
+    b.wait_text("🦦").await;
+    audit(b, "reaction", found).await;
+    b.key("Escape").await;
+    b.click("Rechercher").await;
+    b.wait("document.querySelector('dialog')").await;
+    audit(b, "search", found).await;
+    b.key("Escape").await;
+
+    b.click("Bob Marin").await;
+    b.wait_text("Renouveler la session").await;
+    audit(b, "encrypted", found).await;
+    b.click("Numéro de sécurité").await;
+    b.wait("document.querySelector('.safety-digits')").await;
+    audit(b, "safety number", found).await;
+    b.key("Escape").await;
+    b.tool("Signaler").await;
+    b.wait_text("Envoyer le signalement").await;
+    audit(b, "report", found).await;
+    b.key("Escape").await;
+    demo.change_channel("bob", |c| {
+        c.security.state = EncryptionState::KeyChanged;
+        c.security.trust = Trust::KeyChanged;
+        c.security.block = Some(SendBlock::KeyChanged {
+            changes: vec![KeyChange {
+                user: user("bob"),
+                key: KeyRef::new("key-1").unwrap(),
+            }],
+        });
+    });
+    b.wait_text("Envoi bloqué").await;
+    audit(b, "key changed", found).await;
+
+    b.click("Réglages").await;
+    audit_tabs(b, "settings", found).await;
+    b.click("Club des Galets").await;
+    b.wait_text("Message numéro 119").await;
+    audit(b, "server", found).await;
+    b.click("Réglages du serveur").await;
+    audit_tabs(b, "server settings", found).await;
+
+    b.resize(400, 800).await;
+    audit(b, "small", found).await;
+    b.click("Menu").await;
+    audit(b, "small, menu", found).await;
+    b.click("Verrouiller").await;
+    b.wait_text("Coffre verrouillé").await;
+    audit(b, "locked", found).await;
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[tokio::test]
+async fn screens_are_accessible_in_light() {
+    audit_theme("light").await;
+}
+
+#[tokio::test]
+async fn screens_are_accessible_in_dark() {
+    audit_theme("dark").await;
+}

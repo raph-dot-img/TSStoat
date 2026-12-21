@@ -10,6 +10,7 @@ mod exchange;
 mod live;
 pub mod media;
 pub mod metadata;
+pub mod notifications;
 pub mod outbox;
 pub mod program;
 pub mod qr;

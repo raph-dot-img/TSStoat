@@ -681,7 +681,6 @@ pub enum QrComparison {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceView {
     pub id: DeviceId,
-    pub name: String,
     pub current: bool,
     pub added_at: TimestampMs,
 }

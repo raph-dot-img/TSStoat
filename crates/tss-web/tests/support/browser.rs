@@ -114,6 +114,15 @@ impl Browser {
         .await;
     }
 
+    /// The theme of the system: `light` or `dark`.
+    pub async fn prefer(&mut self, theme: &str) {
+        self.call(
+            "Emulation.setEmulatedMedia",
+            json!({"features": [{"name": "prefers-color-scheme", "value": theme}]}),
+        )
+        .await;
+    }
+
     async fn call(&mut self, method: &str, params: Value) -> Value {
         self.next_id += 1;
         let id = self.next_id;
@@ -314,7 +323,7 @@ impl Browser {
         self.call("Input.insertText", json!({"text": text})).await;
     }
 
-    /// Clicks a field, found by the text of its label, then types.
+    /// Clicks a field, found by the text of its label, then replaces its content.
     pub async fn fill(&mut self, label: &str, text: &str) {
         let find = format!(
             "[...([...document.querySelectorAll('dialog[open]')].pop() ?? document).querySelectorAll('.field')]
@@ -322,6 +331,7 @@ impl Browser {
             json!(label)
         );
         self.click_on(&find).await;
+        self.eval("document.activeElement.select()").await;
         self.insert(text).await;
     }
 
@@ -360,6 +370,24 @@ impl Browser {
             json!(selector)
         ))
         .await;
+    }
+
+    /// Rules of WCAG 2.2 AA that a program can check. Gives the failures.
+    pub async fn accessibility(&mut self) -> Vec<String> {
+        if self.eval("typeof axe").await == "undefined" {
+            self.eval(concat!(include_str!("../vendor/axe/axe.min.js"), "\n;0"))
+                .await;
+        }
+        let found = self
+            .eval(
+                "document.getAnimations().forEach(a => a.finish());
+                axe.run({
+                    runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'],
+                }).then(r => r.violations.flatMap(v =>
+                    v.nodes.map(n => `${v.id} ${n.target} ${n.html.slice(0, 160)} ${n.failureSummary}`)))",
+            )
+            .await;
+        serde_json::from_value(found).unwrap()
     }
 
     /// Saves a picture if `TSS_SCREENSHOTS` names a directory.
