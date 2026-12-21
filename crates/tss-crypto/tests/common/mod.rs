@@ -40,11 +40,15 @@ pub struct TestDevice {
 
 impl TestDevice {
     pub fn new(name: &str) -> Self {
+        Self::new_at(name, NOW)
+    }
+
+    pub fn new_at(name: &str, now: u64) -> Self {
         let account = AccountId {
             instance: "stoat.test".parse().unwrap(),
             user: user(name),
         };
-        let (engine, changes) = Engine::create(&account, NOW).unwrap();
+        let (engine, changes) = Engine::create(&account, now).unwrap();
         Self::from_first_save(engine, &changes)
     }
 
@@ -100,6 +104,12 @@ impl TestDevice {
             value: value.clone(),
         });
         self.engine = Engine::open(records.collect::<Vec<_>>()).unwrap();
+    }
+
+    /// Loses the sessions, as after a damaged vault.
+    pub fn lose_sessions(&mut self) {
+        self.store.retain(|(space, _), _| *space != "session");
+        self.restart();
     }
 
     pub fn id(&self) -> DeviceId {
@@ -193,7 +203,7 @@ impl TestDevice {
 
     pub fn group_read(&mut self, from: &StoatId, envelope: &[u8]) -> Result<String, CryptoError> {
         let received = self.group_receive(from, envelope)?;
-        Ok(text_of(&received.content.unwrap().body))
+        Ok(text_of(&received.content.body))
     }
 }
 

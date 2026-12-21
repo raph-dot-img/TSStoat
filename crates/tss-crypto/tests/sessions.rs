@@ -4,8 +4,11 @@
 mod common;
 
 use common::*;
+use libsignal_protocol::{PreKeySignalMessage, SignalMessage};
 use tss_crypto::wire::{Body, Envelope, LogicalId, Offer};
-use tss_crypto::{CryptoError, Draft, IdentityStatus, OfferScope, Received, TransactError};
+use tss_crypto::{
+    CryptoError, Draft, IdentityStatus, LinkRequest, OfferScope, Received, TransactError,
+};
 
 #[test]
 fn a_conversation_starts_with_an_offer_and_an_acceptance() {
@@ -61,8 +64,7 @@ fn i3_never_sends_plaintext_in_encrypted_conversation() {
     assert!(!envelope.windows(8).any(|w| w == &secret.as_bytes()[..8]));
 
     // The sessions are gone: an error again.
-    alice.store.retain(|(space, _), _| *space != "session");
-    alice.restart();
+    alice.lose_sessions();
     assert!(matches!(
         alice.seal(&bob.user, &text("secret")),
         Err(CryptoError::NoSession)
@@ -187,7 +189,8 @@ fn an_offer_works_once_and_not_after_its_cancellation() {
     let offer = alice.offer_to(&bob.user);
     let first = bob.accept(&alice.user, &offer).unwrap();
     // The state of Bob goes back, and he accepts again with another session.
-    bob.store.retain(|(space, _), _| *space != "session");
+    bob.store
+        .retain(|(space, _), _| !["session", "used_offer"].contains(space));
     bob.restart();
     let second = bob.accept(&alice.user, &offer).unwrap();
     alice.receive(&bob.user, &first).unwrap();
@@ -247,8 +250,7 @@ fn crossing_offers_converge() {
 fn a_renewal_replaces_a_lost_session() {
     let (mut alice, mut bob) = pair();
     let late = alice.send(&bob.user, "late");
-    alice.store.retain(|(space, _), _| *space != "session");
-    alice.restart();
+    alice.lose_sessions();
     connect(&mut alice, &mut bob);
     let new = alice.send(&bob.user, "new");
     assert_eq!(bob.read(&alice.user, &new).unwrap(), "new");
@@ -358,6 +360,203 @@ fn a_direct_envelope_cannot_carry_an_acceptance() {
         alice.receive(&bob.user, &other.encode().unwrap()),
         Err(CryptoError::UnknownOffer)
     ));
+}
+
+#[test]
+fn a_replayed_offer_does_not_break_the_session() {
+    let (mut alice, mut bob) = (TestDevice::new("ALICE"), TestDevice::new("BOB"));
+    let offer = alice.offer_to(&bob.user);
+    let acceptance = bob.accept(&alice.user, &offer).unwrap();
+    alice.receive(&bob.user, &acceptance).unwrap();
+    // The server shows the offer again.
+    bob.restart();
+    let Received::Offer { info, .. } = bob.receive(&alice.user, &offer).unwrap() else {
+        panic!("not an offer");
+    };
+    assert!(!info.usable);
+    assert!(matches!(
+        bob.accept(&alice.user, &offer),
+        Err(CryptoError::OfferUsed)
+    ));
+    let message = bob.send(&alice.user, "still here");
+    assert_eq!(alice.read(&bob.user, &message).unwrap(), "still here");
+    // The memory of the offer does not stay for ever.
+    bob.run(|e| e.purge(NOW + 45 * DAY)).unwrap();
+    assert!(bob.store.keys().all(|(space, _)| *space != "used_offer"));
+}
+
+#[test]
+fn a_disagreement_about_the_session_loses_no_genuine_message() {
+    let (mut alice, mut bob) = pair();
+    let offer = alice.offer_to(&bob.user);
+    let id = Offer::decode(&signed_offer(&offer).offer).unwrap().id;
+    alice.run(|e| e.cancel_offer(&id)).unwrap();
+    // Bob accepts too late, so only he has the new session.
+    bob.accept(&alice.user, &offer).unwrap();
+    let mut blocked = false;
+    for i in 0..12 {
+        let message = alice.send(&bob.user, "x");
+        assert_eq!(bob.read(&alice.user, &message).unwrap(), "x", "round {i}");
+        match bob.seal(&alice.user, &text("y")) {
+            Ok(sent) => assert!(alice.read(&bob.user, &sent.envelope).is_err()),
+            // libsignal drops the session that Alice does not have.
+            Err(CryptoError::NoSession) => blocked = true,
+            Err(other) => panic!("{other}"),
+        }
+    }
+    assert!(blocked);
+    connect(&mut bob, &mut alice);
+    let message = bob.send(&alice.user, "renewed");
+    assert_eq!(alice.read(&bob.user, &message).unwrap(), "renewed");
+}
+
+#[test]
+fn an_operation_that_fails_halfway_leaves_the_engine_ready() {
+    let (mut alice, mut bob) = pair();
+    let failed = alice.run(|e| {
+        let _first = e.encrypt_direct(&bob.user, &channel(), &text("1"), NOW)?;
+        e.encrypt_direct(&bob.user, &channel(), &text("2"), NOW)
+    });
+    assert!(matches!(failed, Err(CryptoError::Pending)));
+    let message = alice.send(&bob.user, "3");
+    assert_eq!(bob.read(&alice.user, &message).unwrap(), "3");
+}
+
+#[test]
+fn an_old_document_cannot_be_approved_as_a_new_key() {
+    let (mut alice, mut bob) = pair();
+    let old = signed_offer(&bob.offer_to(&alice.user)).identity;
+    bob.now += 1;
+    let request = LinkRequest::new();
+    bob.run(|e| e.link_device(&request.recipient(), b"", NOW + 1))
+        .unwrap();
+    let message = bob.send(&alice.user, "two devices");
+    alice.read(&bob.user, &message).unwrap();
+    assert!(matches!(
+        alice.run(|e| e.approve_key(&bob.user, &old, NOW)),
+        Err(CryptoError::StaleIdentity)
+    ));
+    let contact = alice.engine.contact(&bob.user).unwrap().unwrap();
+    assert_eq!(contact.devices.len(), 2);
+    alice.send(&bob.user, "the session is still there");
+}
+
+#[test]
+fn a_new_identity_repairs_an_account_from_the_future() {
+    let mut bob = TestDevice::new("BOB");
+    let mut alice = TestDevice::new_at("ALICE", NOW + 1_000 * DAY);
+    alice.now = NOW;
+    let offer = alice.offer_to(&bob.user);
+    assert!(matches!(
+        bob.accept(&alice.user, &offer),
+        Err(CryptoError::Context("identity date"))
+    ));
+    alice.run(|e| e.reset_identity(NOW)).unwrap();
+    connect(&mut alice, &mut bob);
+}
+
+/// The ciphertext for the only recipient, with its type.
+fn only_ciphertext(envelope: &[u8]) -> (bool, Vec<u8>) {
+    let sealed = match Envelope::decode(envelope).unwrap() {
+        Envelope::Direct(sealed) | Envelope::Acceptance { sealed, .. } => sealed,
+        _ => panic!("no pairwise message"),
+    };
+    let [ciphertext] = sealed.pairwise.as_slice() else {
+        panic!("several recipients");
+    };
+    (ciphertext.prekey, ciphertext.ciphertext.clone())
+}
+
+#[test]
+fn sessions_use_pqxdh_and_the_post_quantum_ratchet() {
+    let (mut alice, mut bob) = (TestDevice::new("ALICE"), TestDevice::new("BOB"));
+    let offer = alice.offer_to(&bob.user);
+    let acceptance = bob.accept(&alice.user, &offer).unwrap();
+    let (prekey, bytes) = only_ciphertext(&acceptance);
+    assert!(prekey);
+    let first = PreKeySignalMessage::try_from(bytes.as_slice()).unwrap();
+    // One type byte, then the ciphertext of ML-KEM-1024 or Kyber-1024.
+    assert_eq!(first.kyber_ciphertext().unwrap().len(), 1 + 1_568);
+    assert!(first.pre_key_id().is_some());
+    assert!(!first.message().pq_ratchet().is_empty());
+    alice.receive(&bob.user, &acceptance).unwrap();
+    for _ in 0..3 {
+        let envelope = alice.send(&bob.user, "x");
+        let (prekey, bytes) = only_ciphertext(&envelope);
+        assert!(!prekey);
+        let message = SignalMessage::try_from(bytes.as_slice()).unwrap();
+        assert!(!message.pq_ratchet().is_empty());
+        bob.read(&alice.user, &envelope).unwrap();
+        let envelope = bob.send(&alice.user, "y");
+        alice.read(&bob.user, &envelope).unwrap();
+    }
+}
+
+/// Copies a Protobuf message, and changes the field `path` with `change`. `None`
+/// deletes it.
+fn change_field(bytes: &[u8], path: &[u64], change: fn(&[u8]) -> Option<Vec<u8>>) -> Vec<u8> {
+    fn varint(bytes: &mut &[u8]) -> u64 {
+        prost::encoding::decode_varint(bytes).unwrap()
+    }
+    let (mut rest, mut out) = (bytes, Vec::new());
+    while !rest.is_empty() {
+        let start = rest;
+        let tag = varint(&mut rest);
+        let value = match tag & 7 {
+            0 => {
+                let before = rest;
+                varint(&mut rest);
+                &before[..before.len() - rest.len()]
+            }
+            2 => {
+                let len = usize::try_from(varint(&mut rest)).unwrap();
+                let (value, after) = rest.split_at(len);
+                rest = after;
+                value
+            }
+            other => panic!("wire type {other}"),
+        };
+        if tag >> 3 != path[0] {
+            out.extend_from_slice(&start[..start.len() - rest.len()]);
+            continue;
+        }
+        let new = match path {
+            [_] => change(value),
+            _ => Some(change_field(value, &path[1..], change)),
+        };
+        if let Some(new) = new {
+            prost::encoding::encode_varint(tag, &mut out);
+            if tag & 7 == 2 {
+                prost::encoding::encode_varint(new.len() as u64, &mut out);
+            }
+            out.extend_from_slice(&new);
+        }
+    }
+    out
+}
+
+#[test]
+fn a_session_without_post_quantum_protection_is_refused() {
+    // In `storage.proto` of libsignal: the current session is field 1, its version
+    // is field 1, and its post-quantum ratchet is field 15.
+    type Change = fn(&[u8]) -> Option<Vec<u8>>;
+    let no_ratchet: (&[u64], Change) = (&[1, 15], |_| None);
+    let no_pqxdh: (&[u64], Change) = (&[1, 1], |_| Some(vec![3]));
+    for (path, change) in [no_ratchet, no_pqxdh] {
+        let (mut alice, bob) = pair();
+        for ((space, _), value) in &mut alice.store {
+            if *space == "session" {
+                let changed = change_field(value, path, change);
+                assert_ne!(changed, **value);
+                *value = changed.into();
+            }
+        }
+        alice.restart();
+        assert!(matches!(
+            alice.seal(&bob.user, &text("x")),
+            Err(CryptoError::NotPostQuantum)
+        ));
+    }
 }
 
 #[test]

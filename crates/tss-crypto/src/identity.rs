@@ -47,9 +47,12 @@ pub(crate) struct Peer {
     /// Encoded `SignedIdentity`. Empty for our own account.
     #[prost(bytes = "vec", tag = "1")]
     pub signed_identity: Vec<u8>,
-    /// For each device, the counter of our newest document that it has.
+    /// For each device, the counter of our newest document that it proved to have.
     #[prost(btree_map = "uint32, uint64", tag = "2")]
     pub told: BTreeMap<u32, u64>,
+    /// Highest counter that this account announced in a message.
+    #[prost(uint64, tag = "3")]
+    pub announced: u64,
 }
 
 /// The private keys of an account, and the device that uses them.
@@ -339,12 +342,38 @@ pub(crate) fn told(tx: &Tx<'_>, address: Address) -> Result<u64> {
         .unwrap_or(0))
 }
 
-pub(crate) fn set_told(tx: &Tx<'_>, address: Address, counter: u64) -> Result<()> {
-    let mut peer: Peer = tx
-        .get_message(space::PEER, &address.account.0)?
+/// Records the counters in a message from `sender`: which document of ours it
+/// has, and which document of its own account is current.
+pub(crate) fn note_counters(
+    tx: &Tx<'_>,
+    sender: Address,
+    known: u64,
+    announced: u64,
+    now: u64,
+) -> Result<()> {
+    if announced > now.saturating_add(MAX_CLOCK_SKEW_MS) {
+        return Err(CryptoError::Context("identity date"));
+    }
+    let own = Account::load(tx)?.identity()?.1.counter;
+    let old: Peer = tx
+        .get_message(space::PEER, &sender.account.0)?
         .unwrap_or_default();
-    peer.told.insert(address.device.into(), counter);
-    tx.put_message(space::PEER, &address.account.0, &peer);
+    let mut peer = old.clone();
+    let told = peer.told.entry(sender.device.into()).or_default();
+    *told = known.min(own).max(*told);
+    peer.announced = peer.announced.max(announced);
+    if peer != old {
+        tx.put_message(space::PEER, &sender.account.0, &peer);
+    }
+    Ok(())
+}
+
+/// Refuses to encrypt with a document that its owner has replaced.
+pub(crate) fn require_current(tx: &Tx<'_>, document: &IdentityDocument) -> Result<()> {
+    let peer: Option<Peer> = tx.get_message(space::PEER, &document.account.address().0)?;
+    if peer.is_some_and(|p| p.announced > document.counter) {
+        return Err(CryptoError::OutdatedIdentity(document.account.user.clone()));
+    }
     Ok(())
 }
 

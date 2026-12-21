@@ -261,7 +261,8 @@ pub struct KyberPreKey {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReservedPreKeys {
     pub user: StoatId,
-    /// `None`: the first device of the account that accepts.
+    /// `None`: the first device of the account that accepts. Only in a private
+    /// offer.
     pub device: Option<DeviceId>,
     pub prekey_id: u32,
     pub prekey: [u8; EC_KEY],
@@ -353,6 +354,11 @@ impl Offer {
                     0 => None,
                     id => Some(DeviceId::try_from(id)?),
                 };
+                if device.is_none() && recipient.is_none() {
+                    // Two devices would take the same keys. They have the
+                    // last-resort key.
+                    return Err(WireError::Invalid("open prekeys in a group offer"));
+                }
                 if !seen.insert((user.clone(), device)) {
                     return Err(WireError::Invalid("duplicate reserved prekeys"));
                 }

@@ -155,7 +155,17 @@ impl Engine {
         operation: impl FnOnce(&mut Self) -> Result<Staged<T>>,
         save: impl FnOnce(&T, &[Change]) -> std::result::Result<(), E>,
     ) -> std::result::Result<T, TransactError<E>> {
-        let staged = operation(self)?;
+        if self.pending.is_some() {
+            return Err(CryptoError::Pending.into());
+        }
+        let staged = match operation(self) {
+            Ok(staged) => staged,
+            Err(error) => {
+                // `operation` can stage something, then fail.
+                self.rollback();
+                return Err(error.into());
+            }
+        };
         match save(&staged.value, &staged.changes) {
             Ok(()) => {
                 self.commit();
@@ -218,6 +228,10 @@ impl Engine {
             if owner == own_id(tx)? {
                 return Err(CryptoError::Context("own account"));
             }
+            // The document can be old: only a different key is a key change.
+            if identity::compare(tx, &document)? != IdentityStatus::KeyChanged {
+                return identity::learn(tx, proposed, &document).map(drop);
+            }
             tx.delete(space::PEER, &address.0);
             tx.delete_prefix(space::SESSION, &address.0);
             tx.delete_prefix(space::SENDER_KEY, &address.0);
@@ -248,19 +262,22 @@ impl Engine {
 
     /// Replaces the keys of the account and forgets the other devices. The stored
     /// contacts stay, but every session must be made again, and the contacts see
-    /// a key change.
+    /// a key change. This also repairs an account that was made while the clock was
+    /// far ahead: the contacts refuse its identity document.
     pub fn reset_identity(&mut self, now: u64) -> Result<Staged<()>> {
         self.stage(|tx| {
             let old = Account::load(tx)?;
             let (_, document) = old.identity()?;
             let keys = AccountKeys::generate()?;
             let device = identity::new_device(&document.devices, now);
-            let signed = keys.document(&document.account, vec![device], document.counter, now)?;
+            // A new key starts a new sequence of counters.
+            let signed = keys.document(&document.account, vec![device], 0, now)?;
             for group in space::ALL {
-                if group != space::PEER {
+                if group != space::PEER && group != space::USED_OFFER {
                     tx.delete_prefix(group, b"");
                 }
             }
+            tx.delete(space::PEER, &document.account.address().0);
             for key in tx.keys(space::PEER, b"") {
                 if let Some(mut peer) = tx.get_message::<identity::Peer>(space::PEER, &key)? {
                     peer.told.clear();
@@ -309,10 +326,7 @@ fn session_meets(
     now: u64,
     needs: SessionUsabilityRequirements,
 ) -> Result<bool> {
-    let stores = Stores {
-        tx,
-        trust: Trust::Pinned,
-    };
+    let stores = Stores::new(tx);
     match block_on(stores.load_session(&address.to_signal()?))? {
         Some(record) => Ok(record.has_usable_sender_chain(time(now), needs)?),
         None => Ok(false),
@@ -332,10 +346,7 @@ fn require_post_quantum(tx: &Tx<'_>, address: Address, now: u64) -> Result<()> {
 
 fn encrypt_for(tx: &Tx<'_>, to: Address, content: &[u8], now: u64) -> Result<DeviceCiphertext> {
     require_post_quantum(tx, to, now)?;
-    let stores = Stores {
-        tx,
-        trust: Trust::Pinned,
-    };
+    let stores = Stores::new(tx);
     let message = block_on(message_encrypt(
         content,
         &to.to_signal()?,
@@ -372,7 +383,12 @@ fn decrypt_from(
         SignalMessage::try_from(bytes).map(CiphertextMessage::SignalMessage)
     }
     .map_err(|_| CryptoError::Undecryptable)?;
-    let stores = Stores { tx, trust };
+    let base_key = active_base_key(tx, from)?;
+    let stores = Stores {
+        tx,
+        trust,
+        sender: Some(from),
+    };
     let content = block_on(message_decrypt(
         &parsed,
         &from.to_signal()?,
@@ -385,6 +401,19 @@ fn decrypt_from(
         &mut OsRng.unwrap_err(),
     ))
     .map(Zeroizing::new)?;
-    require_post_quantum(tx, from, now)?;
+    // libsignal can have archived the active session, to end a disagreement about
+    // which session is active. Then there is nothing to check.
+    if session_meets(tx, from, now, SessionUsabilityRequirements::empty())? {
+        require_post_quantum(tx, from, now)?;
+    }
+    if active_base_key(tx, from)? != base_key {
+        groups::resend_key_to(tx, from)?;
+    }
     Ok(content)
+}
+
+/// Identifies the active session with a device.
+fn active_base_key(tx: &Tx<'_>, address: Address) -> Result<Option<Vec<u8>>> {
+    let record = block_on(Stores::new(tx).load_session(&address.to_signal()?))?;
+    Ok(record.and_then(|r| r.alice_base_key().ok().map(<[u8]>::to_vec)))
 }

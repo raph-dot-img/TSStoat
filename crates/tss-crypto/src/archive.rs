@@ -120,7 +120,11 @@ pub fn open_backup(
     known_key: Option<&PublicKeyBytes>,
     now: u64,
 ) -> Result<OpenedArchive, BackupError> {
-    let bytes = passphrase::open(file, passphrase, MAX_ARCHIVE + (1 << 20))?;
+    let bytes = passphrase::open(
+        file,
+        &passphrase::normalize(passphrase),
+        MAX_ARCHIVE + (1 << 20),
+    )?;
     Ok(verify_archive(&bytes, signing::BACKUP, known_key, now)?)
 }
 
@@ -242,7 +246,7 @@ impl LinkRequest {
 }
 
 impl Engine {
-    /// Makes a backup file. It has the account keys and `app_data`, but no session,
+    /// Makes a backup file. A weak passphrase is an error. The file has the account keys and `app_data`, but no session,
     /// prekey or Sender Key.
     pub fn export_backup(
         &self,
@@ -251,8 +255,13 @@ impl Engine {
         work: WorkFactor,
         now: u64,
     ) -> Result<Vec<u8>, BackupError> {
+        passphrase::require_strong(passphrase)?;
         let bytes = self.view(|tx| seal_archive(tx, signing::BACKUP, app_data, None, now))?;
-        Ok(passphrase::seal(&bytes, passphrase, work)?)
+        Ok(passphrase::seal(
+            &bytes,
+            &passphrase::normalize(passphrase),
+            work,
+        )?)
     }
 
     /// Adds a device to the account and makes its link package. `recipient` comes

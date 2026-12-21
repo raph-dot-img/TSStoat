@@ -8,6 +8,7 @@ use age::scrypt::{Identity, Recipient};
 use age::{DecryptError, Decryptor, Encryptor};
 use secrecy::{ExposeSecret as _, SecretString};
 use thiserror::Error;
+use unicode_normalization::UnicodeNormalization as _;
 use zeroize::Zeroizing;
 
 const TARGET: Duration = Duration::from_secs(1);
@@ -23,6 +24,8 @@ pub enum PassphraseError {
     /// The file asks for more work than we accept, so it may be hostile.
     #[error("the file asks for an excessive work factor")]
     ExcessiveWork,
+    #[error("the passphrase is too short or too easy to guess")]
+    Weak,
     #[error("the file is too large")]
     TooLarge,
     #[error("encryption failed")]
@@ -48,6 +51,56 @@ impl WorkFactor {
     pub fn get(self) -> u8 {
         self.0
     }
+}
+
+/// Minimum length of a new passphrase, in characters.
+pub const MIN_CHARS: usize = 12;
+/// Lowest accepted `zxcvbn` score, from 0 to 4. A score of 3 means more than
+/// 10^8 guesses, and scrypt makes each guess cost about one second.
+const MIN_SCORE: u8 = 3;
+/// `zxcvbn` gets slow with long input, and the estimate does not change.
+const ESTIMATED_CHARS: usize = 100;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Strength {
+    /// From 0 (very weak) to 4 (strong).
+    pub score: u8,
+    pub long_enough: bool,
+}
+
+impl Strength {
+    #[must_use]
+    pub const fn is_accepted(self) -> bool {
+        self.long_enough && self.score >= MIN_SCORE
+    }
+}
+
+#[must_use]
+pub fn estimate(passphrase: &SecretString) -> Strength {
+    let normal = normalize(passphrase);
+    let text = normal.expose_secret();
+    let start: Zeroizing<String> = Zeroizing::new(text.chars().take(ESTIMATED_CHARS).collect());
+    Strength {
+        score: zxcvbn::zxcvbn(&start, &[]).score().into(),
+        long_enough: text.chars().count() >= MIN_CHARS,
+    }
+}
+
+/// Refuses a new passphrase that is too short or too easy to guess.
+pub fn require_strong(passphrase: &SecretString) -> Result<(), PassphraseError> {
+    if estimate(passphrase).is_accepted() {
+        Ok(())
+    } else {
+        Err(PassphraseError::Weak)
+    }
+}
+
+/// Two keyboards can produce the same letter in two ways. NFC gives one form.
+/// [`seal`] and [`open`] use the passphrase as it is, so call this first.
+#[must_use]
+pub fn normalize(passphrase: &SecretString) -> SecretString {
+    let normal: Zeroizing<String> = Zeroizing::new(passphrase.expose_secret().nfc().collect());
+    SecretString::from(normal.as_str())
 }
 
 /// Finds the work factor that takes about one second on this machine.
@@ -177,6 +230,19 @@ mod tests {
         assert_eq!(
             open(&file, &phrase("p"), 10),
             Err(PassphraseError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn weak_passphrases_are_refused() {
+        for weak in ["", "k7#Qz!m2xWp", "passwordpassword", "123456789012"] {
+            assert_eq!(require_strong(&phrase(weak)), Err(PassphraseError::Weak));
+        }
+        // 11 letters and an accent: 11 characters after normalization.
+        assert!(!estimate(&phrase("k7#Qz!m2xWe\u{301}")).long_enough);
+        assert_eq!(
+            require_strong(&phrase("velours-cactus-orbite-lundi")),
+            Ok(())
         );
     }
 

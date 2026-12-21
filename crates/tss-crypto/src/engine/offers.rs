@@ -3,7 +3,6 @@ use libsignal_protocol::{
     GenericSignedPreKey as _, IdentityKey, KeyPair, KyberPreKeyRecord, PreKeyBundle, PreKeyRecord,
     PublicKey, SignedPreKeyRecord, SignedPreKeyStore as _, Timestamp, kem, process_prekey_bundle,
 };
-use libsignal_protocol::{KyberPreKeyStore as _, PreKeyStore as _};
 use rand::{Rng as _, TryRngCore as _, rngs::OsRng};
 use sha2::{Digest as _, Sha256};
 use tss_wire::limits::{DIRECT_OFFER_MS, GROUP_OFFER_MS, MAX_CLOCK_SKEW_MS, PREKEY_GRACE_MS};
@@ -13,11 +12,11 @@ use tss_wire::{
 };
 
 use super::messages::{Draft, SealedOutbound, build_content};
-use super::{Engine, IdentityStatus, Staged, encrypt_for, has_session, own_id, peer_id, time};
+use super::{Engine, IdentityStatus, Staged, encrypt_for, groups, own_id, peer_id, time};
 use crate::error::{CryptoError, Result};
 use crate::identity::{self, Account};
 use crate::records::{Tx, space};
-use crate::stores::{Address, StoredKyber, Stores, Trust};
+use crate::stores::{Address, StoredKyber, StoredPreKey, Stores};
 
 /// Channel name in the offer of a device link, which is not a Stoat message.
 pub(crate) const LINK_CHANNEL: &str = "TSSTOATDEVICELINK";
@@ -42,7 +41,8 @@ pub struct OfferInfo {
     pub device: DeviceId,
     pub group: bool,
     pub expires_ms: u64,
-    /// `false` if the offer has no key that this device can use.
+    /// `false` if the offer has no key that this device can use, or if this device
+    /// already used it.
     pub usable: bool,
 }
 
@@ -64,9 +64,6 @@ pub(super) struct StoredOffer {
     prekeys: Vec<u32>,
     #[prost(uint32, repeated, tag = "7")]
     kyber: Vec<u32>,
-    /// Counter of the identity document in the offer.
-    #[prost(uint64, tag = "8")]
-    pub counter: u64,
 }
 
 fn offer_hash(offer: &SignedOffer) -> [u8; 32] {
@@ -93,47 +90,56 @@ pub(crate) fn make_offer(
     let pair = account.identity_pair()?;
     let key = pair.private_key();
     let failed = |_| CryptoError::Library("prekey signature");
-    let stores = Stores {
-        tx,
-        trust: Trust::Pinned,
-    };
 
-    let new_kyber = |id: u32, last_resort: bool| -> Result<KyberPreKey> {
+    // `owner` is `None` for the last-resort key.
+    let new_kyber = |id: u32, owner: Option<&[u8]>| -> Result<KyberPreKey> {
         let record = KyberPreKeyRecord::generate(kem::KeyType::Kyber1024, id.into(), key)?;
-        let public = KyberPreKey {
+        let stored = StoredKyber {
+            record: record.serialize()?,
+            last_resort: owner.is_none(),
+            owner: owner.unwrap_or_default().to_vec(),
+        };
+        tx.put_message(space::KYBER_PREKEY, &id.to_be_bytes(), &stored);
+        Ok(KyberPreKey {
             id,
             public_key: record.public_key()?.serialize().into_vec(),
             signature: fixed(&record.signature()?)?,
-        };
-        if last_resort {
-            let stored = StoredKyber {
-                record: record.serialize()?,
-                last_resort,
-            };
-            tx.put_message(space::KYBER_PREKEY, &id.to_be_bytes(), &stored);
-        } else {
-            block_on({ stores }.save_kyber_pre_key(id.into(), &record))?;
-        }
-        Ok(public)
+        })
     };
 
     let mut reserved = Vec::with_capacity(targets.len());
     for (user, device) in targets {
+        let account_address = AccountId {
+            instance: document.account.instance.clone(),
+            user: user.clone(),
+        }
+        .address();
+        let owner = match device {
+            Some(device) => Address {
+                account: account_address,
+                device: *device,
+            }
+            .key(),
+            None => account_address.0.to_vec(),
+        };
         let prekey_id = account.next_prekey_id();
         let prekey = KeyPair::generate(&mut rng);
-        let record = PreKeyRecord::new(prekey_id.into(), &prekey);
-        block_on({ stores }.save_pre_key(prekey_id.into(), &record))?;
+        let stored = StoredPreKey {
+            record: PreKeyRecord::new(prekey_id.into(), &prekey).serialize()?,
+            owner: owner.clone(),
+        };
+        tx.put_message(space::PREKEY, &prekey_id.to_be_bytes(), &stored);
         reserved.push(ReservedPreKeys {
             user: user.clone(),
             device: *device,
             prekey_id,
             prekey: fixed(&prekey.public_key.serialize())?,
-            kyber: new_kyber(account.next_prekey_id(), false)?,
+            kyber: new_kyber(account.next_prekey_id(), Some(&owner))?,
         });
     }
     let is_group = recipient.is_none();
     let last_resort = is_group
-        .then(|| new_kyber(account.next_prekey_id(), true))
+        .then(|| new_kyber(account.next_prekey_id(), None))
         .transpose()?;
 
     let signed_id = account.next_prekey_id();
@@ -148,7 +154,7 @@ pub(crate) fn make_offer(
         &signed,
         &signature,
     );
-    block_on({ stores }.save_signed_pre_key(signed_id.into(), &record))?;
+    block_on(Stores::new(tx).save_signed_pre_key(signed_id.into(), &record))?;
 
     let lifetime = if is_group {
         GROUP_OFFER_MS
@@ -194,7 +200,6 @@ pub(crate) fn make_offer(
             .map(|r| r.kyber.id)
             .chain(last_resort_id)
             .collect(),
-        counter: document.counter,
     };
     tx.put_message(space::OFFER, &offer.id, &stored);
     account.save(tx);
@@ -218,6 +223,26 @@ fn delete_offer(tx: &Tx<'_>, id: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// An offer that passed the checks.
+struct Verified {
+    offer: Offer,
+    /// The current document of the author. It can be newer than the offer.
+    document: IdentityDocument,
+    status: IdentityStatus,
+}
+
+/// Remembers the offers that this device used, until they expire.
+#[derive(Clone, PartialEq, prost::Message)]
+struct UsedOffer {
+    #[prost(uint64, tag = "1")]
+    expires_ms: u64,
+}
+
+/// The ID alone is not enough: another author could choose the same.
+fn used_key(address: Address, id: &OfferId) -> Vec<u8> {
+    [&address.key()[..], id].concat()
+}
+
 /// The checks of PROTOCOL.md, section 4.1.
 fn verify_offer(
     tx: &Tx<'_>,
@@ -225,7 +250,7 @@ fn verify_offer(
     channel: &StoatId,
     signed: &SignedOffer,
     now: u64,
-) -> Result<(Offer, IdentityDocument)> {
+) -> Result<Verified> {
     let document = identity::verify(&signed.identity, author, now)?;
     let key = IdentityKey::decode(&document.signal_identity)
         .map_err(|_| CryptoError::Signature("identity key"))?;
@@ -254,10 +279,38 @@ fn verify_offer(
     if offer.expires_ms <= now {
         return Err(CryptoError::OfferExpired);
     }
-    if document.device(offer.device).is_none() {
-        return Err(CryptoError::UnknownDevice);
+    let device = document
+        .device(offer.device)
+        .ok_or(CryptoError::UnknownDevice)?;
+    let (document, status) = match identity::compare(tx, &document) {
+        // An offer lives longer than its identity document. It stays valid if its
+        // device is still in the current document.
+        Err(CryptoError::StaleIdentity) => {
+            let (_, current) =
+                identity::pinned(tx, author.address())?.ok_or(CryptoError::UnknownContact)?;
+            let same = current
+                .device(offer.device)
+                .is_some_and(|d| d.registration_id == device.registration_id);
+            if !same {
+                return Err(CryptoError::UnknownDevice);
+            }
+            (current, IdentityStatus::Unchanged)
+        }
+        status => (document, status?),
+    };
+    Ok(Verified {
+        offer,
+        document,
+        status,
+    })
+}
+
+/// Stores the identity in an offer, if it is new.
+fn learn_offer(tx: &Tx<'_>, signed: &SignedOffer, verified: &Verified) -> Result<()> {
+    if verified.status != IdentityStatus::Unchanged {
+        identity::learn(tx, &signed.identity, &verified.document)?;
     }
-    Ok((offer, document))
+    Ok(())
 }
 
 /// The keys that this device can use: one-time keys, or the last-resort key.
@@ -274,8 +327,18 @@ fn usable_keys<'o>(
     })
 }
 
-/// Runs PQXDH with the device that made the offer. Its identity is stored.
-fn establish(tx: &Tx<'_>, offer: &Offer, document: &IdentityDocument, now: u64) -> Result<Address> {
+/// Runs PQXDH with the device that made the offer. Its identity is stored. An offer
+/// works only once, so that a replay cannot replace a session.
+fn establish(tx: &Tx<'_>, verified: &Verified, now: u64) -> Result<Address> {
+    let (offer, document) = (&verified.offer, &verified.document);
+    let address = Address {
+        account: document.account.address(),
+        device: offer.device,
+    };
+    let used = used_key(address, &offer.id);
+    if tx.get(space::USED_OFFER, &used).is_some() {
+        return Err(CryptoError::OfferUsed);
+    }
     let (one_time, kyber) = usable_keys(tx, offer)?.ok_or(CryptoError::NoReservedKey)?;
     let device = document
         .device(offer.device)
@@ -286,10 +349,6 @@ fn establish(tx: &Tx<'_>, offer: &Offer, document: &IdentityDocument, now: u64) 
     if kyber_key.key_type() != kem::KeyType::Kyber1024 {
         return Err(CryptoError::NotPostQuantum);
     }
-    let address = Address {
-        account: document.account.address(),
-        device: offer.device,
-    };
     let remote = address.to_signal()?;
     let bundle = PreKeyBundle::new(
         device.registration_id,
@@ -305,10 +364,7 @@ fn establish(tx: &Tx<'_>, offer: &Offer, document: &IdentityDocument, now: u64) 
         kyber.signature.to_vec(),
         IdentityKey::decode(&document.signal_identity)?,
     )?;
-    let stores = Stores {
-        tx,
-        trust: Trust::Pinned,
-    };
+    let stores = Stores::new(tx);
     block_on(process_prekey_bundle(
         &remote,
         &super::own_address(tx)?.to_signal()?,
@@ -319,6 +375,9 @@ fn establish(tx: &Tx<'_>, offer: &Offer, document: &IdentityDocument, now: u64) 
         &mut OsRng.unwrap_err(),
     ))?;
     super::require_post_quantum(tx, address, now)?;
+    let expires_ms = offer.expires_ms;
+    tx.put_message(space::USED_OFFER, &used, &UsedOffer { expires_ms });
+    groups::resend_key_to(tx, address)?;
     Ok(address)
 }
 
@@ -347,12 +406,8 @@ impl Engine {
                     continue;
                 }
                 let known = identity::pinned(tx, peer_id(tx, user)?.address())?;
-                match known {
-                    Some((_, peer)) => {
-                        targets.extend(peer.devices.iter().map(|d| (user.clone(), Some(d.id))));
-                    }
-                    None if recipient.is_none() => targets.push((user.clone(), None)),
-                    None => {}
+                if let Some((_, peer)) = known {
+                    targets.extend(peer.devices.iter().map(|d| (user.clone(), Some(d.id))));
                 }
             }
             if let Some(user) = &recipient {
@@ -398,12 +453,13 @@ impl Engine {
         self.stage(|tx| {
             let author = peer_id(tx, author)?;
             let me = own_id(tx)?;
-            let (offer, document) = verify_offer(tx, &author, channel, signed, now)?;
+            let verified = verify_offer(tx, &author, channel, signed, now)?;
+            let offer = &verified.offer;
             if author == me || offer.recipient.as_ref() != Some(&me.user) {
                 return Err(CryptoError::Context("offer recipient"));
             }
-            identity::learn(tx, &signed.identity, &document)?;
-            let address = establish(tx, &offer, &document, now)?;
+            learn_offer(tx, signed, &verified)?;
+            let address = establish(tx, &verified, now)?;
             let own = Account::load(tx)?.identity()?;
             let draft = Draft::new(Body::Acceptance {
                 offer_id: offer.id,
@@ -411,8 +467,8 @@ impl Engine {
             });
             let mut content = build_content(tx, &draft, channel, now)?;
             content.identity_update = Some(own.0);
+            content.known_counter = verified.document.counter;
             let ciphertext = encrypt_for(tx, address, &content.encode_padded()?, now)?;
-            identity::set_told(tx, address, own.1.counter)?;
             Ok(SealedOutbound {
                 logical_id: content.logical_id,
                 envelope: Envelope::Acceptance {
@@ -430,8 +486,9 @@ impl Engine {
     }
 
     /// Uses an offer without an answer: the group offer of a member that the user
-    /// confirmed, or any offer of another device of this account. It makes a
-    /// session if there is none. Nothing has to be published.
+    /// confirmed, or any offer of another device of this account. The new session
+    /// replaces the old one, so this also repairs a group in which the other device
+    /// lost our key. Nothing has to be published.
     pub fn use_offer(
         &mut self,
         author: &StoatId,
@@ -441,7 +498,8 @@ impl Engine {
     ) -> Result<Staged<IdentityStatus>> {
         self.stage(|tx| {
             let author = peer_id(tx, author)?;
-            let (offer, document) = verify_offer(tx, &author, channel, signed, now)?;
+            let verified = verify_offer(tx, &author, channel, signed, now)?;
+            let offer = &verified.offer;
             let own_device = author == own_id(tx)?;
             if own_device && offer.device == Account::load(tx)?.device()? {
                 return Err(CryptoError::OwnMessage);
@@ -449,15 +507,9 @@ impl Engine {
             if !own_device && offer.recipient.is_some() {
                 return Err(CryptoError::Context("offer recipient"));
             }
-            let status = identity::learn(tx, &signed.identity, &document)?;
-            let address = Address {
-                account: document.account.address(),
-                device: offer.device,
-            };
-            if !has_session(tx, address, now)? {
-                establish(tx, &offer, &document, now)?;
-            }
-            Ok(status)
+            learn_offer(tx, signed, &verified)?;
+            establish(tx, &verified, now)?;
+            Ok(verified.status)
         })
     }
 
@@ -466,13 +518,19 @@ impl Engine {
         self.stage(|tx| delete_offer(tx, id))
     }
 
-    /// Deletes the private keys of the offers that expired some time ago.
+    /// Forgets the offers that expired some time ago, with their private keys.
     pub fn purge(&mut self, now: u64) -> Result<Staged<()>> {
         self.stage(|tx| {
             for id in tx.keys(space::OFFER, b"") {
                 let stored: Option<StoredOffer> = tx.get_message(space::OFFER, &id)?;
                 if stored.is_some_and(|o| o.expires_ms.saturating_add(PREKEY_GRACE_MS) < now) {
                     delete_offer(tx, &id)?;
+                }
+            }
+            for key in tx.keys(space::USED_OFFER, b"") {
+                let used: Option<UsedOffer> = tx.get_message(space::USED_OFFER, &key)?;
+                if used.is_some_and(|o| o.expires_ms.saturating_add(PREKEY_GRACE_MS) < now) {
+                    tx.delete(space::USED_OFFER, &key);
                 }
             }
             Ok(())
@@ -487,14 +545,23 @@ pub(super) fn offer_info(
     signed: &SignedOffer,
     now: u64,
 ) -> Result<OfferInfo> {
-    let (offer, document) = verify_offer(tx, &peer_id(tx, author)?, channel, signed, now)?;
+    let Verified {
+        offer,
+        document,
+        status,
+    } = verify_offer(tx, &peer_id(tx, author)?, channel, signed, now)?;
+    let address = Address {
+        account: document.account.address(),
+        device: offer.device,
+    };
+    let used = tx.get(space::USED_OFFER, &used_key(address, &offer.id));
     Ok(OfferInfo {
         id: offer.id,
-        identity: identity::compare(tx, &document)?,
+        identity: status,
         device: offer.device,
         group: offer.recipient.is_none(),
         expires_ms: offer.expires_ms,
-        usable: usable_keys(tx, &offer)?.is_some(),
+        usable: used.is_none() && usable_keys(tx, &offer)?.is_some(),
     })
 }
 

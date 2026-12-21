@@ -103,7 +103,7 @@ To accept a document, a receiver MUST check, in this order:
 
 Step 1 uses a key that arrives with the document. It proves that the document is consistent, not who wrote it. Trust comes from the stored key and from the safety number.
 
-**Counter.** The new value is `max(previous + 1, current time in ms)`. So an account restored from an old backup still produces an accepted value.
+**Counter.** The new value is `max(previous + 1, current time in ms)`. So an account restored from an old backup still produces an accepted value. A new identity key starts again from the current time.
 
 ## 3. Envelope and transport
 
@@ -142,10 +142,10 @@ The offer of a device contains one signed prekey, and reserved one-time prekeys.
 `reserved` contains:
 
 - in a private conversation, one entry per known device of the recipient, and one entry with `device_id = 0` for a device that is not known yet;
-- in a group, one entry per known device of **each known member**, or one entry with `device_id = 0` for a member whose devices are not known;
+- in a group, one entry per known device of **each known member**. `device_id = 0` is refused there, because two devices would take the same entry: a device without its own entry uses `last_resort`;
 - one entry for each other device of the sender's own account.
 
-A group offer also has `last_resort`, a Kyber key for members who join later. A private offer MUST NOT have it, and `recipient_id` MUST be set. In a group offer, `recipient_id` is empty.
+A group offer also has `last_resort`, a Kyber key for members and devices that the author does not know. A private offer MUST NOT have it, and `recipient_id` MUST be set. In a group offer, `recipient_id` is empty.
 
 The offer is valid for 7 days in a private conversation, and 30 days in a group. The maximum that a receiver accepts is 31 days. The sender keeps the private prekeys for 14 more days, for a device that was offline. Then it deletes them.
 
@@ -155,7 +155,10 @@ The receiver MUST check:
 2. `identity` (section 2), then `signature` over the received `offer` bytes with `signal_identity`, then the decoding of `offer`;
 3. `instance` and `channel_id` equal the real context, and `recipient_id` is the local user or is empty for a group;
 4. `created_ms < expires_ms`, the offer is not expired, and it was not created more than 24 hours in the future;
-5. `device_id` is in the identity document.
+5. `device_id` is in the identity document. An offer can be older than the stored document of its author, because it lives longer. It stays valid if its device is in the stored document with the same registration ID. The stored document does not change;
+6. this device did not use the offer before. It keeps the IDs of the offers that it used, per author device, until 14 days after they expire. A replayed offer would replace a working session.
+
+The author ties each reserved prekey to its account, and to its device if there is one. It refuses a first message from another device that uses this prekey.
 
 ### 4.2 Acceptance
 
@@ -170,7 +173,9 @@ In a group there is no acceptance message. Each member publishes an offer. A dev
 
 An entry with `device_id = 0` works for one device only. In a private conversation, a second new device needs a new offer.
 
-An offer can also **renew** a session: the procedure is the same, and the new session replaces the old one.
+An offer can also **renew** a session: the procedure is the same, and the new session replaces the old one. In a group, a member that cannot read a sender any more publishes a new offer. When a device has a new session with another device, it gives it its Sender Keys again with its next group messages.
+
+Two devices can disagree about the active session. libsignal then archives it after some messages. The messages on the older session stay readable, and the device must renew the session before it can send.
 
 ### 4.3 Last-resort key
 
@@ -218,8 +223,9 @@ Every other pair is refused and changes nothing. In particular:
 1. Build the `Content` and pad it (section 5.3).
 2. Encrypt it with `message_encrypt` for each device of the recipient that has a session, and for each other device of the sender's account that has a session. At least one recipient device is necessary.
 3. Before each encryption, check that the session uses PQXDH and SPQR.
-4. A device remembers, for each other device, the counter of the newest identity document that it sent to it. If that is not the current one, the content has the current document in `identity_update`. In a group, it is in the group message, not in the pairwise parts.
-5. Save the new ratchet states, the message and the envelope in **one transaction**. Then send. A new attempt sends the same bytes (I8).
+4. `identity_counter` is the counter of the sender's current identity document. `known_counter` is the counter of the recipient's document that the sender has. A device remembers the highest `known_counter` from each other device. Until this proves that the other device has the current document, `identity_update` contains the document. So a lost message cannot hide the removal of a device.
+5. If an account announced a higher `identity_counter` than the one of its stored document, encrypt nothing for this account until its new document arrives.
+6. Save the new ratchet states, the message and the envelope in **one transaction**. Then send. A new attempt sends the same bytes (I8).
 
 ### 5.2 Receiving
 
@@ -227,7 +233,7 @@ Every other pair is refused and changes nothing. In particular:
 2. Take the only ciphertext for this account and device. Two of them is an error.
 3. Decrypt. The session identity MUST equal the stored identity of the author. If not: key change.
 4. Remove the padding, decode, then check that `instance`, `channel_id`, `sender_id` and `sender_device` equal the context of step 1. Any difference is an error. This stops the transfer of a message to another channel.
-5. Process `identity_update`, if present (section 2). An older document is ignored here, because messages can arrive in another order.
+5. Process `identity_update`, if present (section 2). Its counter MUST equal `identity_counter`. An older document is ignored here, because messages can arrive in another order. Then store the two counters. An `identity_counter` more than 24 hours in the future is an error.
 6. `sender_device` MUST be in the identity document of the author.
 7. Save the new state and the message in one transaction. On any error, save nothing.
 
@@ -266,8 +272,9 @@ A group is encrypted when **each** member has published a valid group offer. The
 ### 6.1 Sender Keys
 
 - Each device has its own Sender Key per group. A new key has a new random distribution ID (UUID v4).
-- `group_key` carries the distribution message, through the pairwise sessions. One envelope holds all these pairwise ciphertexts, and MAY also hold the first group message. A client MUST NOT publish one Stoat message per member.
-- `roster_hash` is `SHA-256("TSStoat/v1/roster" || 0x00 || for each member, sorted by account address: address || signal_identity)`. The sender is a member. If the hash differs from the receiver's own value, the receiver shows a warning: the server may show different member lists.
+- `group_key` carries the distribution message, through the pairwise sessions. One envelope holds all these pairwise ciphertexts and one group message. A client MUST NOT publish one Stoat message per member.
+- Each group message contains `roster_hash` = `SHA-256("TSStoat/v1/roster" || 0x00 || for each member, sorted by account address: address || signal_identity)`. The sender is a member. If the hash differs from the receiver's own value, the receiver shows a warning: the server may show different member lists.
+- In a group, `known_counter` is only in the pairwise parts, and `identity_update` only in the group message. Until every device proves that it has the current identity document, the first message with a new key or a new document contains it, then one message out of 16.
 - The receiver ties a distribution ID to the channel, the author and the device that sent it. A group message for another channel is refused. It keeps the five newest keys of a device in a channel.
 
 A device makes a new Sender Key, at the next message that the user sends, if:
@@ -320,7 +327,7 @@ The first contact is trust on first use. An active server can put itself in the 
 
 **Loss of a device.** A stolen device knows the identity key. Revocation therefore makes a new identity key and a new minisign key, and deletes all sessions. The contacts see a key change. A device that is lost but not stolen can be removed from the identity document without that.
 
-**Backup.** A `SignedArchive`, encrypted by age with a passphrase. It contains no session, prekey or Sender Key. The restored installation takes a new device ID that is not in the old document, a new registration ID and a new counter, and it exchanges keys again. The other devices of the old document are removed, unless the user says that they still exist. The signature is checked after decryption. If the reader does not already know the key of the account, it MUST say that the signature proves only that the file is consistent.
+**Backup.** A `SignedArchive`, encrypted by age with a passphrase. It contains no session, prekey or Sender Key. The passphrase is put in Unicode form NFC. A new one needs 12 characters and a `zxcvbn` score of 3 or more. The restored installation takes a new device ID that is not in the old document, a new registration ID and a new counter, and it exchanges keys again. The other devices of the old document are removed, unless the user says that they still exist. The signature is checked after decryption. If the reader does not already know the key of the account, it MUST say that the signature proves only that the file is consistent.
 
 **Passphrase files.** The scrypt work factor is `2^N`. The writer aims for about one second, with `N` from 17 to 20 (128 MiB to 1 GiB of memory). The reader refuses `N > 20`.
 

@@ -34,6 +34,13 @@ pub struct Content {
     pub timer_s: u32,
     pub attachments: Vec<Attachment>,
     pub identity_update: Option<SignedIdentity>,
+    /// Counter of the sender's current identity document.
+    pub identity_counter: u64,
+    /// Counter of the recipient's identity document that the sender has. 0 in a
+    /// group ciphertext, which has many recipients.
+    pub known_counter: u64,
+    /// The members as the sender sees them. Only in a group ciphertext.
+    pub roster_hash: Option<[u8; 32]>,
     pub body: Body,
 }
 
@@ -52,10 +59,8 @@ pub enum Body {
         target: LogicalId,
         emoji: String,
     },
-    GroupKey {
-        distribution: Zeroizing<Vec<u8>>,
-        roster_hash: [u8; 32],
-    },
+    /// A Sender Key.
+    GroupKey(Zeroizing<Vec<u8>>),
     TimerChange(u32),
     EndEncryption {
         confirm: bool,
@@ -86,7 +91,7 @@ impl Body {
             Self::Edit { .. } => "edit",
             Self::Reaction { .. } => "reaction",
             Self::ReactionRemoval { .. } => "reaction_removal",
-            Self::GroupKey { .. } => "group_key",
+            Self::GroupKey(_) => "group_key",
             Self::TimerChange(_) => "timer_change",
             Self::EndEncryption { .. } => "end_encryption",
             Self::Acceptance { .. } => "acceptance",
@@ -167,7 +172,7 @@ impl Content {
             Body::Reaction { emoji, .. } | Body::ReactionRemoval { emoji, .. } => {
                 bounded(emoji.len(), MAX_EMOJI, "emoji")?;
             }
-            Body::GroupKey { distribution, .. } => {
+            Body::GroupKey(distribution) => {
                 bounded(distribution.len(), MAX_GROUP_KEY, "group key")?;
             }
             Body::TimerChange(timer) if *timer > MAX_TIMER_S => {
@@ -199,12 +204,8 @@ impl Content {
             Body::ReactionRemoval { target, emoji } => {
                 ProtoBody::ReactionRemoval(reaction(target, emoji))
             }
-            Body::GroupKey {
-                distribution,
-                roster_hash,
-            } => ProtoBody::GroupKey(proto::GroupKey {
+            Body::GroupKey(distribution) => ProtoBody::GroupKey(proto::GroupKey {
                 distribution: distribution.to_vec(),
-                roster_hash: roster_hash.to_vec(),
             }),
             Body::TimerChange(timer_s) => {
                 ProtoBody::TimerChange(proto::TimerChange { timer_s: *timer_s })
@@ -232,6 +233,9 @@ impl Content {
             timer_s: self.timer_s,
             attachments: self.attachments.iter().map(Attachment::to_proto).collect(),
             identity_update: self.identity_update.as_ref().map(SignedIdentity::to_proto),
+            identity_counter: self.identity_counter,
+            known_counter: self.known_counter,
+            roster_hash: self.roster_hash.map(Vec::from).unwrap_or_default(),
             body: Some(body),
         }
     }
@@ -256,10 +260,9 @@ impl Content {
                 target: logical_id(&r.target)?,
                 emoji: r.emoji,
             },
-            ProtoBody::GroupKey(mut key) => Body::GroupKey {
-                roster_hash: array(&key.roster_hash, "roster hash")?,
-                distribution: Zeroizing::new(std::mem::take(&mut key.distribution)),
-            },
+            ProtoBody::GroupKey(mut key) => {
+                Body::GroupKey(Zeroizing::new(std::mem::take(&mut key.distribution)))
+            }
             ProtoBody::TimerChange(timer) => Body::TimerChange(timer.timer_s),
             ProtoBody::EndEncryption(end) => Body::EndEncryption {
                 confirm: end.confirm,
@@ -292,6 +295,12 @@ impl Content {
                 .identity_update
                 .map(SignedIdentity::from_proto)
                 .transpose()?,
+            identity_counter: value.identity_counter,
+            known_counter: value.known_counter,
+            roster_hash: match value.roster_hash.as_slice() {
+                [] => None,
+                hash => Some(array(hash, "roster hash")?),
+            },
             body,
         })
     }
@@ -308,7 +317,10 @@ impl Attachment {
             return Err(WireError::Invalid("remote name"));
         }
         // The real name ends up in a "save as" dialog.
-        if self.name.contains(['/', '\\']) || self.name.chars().any(char::is_control) {
+        if matches!(self.name.as_str(), "." | "..")
+            || self.name.contains(['/', '\\'])
+            || self.name.chars().any(char::is_control)
+        {
             return Err(WireError::Invalid("file name"));
         }
         if !self.media_type.bytes().all(|c| c.is_ascii_graphic()) {

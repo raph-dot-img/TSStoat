@@ -2,8 +2,8 @@ use std::fmt;
 
 use rand::{Rng as _, TryRngCore as _, rngs::OsRng};
 use tss_wire::{
-    AccountId, Attachment, Body, Content, DeviceId, Envelope, IdentityDocument, LogicalId, OfferId,
-    Sealed, SignedIdentity, SignedOffer, StoatId,
+    AccountAddress, AccountId, Attachment, Body, Content, DeviceId, Envelope, IdentityDocument,
+    LogicalId, OfferId, Sealed, SignedIdentity, SignedOffer, StoatId,
 };
 
 use super::offers::{StoredOffer, offer_info};
@@ -81,10 +81,12 @@ pub struct DirectReceived {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupReceived {
-    /// The sender gave this device a new Sender Key, for the member list with this
-    /// hash. Compare it with [`Engine::roster_hash`].
-    pub new_key: Option<[u8; 32]>,
-    pub content: Option<Content>,
+    /// The sender gave this device a Sender Key.
+    pub new_key: bool,
+    /// The member list of the sender. If it differs from [`Engine::roster_hash`],
+    /// warn the user: the server may show different lists.
+    pub roster_hash: [u8; 32],
+    pub content: Content,
     /// Not `Unchanged` if the message carried a newer identity document.
     pub identity: IdentityStatus,
 }
@@ -96,9 +98,10 @@ pub(super) fn build_content(
     now: u64,
 ) -> Result<Content> {
     let account = Account::load(tx)?;
+    let document = account.identity()?.1;
     Ok(Content {
         logical_id: LogicalId(OsRng.unwrap_err().random()),
-        sender: account.identity()?.1.account,
+        sender: document.account,
         sender_device: account.device()?,
         channel: channel.clone(),
         sent_ms: now,
@@ -106,6 +109,9 @@ pub(super) fn build_content(
         timer_s: draft.timer_s,
         attachments: draft.attachments.clone(),
         identity_update: None,
+        identity_counter: document.counter,
+        known_counter: 0,
+        roster_hash: None,
         body: draft.body.clone(),
     })
 }
@@ -155,46 +161,58 @@ pub(super) fn split_devices(
     Ok((ready, missing))
 }
 
-/// The identity document of this account, if one of the devices has an older one.
-/// The devices are then marked: the caller must send it to all of them.
+/// The identity document of this account, if one of the devices did not prove that
+/// it has it. A lost message must not hide the removal of a device.
 pub(super) fn identity_update_for(
     tx: &Tx<'_>,
     devices: impl IntoIterator<Item = Address>,
 ) -> Result<Option<SignedIdentity>> {
     let (signed, document) = Account::load(tx)?.identity()?;
-    let mut needed = false;
     for address in devices {
         if identity::told(tx, address)? < document.counter {
-            identity::set_told(tx, address, document.counter)?;
-            needed = true;
+            return Ok(Some(signed));
         }
     }
-    Ok(needed.then_some(signed))
+    Ok(None)
 }
 
-/// Processes the identity document in a decrypted content, if there is one.
+/// Counter of the identity document that we have for an account.
+pub(super) fn known_counter(tx: &Tx<'_>, account: AccountAddress) -> Result<u64> {
+    Ok(identity::pinned(tx, account)?.map_or(0, |(_, document)| document.counter))
+}
+
+/// Processes the identity document in a decrypted content, if there is one, and
+/// the counters.
 pub(super) fn learn_from(
     tx: &Tx<'_>,
     content: &Content,
     author: &AccountId,
     now: u64,
 ) -> Result<IdentityStatus> {
-    let Some(signed) = &content.identity_update else {
-        return Ok(IdentityStatus::Unchanged);
-    };
-    let document = identity::verify(signed, author, now)?;
-    match identity::learn(tx, signed, &document) {
-        // Messages can arrive in another order.
-        Err(CryptoError::StaleIdentity) => Ok(IdentityStatus::Unchanged),
-        other => other,
+    let mut status = IdentityStatus::Unchanged;
+    if let Some(signed) = &content.identity_update {
+        let document = identity::verify(signed, author, now)?;
+        if document.counter != content.identity_counter {
+            return Err(CryptoError::Context("identity counter"));
+        }
+        match identity::learn(tx, signed, &document) {
+            // Messages can arrive in another order.
+            Err(CryptoError::StaleIdentity) => {}
+            other => status = other?,
+        }
     }
+    let sender = Address {
+        account: author.address(),
+        device: content.sender_device,
+    };
+    let (known, announced) = (content.known_counter, content.identity_counter);
+    identity::note_counters(tx, sender, known, announced, now)?;
+    Ok(status)
 }
 
 fn check_direct_body(body: &Body) -> Result<()> {
     match body {
-        Body::GroupKey { .. } | Body::Acceptance { .. } => {
-            Err(CryptoError::Context("message type"))
-        }
+        Body::GroupKey(_) | Body::Acceptance { .. } => Err(CryptoError::Context("message type")),
         _ => Ok(()),
     }
 }
@@ -218,6 +236,8 @@ impl Engine {
             let peer = peer_id(tx, recipient)?;
             let (_, document) =
                 identity::pinned(tx, peer.address())?.ok_or(CryptoError::UnknownContact)?;
+            identity::require_current(tx, &document)?;
+            identity::require_current(tx, &own)?;
             let (mut ready, missing) = split_devices(tx, &document, now)?;
             if ready.is_empty() {
                 return Err(CryptoError::NoSession);
@@ -229,6 +249,7 @@ impl Engine {
             let mut pairwise = Vec::with_capacity(ready.len());
             for address in ready {
                 content.identity_update = identity_update_for(tx, [address])?;
+                content.known_counter = known_counter(tx, address.account)?;
                 pairwise.push(encrypt_for(tx, address, &content.encode_padded()?, now)?);
             }
             let named = |user: &StoatId, devices: Vec<DeviceId>| {
@@ -380,7 +401,6 @@ fn receive_acceptance(
     }
     let status = learn_from(tx, &content, author, now)?;
     require_listed(tx, sender)?;
-    identity::set_told(tx, sender, stored.counter)?;
     // The offer stays until it expires: other devices have their own keys in it.
     // libsignal deleted the one-time keys that this acceptance used.
     Ok(Received::Accepted {

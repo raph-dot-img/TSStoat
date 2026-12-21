@@ -74,7 +74,7 @@ fn offer(group: bool) -> Offer {
         reserved: vec![
             ReservedPreKeys {
                 user: "01HBOB".parse().unwrap(),
-                device: None,
+                device: group.then(|| device(3)),
                 prekey_id: 2,
                 prekey: [5; 33],
                 kyber: kyber(3),
@@ -117,6 +117,9 @@ fn content(body: Body) -> Content {
         timer_s: 0,
         attachments: vec![],
         identity_update: None,
+        identity_counter: 5,
+        known_counter: 4,
+        roster_hash: None,
         body,
     }
 }
@@ -140,6 +143,8 @@ fn bodies() -> Vec<Content> {
     with_file.attachments = vec![attachment()];
     with_file.reply_to = Some(target);
     with_file.timer_s = 3_600;
+    with_file.known_counter = 0;
+    with_file.roster_hash = Some([3; 32]);
     let mut acceptance = content(Body::Acceptance {
         offer_id: [6; 16],
         offer_hash: [7; 32],
@@ -157,10 +162,7 @@ fn bodies() -> Vec<Content> {
             emoji: emoji.clone(),
         }),
         content(Body::ReactionRemoval { target, emoji }),
-        content(Body::GroupKey {
-            distribution: Zeroizing::new(vec![1; 80]),
-            roster_hash: [3; 32],
-        }),
+        content(Body::GroupKey(Zeroizing::new(vec![1; 80]))),
         content(Body::TimerChange(60)),
         content(Body::EndEncryption { confirm: true }),
         acceptance,
@@ -385,6 +387,10 @@ fn refuses_wrong_offers() {
         change(&mut bad);
         assert!(Offer::decode(&bad.encode()).is_err());
     }
+    let mut open_entry = offer(true);
+    assert!(Offer::decode(&open_entry.encode()).is_ok());
+    open_entry.reserved[0].device = None;
+    assert!(Offer::decode(&open_entry.encode()).is_err());
     let mut unsigned = signed_offer(false);
     unsigned.identity.signature.clear();
     assert!(SignedOffer::decode(&unsigned.encode()).is_err());
@@ -443,10 +449,11 @@ fn refuses_wrong_contents() {
             target: LogicalId([1; 16]),
             emoji: String::new(),
         }),
-        content(Body::GroupKey {
-            distribution: Zeroizing::new(vec![1; limits::MAX_GROUP_KEY + 1]),
-            roster_hash: [0; 32],
-        }),
+        content(Body::GroupKey(Zeroizing::new(vec![
+            1;
+            limits::MAX_GROUP_KEY
+                + 1
+        ]))),
         content(Body::TimerChange(limits::MAX_TIMER_S + 1)),
         content(Body::Acceptance {
             offer_id: [0; 16],
@@ -457,6 +464,8 @@ fn refuses_wrong_contents() {
         six_files,
         file(|a| a.name = "../../etc/passwd".into()),
         file(|a| a.name = "a\u{0}b".into()),
+        file(|a| a.name = ".".into()),
+        file(|a| a.name = "..".into()),
         file(|a| a.remote_name = "a/b".into()),
         file(|a| a.media_type = "a b".into()),
         file(|a| a.plaintext_size = a.ciphertext_size + 1),

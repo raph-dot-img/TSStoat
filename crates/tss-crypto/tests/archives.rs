@@ -157,10 +157,16 @@ fn a_linked_device_joins_the_conversations() {
         laptop.read(&alice, &sent.envelope).unwrap(),
         "I have a laptop"
     );
-    // The document is sent only once.
-    let again = phone.seal(&bob.user, &text("x")).unwrap();
-    let again = bob.direct(&alice, &again.envelope).unwrap();
-    assert_eq!(again.content.identity_update, None);
+    // The document comes again until Bob answers.
+    for answered in [false, true] {
+        if answered {
+            let answer = bob.send(&alice, "I see");
+            phone.read(&bob.user, &answer).unwrap();
+        }
+        let again = phone.seal(&bob.user, &text("x")).unwrap();
+        let again = bob.direct(&alice, &again.envelope).unwrap().content;
+        assert_eq!(again.identity_update.is_none(), answered);
+    }
 
     // Before the acceptance, Bob cannot reach the laptop, and he knows it.
     let sent = bob.seal(&alice, &text("only the phone")).unwrap();
@@ -312,7 +318,7 @@ fn a_group_reaches_every_device() {
     phone.run(|e| e.remove_device(laptop.id(), NOW)).unwrap();
     let sent = phone.group_send(&list, "bye").unwrap();
     let received = bob.group_receive(&alice, &sent.envelope).unwrap();
-    assert!(received.new_key.is_some());
+    assert!(received.new_key);
     assert_eq!(
         received.identity,
         IdentityStatus::Updated {
@@ -321,4 +327,103 @@ fn a_group_reaches_every_device() {
         }
     );
     assert!(laptop.group_read(&alice, &sent.envelope).is_err());
+}
+
+#[test]
+fn a_lost_message_does_not_hide_a_removed_device() {
+    let (mut phone, mut bob) = pair();
+    let mut laptop = link(&mut phone);
+    let alice = phone.user.clone();
+    let offer = laptop.offer_to(&bob.user);
+    let acceptance = bob.accept(&alice, &offer).unwrap();
+    laptop.receive(&bob.user, &acceptance).unwrap();
+    phone
+        .run(|e| e.remove_device(laptop.id(), NOW + 1))
+        .unwrap();
+    phone.send(&bob.user, "dropped by the server");
+    let message = phone.send(&bob.user, "delivered");
+    let received = bob.direct(&alice, &message).unwrap();
+    assert_eq!(
+        received.identity,
+        IdentityStatus::Updated {
+            added: vec![],
+            removed: vec![laptop.id()],
+        }
+    );
+    let secret = bob.send(&alice, "not for the laptop");
+    assert_eq!(
+        phone.read(&bob.user, &secret).unwrap(),
+        "not for the laptop"
+    );
+    assert!(matches!(
+        laptop.read(&bob.user, &secret),
+        Err(CryptoError::NotForThisDevice)
+    ));
+}
+
+#[test]
+fn two_new_devices_of_a_member_can_use_the_same_group_offer() {
+    let mut alice = TestDevice::new("ALICE");
+    let mut phone = TestDevice::new("CAROL");
+    let mut laptop = link(&mut phone);
+    let carol = phone.user.clone();
+    let users = [alice.user.clone(), carol.clone()];
+    let offer = alice.group_offer(&users);
+    for device in [&mut phone, &mut laptop] {
+        let own = device.group_offer(&users);
+        alice.use_offer(&carol, &own).unwrap();
+        device.use_offer(&users[0], &offer).unwrap();
+    }
+    let list = members(&[&alice, &phone]);
+    for device in [&mut phone, &mut laptop] {
+        let sent = device.group_send(&list, "x").unwrap().envelope;
+        assert_eq!(alice.group_read(&carol, &sent).unwrap(), "x");
+    }
+}
+
+#[test]
+fn an_offer_stays_valid_when_the_account_gets_a_device() {
+    let mut phone = TestDevice::new("ALICE");
+    let (old, removed) = (phone.group_offer(&[]), phone.group_offer(&[]));
+    let mut laptop = link(&mut phone);
+    let new = laptop.group_offer(&[]);
+    let mut carol = TestDevice::new("CAROL");
+    carol.use_offer(&phone.user, &new).unwrap();
+    assert_eq!(
+        carol.use_offer(&phone.user, &old).unwrap(),
+        IdentityStatus::Unchanged
+    );
+    let known = carol.engine.contact(&phone.user).unwrap().unwrap();
+    assert_eq!(known, phone.engine.own_identity().unwrap());
+    // It is not valid if the device is gone.
+    laptop
+        .run(|e| e.remove_device(phone.id(), NOW + 1))
+        .unwrap();
+    laptop.now += 1;
+    let newest = laptop.group_offer(&[]);
+    carol.now += 1;
+    carol.use_offer(&phone.user, &newest).unwrap();
+    assert!(matches!(
+        carol.use_offer(&phone.user, &removed),
+        Err(CryptoError::UnknownDevice)
+    ));
+}
+
+#[test]
+fn the_backup_passphrase_is_strong_and_normalized() {
+    let alice = TestDevice::new("ALICE");
+    let export = |words: &str| {
+        let words = SecretString::from(words);
+        alice
+            .engine
+            .export_backup(b"", &words, WorkFactor::MIN, NOW)
+    };
+    assert!(matches!(
+        export("\u{e9}"),
+        Err(BackupError::Passphrase(PassphraseError::Weak))
+    ));
+    let file = export("velours-cactus-\u{e9}toile-lundi").unwrap();
+    // Another keyboard makes the same letter in two parts.
+    let typed = SecretString::from("velours-cactus-e\u{301}toile-lundi");
+    assert!(open_backup(&file, &typed, None, NOW).is_ok());
 }

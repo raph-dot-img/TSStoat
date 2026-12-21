@@ -17,11 +17,12 @@ pub(crate) mod space {
     pub const KYBER_PREKEY: &str = "kyber_prekey";
     pub const KYBER_SEEN: &str = "kyber_seen";
     pub const OFFER: &str = "offer";
+    pub const USED_OFFER: &str = "used_offer";
     pub const GROUP: &str = "group";
     pub const SENDER_KEY: &str = "sender_key";
     pub const SENDER_KEY_INFO: &str = "sender_key_info";
 
-    pub const ALL: [&str; 11] = [
+    pub const ALL: [&str; 12] = [
         ACCOUNT,
         PEER,
         SESSION,
@@ -30,6 +31,7 @@ pub(crate) mod space {
         KYBER_PREKEY,
         KYBER_SEEN,
         OFFER,
+        USED_OFFER,
         GROUP,
         SENDER_KEY,
         SENDER_KEY_INFO,

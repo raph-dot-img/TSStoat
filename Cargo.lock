@@ -4846,8 +4846,10 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tss-wire",
+ "unicode-normalization",
  "uuid",
  "zeroize",
+ "zxcvbn",
 ]
 
 [[package]]
