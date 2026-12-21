@@ -12,13 +12,12 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 | 2 | done | `cargo test -p tss-store`: `i7_no_marker_reaches_the_disk`, `i7_a_record_copied_to_another_row_is_refused`, `i8_a_killed_process_keeps_ratchet_and_messages_together`, `i8_ratchet_and_message_commit_together_or_not_at_all`. Line coverage 98 %. 50,000 records load in 0.16 s (`cargo run --release -p tss-store --example load`) |
 | 3 | reviewed, corrections open | `cargo test -p tss-crypto -p tss-wire`. Line coverage 97 %. Not finished until each finding has a regression test |
 | 4 | code merged before phase 3 is closed, because threads work in parallel | `cargo test -p tss-stoat`: MFA login, synchronisation and clear sending against `tss-mock` |
-| 5 | in progress | `tss-web` and its attack tests merged. The review is missing |
-| 6 | prepared: `tss-core` has the conversation states and the outbox | `cargo test -p tss-core` |
+| 5 | done | `cargo test -p tss-web`: 21 attack tests. The review and its corrections are merged (ADR 0204) |
+| 6 | the interface is merged, with 23 Chromium scenarios on a demonstration backend. The real backend is missing: `tss-core` only has the conversation states and the outbox | `cargo test -p tss-core` |
 | 7 to 11 | not started in `main` | |
 
 ## What verify does not cover yet
 
 - The end-to-end step only tests the command line of the binary.
-- The interface step compiles `tss-ui`. It does not bundle it yet.
 - The CI workflow was never executed, because nothing is pushed.
 - The Windows access rights code is type-checked for `x86_64-pc-windows-gnu`, but it never ran.

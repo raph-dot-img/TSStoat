@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::process::Command;
 use std::time::Instant;
 
-use crate::{Result, root, scan, tools};
+use crate::{Result, root, scan, tools, ui};
 
 const PASS: &str = "TSSTOAT VERIFY: PASS";
 const FAIL: &str = "TSSTOAT VERIFY: FAIL";
@@ -36,6 +36,11 @@ const LIGHT: &[Step] = &[
 
 /// Checks that compile. Cargo locks the target directory, so they run in order.
 const HEAVY: &[Step] = &[
+    // First: `tss-web` embeds the result, and the browser tests use it.
+    Step {
+        name: "interface build",
+        run: || ui::build(true),
+    },
     Step {
         name: "clippy",
         run: || {
@@ -82,21 +87,6 @@ const HEAVY: &[Step] = &[
                     ("TSS_REQUIRE_TOOLS", OsStr::new("1")),
                 ],
             )
-        },
-    },
-    Step {
-        name: "interface build",
-        run: || {
-            cargo(&[
-                "build",
-                "--locked",
-                "--release",
-                "--package",
-                "tss-ui",
-                "--target",
-                "wasm32-unknown-unknown",
-                "--quiet",
-            ])
         },
     },
     Step {

@@ -26,6 +26,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install --yes clang libclang-dev cmake protobuf-compiler libsodium-dev golang-go
       - run: cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
       - run: cargo xtask tools
+      # Google Chrome is on the image. The browser tests need its path.
+      - run: echo "TSS_CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - run: cargo xtask verify
 
   # BoringSSL makes cross-compilation fragile, so each target builds natively.
@@ -49,5 +51,6 @@ jobs:
         with:
           persist-credentials: false
       - run: ${{ matrix.setup }}
+      - run: cargo xtask ui --release
       - run: cargo test --locked
       - run: cargo build --locked --release --package tsstoat
