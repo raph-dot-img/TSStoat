@@ -59,7 +59,7 @@ fn run(tool: &Path, args: &[&str], dir: &Path) -> Output {
 }
 
 #[test]
-fn the_age_tool_reads_our_files() {
+fn i1_the_age_tool_reads_our_files() {
     let Some(age) = age("age") else { return };
     let dir = tempfile::tempdir().unwrap();
     let data = b"a file for the official tool";
@@ -76,7 +76,7 @@ fn the_age_tool_reads_our_files() {
 }
 
 #[test]
-fn we_read_the_files_of_the_age_tool() {
+fn i1_we_read_the_files_of_the_age_tool() {
     let (Some(age), Some(keygen)) = (age("age"), age("age-keygen")) else {
         return;
     };
@@ -118,7 +118,7 @@ fn official_verify(tool: &Path, dir: &Path, key: &[u8; 42], data: &[u8], sig: &s
 }
 
 #[test]
-fn the_minisign_tool_verifies_an_identity_document() {
+fn i1_the_minisign_tool_verifies_an_identity_document() {
     let Some(minisign) = minisign_tool() else {
         return;
     };
@@ -136,7 +136,7 @@ fn the_minisign_tool_verifies_an_identity_document() {
 }
 
 #[test]
-fn we_verify_a_release_signed_by_the_minisign_tool() {
+fn i1_we_verify_a_release_signed_by_the_minisign_tool() {
     let Some(minisign) = minisign_tool() else {
         return;
     };

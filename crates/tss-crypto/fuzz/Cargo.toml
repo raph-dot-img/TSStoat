@@ -41,6 +41,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "link_package"
+path = "fuzz_targets/link_package.rs"
+test = false
+doc = false
+bench = false
+
 # This crate needs a nightly compiler, so it is not in the main workspace.
 [workspace]
 

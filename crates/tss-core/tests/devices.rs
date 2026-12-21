@@ -407,12 +407,17 @@ fn i5_a_stolen_device_forces_a_new_identity() {
 }
 
 #[test]
+fn i12_a_backup_of_an_unknown_key_is_not_called_authentic() {
+    let (old, _, _) = pair();
+    let summary = inspect_backup(&old.backup(), &words(), None, NOW).unwrap();
+    assert_eq!(summary.trust, BackupTrust::SelfConsistentOnly);
+    assert_eq!((summary.messages, summary.created_ms), (2, NOW));
+}
+
+#[test]
 fn an_import_checks_everything_and_replaces_nothing() {
     let (mut old, bob, _) = pair();
     let file = old.backup();
-    let summary = inspect_backup(&file, &words(), None, NOW).unwrap();
-    assert_eq!(summary.trust, BackupTrust::SelfConsistentOnly);
-    assert_eq!((summary.messages, summary.created_ms), (2, NOW));
     let summary = inspect_backup(&file, &words(), Some(&old.secure), NOW).unwrap();
     assert_eq!(summary.trust, BackupTrust::KnownKey);
     let inspect = |known: &Device| inspect_backup(&file, &words(), Some(&known.secure), NOW);
@@ -523,7 +528,7 @@ fn check_signature(minisign_tool: &Path, archive: &[u8], context: &str, director
 }
 
 #[test]
-fn the_official_tools_open_a_backup() {
+fn i1_the_official_tools_open_a_backup() {
     let (Some(age), Some(_), Some(minisign_tool)) =
         (tool("age"), tool("age-plugin-batchpass"), tool("minisign"))
     else {
@@ -538,7 +543,7 @@ fn the_official_tools_open_a_backup() {
 }
 
 #[test]
-fn the_official_tools_open_a_link_package() {
+fn i1_the_official_tools_open_a_link_package() {
     let (Some(age), Some(keygen), Some(minisign_tool)) =
         (tool("age"), tool("age-keygen"), tool("minisign"))
     else {

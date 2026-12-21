@@ -7,6 +7,8 @@ use std::process::Command;
 use crate::{Result, root};
 
 const AGE_VERSION: &str = "v1.4.0";
+/// The plugin reads a passphrase without a terminal.
+const AGE_TOOLS: &[&str; 3] = &["age", "age-keygen", "age-plugin-batchpass"];
 const MINISIGN_REPOSITORY: &str = "https://github.com/jedisct1/minisign";
 /// Tag 2.0.1.
 const MINISIGN_COMMIT: &str = "b9f8a1081cf14b19db99268af3a03288a9bd3f63";
@@ -16,8 +18,9 @@ pub fn directory() -> PathBuf {
 }
 
 pub fn are_installed() -> bool {
-    ["age", "age-keygen", "minisign"]
+    ["minisign"]
         .iter()
+        .chain(AGE_TOOLS)
         .all(|name| directory().join(name).is_file())
 }
 
@@ -28,7 +31,7 @@ pub fn install() -> Result<()> {
     std::fs::create_dir_all(&directory)?;
     run(Command::new("go")
         .arg("install")
-        .args(["age", "age-keygen"].map(|name| format!("filippo.io/age/cmd/{name}@{AGE_VERSION}")))
+        .args(AGE_TOOLS.map(|name| format!("filippo.io/age/cmd/{name}@{AGE_VERSION}")))
         .env("GOBIN", &directory))?;
 
     let source = directory.join("minisign-source");
