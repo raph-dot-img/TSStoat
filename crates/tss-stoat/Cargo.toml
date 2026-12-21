@@ -32,7 +32,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 time = { version = "0.3", default-features = false, features = ["formatting", "parsing", "std"] }
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots", "url"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots", "url"] }
 tracing.workspace = true
 url = "2.5"
 zeroize.workspace = true

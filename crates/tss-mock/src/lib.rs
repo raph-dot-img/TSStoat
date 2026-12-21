@@ -5,6 +5,7 @@
 //! [`MockServer::assert_no_violation`]. It can also attack its clients, see [`Hostility`].
 //!
 //! It is not a server for real people: passwords are kept in memory as they are.
+#![forbid(unsafe_code)]
 
 mod handlers;
 mod id;

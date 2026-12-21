@@ -1,3 +1,6 @@
+//! Runs the simulated server alone, for tests of the real program.
+#![forbid(unsafe_code)]
+
 use std::process::ExitCode;
 
 use tss_mock::{MockServer, Options};
