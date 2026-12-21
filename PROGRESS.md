@@ -2,18 +2,19 @@
 
 Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
-- **Current phase: 2 finished.** Phases 3 (crypto), 4 (stoat) and 5 (web) are prepared in parallel branches.
-- **Next action:** phase 3 review by an independent agent, then `tss-core`.
+- **Current phase: 3.** The independent review found 1 high, 6 medium and 8 low problems. The crypto thread corrects them.
+- **Next action:** merge the corrections, then `tss-core`: session, synchronisation, history, `Backend` trait, image metadata (SPEC 7.6).
 
 | Phase | State | Evidence |
 |---|---|---|
 | 0 | done | `cargo run -p tss-crypto --example signal_prototype` ends with `PROTOTYPE: PASS`; `docs/research.md`; `docs/API_COVERAGE.md` |
 | 1 | done | `cargo xtask verify` ends with `TSSTOAT VERIFY: PASS`; `docs/THREAT_MODEL.md`; `docs/PROTOCOL.md` |
 | 2 | done | `cargo test -p tss-store`: `i7_no_marker_reaches_the_disk`, `i7_a_record_copied_to_another_row_is_refused`, `i8_a_killed_process_keeps_ratchet_and_messages_together`, `i8_ratchet_and_message_commit_together_or_not_at_all`. Line coverage 98 %. 50,000 records load in 0.16 s (`cargo run --release -p tss-store --example load`) |
-| 3 | code merged, review in progress | `cargo test -p tss-crypto -p tss-wire` |
+| 3 | reviewed, corrections open | `cargo test -p tss-crypto -p tss-wire`. Line coverage 97 %. Not finished until each finding has a regression test |
 | 4 | code merged before phase 3 is closed, because threads work in parallel | `cargo test -p tss-stoat`: MFA login, synchronisation and clear sending against `tss-mock` |
 | 5 | in progress | `tss-web` and its attack tests merged. The review is missing |
-| 6 to 11 | not started in `main` | |
+| 6 | prepared: `tss-core` has the conversation states and the outbox | `cargo test -p tss-core` |
+| 7 to 11 | not started in `main` | |
 
 ## What verify does not cover yet
 

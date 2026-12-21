@@ -4827,6 +4827,20 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 [[package]]
 name = "tss-core"
 version = "0.1.0"
+dependencies = [
+ "bytes",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tss-mock",
+ "tss-stoat",
+ "tss-store",
+ "tss-wire",
+ "zeroize",
+]
 
 [[package]]
 name = "tss-crypto"
