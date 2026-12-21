@@ -12,3 +12,20 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bytes = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+tss-stoat.workspace = true
+tss-store.workspace = true
+tss-wire.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+secrecy.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tss-mock.workspace = true
+# The tests talk to the simulated server over plain HTTP on 127.0.0.1.
+tss-stoat = { workspace = true, features = ["insecure-loopback"] }
