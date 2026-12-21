@@ -73,6 +73,26 @@ fn a_group_works_in_one_envelope_per_message() {
 }
 
 #[test]
+fn the_identity_document_is_in_the_group_message_only_once() {
+    let mut devices = group(&["ALICE", "BOB", "CAROL"]);
+    let list = members_of(&devices);
+    let alice = devices[0].user.clone();
+    let mut sizes = Vec::new();
+    for expected in [true, false] {
+        let sent = devices[0].group_send(&list, "x").unwrap().envelope;
+        let received = devices[1].group_receive(&alice, &sent).unwrap();
+        let content = received.content.unwrap();
+        assert_eq!(content.identity_update.is_some(), expected);
+        let Envelope::Group(sealed) = Envelope::decode(&sent).unwrap() else {
+            panic!("not a group message");
+        };
+        sizes.extend(sealed.pairwise.iter().map(|c| c.ciphertext.len()));
+    }
+    // With 600 devices, all the keys must fit in one envelope.
+    assert!(sizes.iter().all(|size| size * 600 < 2 << 20), "{sizes:?}");
+}
+
+#[test]
 fn both_sides_compare_the_member_list() {
     let mut devices = group(&["ALICE", "BOB", "CAROL"]);
     let (all, alice) = (members_of(&devices), devices[0].user.clone());

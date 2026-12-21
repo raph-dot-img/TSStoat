@@ -13,10 +13,10 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::messages::{
-    Draft, GroupReceived, SealedOutbound, build_content, encrypt_with_identity, learn_from,
+    Draft, GroupReceived, SealedOutbound, build_content, identity_update_for, learn_from,
     open_content, require_listed, split_devices,
 };
-use super::{Engine, IdentityStatus, Staged, decrypt_from, own_address, peer_id};
+use super::{Engine, IdentityStatus, Staged, decrypt_from, encrypt_for, own_address, peer_id};
 use crate::error::{CryptoError, Result};
 use crate::identity::{self, Account};
 use crate::records::{Tx, space};
@@ -207,11 +207,13 @@ fn encrypt(
             roster_hash: hash_of(&documents),
         });
         for (_, address) in &new_holders {
-            let mut content = build_content(tx, &key, channel, now)?;
-            pairwise.push(encrypt_with_identity(tx, **address, &mut content, now)?);
+            let content = build_content(tx, &key, channel, now)?.encode_padded()?;
+            pairwise.push(encrypt_for(tx, **address, &content, now)?);
         }
     }
-    let content = build_content(tx, draft, channel, now)?;
+    let mut content = build_content(tx, draft, channel, now)?;
+    // One copy for everybody: a copy in each pairwise message would be too large.
+    content.identity_update = identity_update_for(tx, targets.values().copied())?;
     let message = block_on(group_encrypt(
         &mut stores,
         &signal_me,
@@ -304,8 +306,6 @@ pub(super) fn receive(
         tx.put_message(space::SENDER_KEY_INFO, &key, &info);
         delete_old_keys(tx, sender, channel, &key)?;
         new_key = Some(*roster_hash);
-        identity = learn_from(tx, &content, author, now)?;
-        require_listed(tx, sender)?;
     } else if sealed.group.is_none() {
         return Err(CryptoError::NotForThisDevice);
     }
@@ -333,6 +333,8 @@ pub(super) fn receive(
             ) {
                 return Err(CryptoError::Context("message type"));
             }
+            identity = learn_from(tx, &content, author, now)?;
+            require_listed(tx, sender)?;
             Some(content)
         }
         None => None,

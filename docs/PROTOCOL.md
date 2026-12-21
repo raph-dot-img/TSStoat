@@ -166,7 +166,9 @@ The receiver MUST check:
 
 The offerer decrypts, checks the content (section 5.2), the identity document, `offer_id` and `offer_hash`. libsignal deletes the one-time keys when it uses them, so an acceptance works only once. The rest of the offer stays until the end of its life, because the other devices of both accounts have their own keys in it.
 
-In a group there is no acceptance message. Each member publishes an offer. A device uses the offer of another member when it first needs a session with it.
+In a group there is no acceptance message. Each member publishes an offer. A device uses the offers of the other members after the user confirms them, and MUST do it before it reads their group messages, because the offers hold their identity documents.
+
+An entry with `device_id = 0` works for one device only. In a private conversation, a second new device needs a new offer.
 
 An offer can also **renew** a session: the procedure is the same, and the new session replaces the old one.
 
@@ -216,7 +218,8 @@ Every other pair is refused and changes nothing. In particular:
 1. Build the `Content` and pad it (section 5.3).
 2. Encrypt it with `message_encrypt` for each device of the recipient that has a session, and for each other device of the sender's account that has a session. At least one recipient device is necessary.
 3. Before each encryption, check that the session uses PQXDH and SPQR.
-4. Save the new ratchet states, the message and the envelope in **one transaction**. Then send. A new attempt sends the same bytes (I8).
+4. A device remembers, for each other device, the counter of the newest identity document that it sent to it. If that is not the current one, the content has the current document in `identity_update`. In a group, it is in the group message, not in the pairwise parts.
+5. Save the new ratchet states, the message and the envelope in **one transaction**. Then send. A new attempt sends the same bytes (I8).
 
 ### 5.2 Receiving
 
@@ -224,7 +227,7 @@ Every other pair is refused and changes nothing. In particular:
 2. Take the only ciphertext for this account and device. Two of them is an error.
 3. Decrypt. The session identity MUST equal the stored identity of the author. If not: key change.
 4. Remove the padding, decode, then check that `instance`, `channel_id`, `sender_id` and `sender_device` equal the context of step 1. Any difference is an error. This stops the transfer of a message to another channel.
-5. Process `identity_update`, if present (section 2).
+5. Process `identity_update`, if present (section 2). An older document is ignored here, because messages can arrive in another order.
 6. `sender_device` MUST be in the identity document of the author.
 7. Save the new state and the message in one transaction. On any error, save nothing.
 
@@ -265,7 +268,7 @@ A group is encrypted when **each** member has published a valid group offer. The
 - Each device has its own Sender Key per group. A new key has a new random distribution ID (UUID v4).
 - `group_key` carries the distribution message, through the pairwise sessions. One envelope holds all these pairwise ciphertexts, and MAY also hold the first group message. A client MUST NOT publish one Stoat message per member.
 - `roster_hash` is `SHA-256("TSStoat/v1/roster" || 0x00 || for each member, sorted by account address: address || signal_identity)`. The sender is a member. If the hash differs from the receiver's own value, the receiver shows a warning: the server may show different member lists.
-- The receiver ties a distribution ID to the channel, the author and the device that sent it. A group message for another channel is refused.
+- The receiver ties a distribution ID to the channel, the author and the device that sent it. A group message for another channel is refused. It keeps the five newest keys of a device in a channel.
 
 A device makes a new Sender Key, at the next message that the user sends, if:
 
@@ -315,9 +318,9 @@ The first contact is trust on first use. An active server can put itself in the 
 
 **Link.** The new device shows a temporary age recipient (post-quantum type). The old device builds an `AccountArchive`, signs it, and encrypts the `SignedArchive` for that recipient. The user carries the file. It does not pass through Stoat. The archive holds the identity keys, the new identity document (which already lists the new device), and an offer of the old device reserved for the new one. Both devices show the same 30-digit account fingerprint: the user compares it, because anybody who sees the recipient can make a package.
 
-**Loss of a device.** A stolen device knows the identity key. Revocation therefore makes a new identity. The contacts see a key change.
+**Loss of a device.** A stolen device knows the identity key. Revocation therefore makes a new identity key and a new minisign key, and deletes all sessions. The contacts see a key change. A device that is lost but not stolen can be removed from the identity document without that.
 
-**Backup.** A `SignedArchive`, encrypted by age with a passphrase. It contains no session, prekey or Sender Key. The restored installation takes a new device ID that is not in the old document, a new registration ID and a new counter, and it exchanges keys again. The signature is checked after decryption. If the reader does not already know the key of the account, it MUST say that the signature proves only that the file is consistent.
+**Backup.** A `SignedArchive`, encrypted by age with a passphrase. It contains no session, prekey or Sender Key. The restored installation takes a new device ID that is not in the old document, a new registration ID and a new counter, and it exchanges keys again. The other devices of the old document are removed, unless the user says that they still exist. The signature is checked after decryption. If the reader does not already know the key of the account, it MUST say that the signature proves only that the file is consistent.
 
 **Passphrase files.** The scrypt work factor is `2^N`. The writer aims for about one second, with `N` from 17 to 20 (128 MiB to 1 GiB of memory). The reader refuses `N > 20`.
 

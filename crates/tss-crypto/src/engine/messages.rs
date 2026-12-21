@@ -2,8 +2,8 @@ use std::fmt;
 
 use rand::{Rng as _, TryRngCore as _, rngs::OsRng};
 use tss_wire::{
-    AccountId, Attachment, Body, Content, DeviceCiphertext, DeviceId, Envelope, IdentityDocument,
-    LogicalId, OfferId, Sealed, SignedOffer, StoatId,
+    AccountId, Attachment, Body, Content, DeviceId, Envelope, IdentityDocument, LogicalId, OfferId,
+    Sealed, SignedIdentity, SignedOffer, StoatId,
 };
 
 use super::offers::{StoredOffer, offer_info};
@@ -155,22 +155,21 @@ pub(super) fn split_devices(
     Ok((ready, missing))
 }
 
-/// Encrypts a content for one device. A device that has an old identity document of
-/// this account gets the new one with it, once.
-pub(super) fn encrypt_with_identity(
+/// The identity document of this account, if one of the devices has an older one.
+/// The devices are then marked: the caller must send it to all of them.
+pub(super) fn identity_update_for(
     tx: &Tx<'_>,
-    address: Address,
-    content: &mut Content,
-    now: u64,
-) -> Result<DeviceCiphertext> {
+    devices: impl IntoIterator<Item = Address>,
+) -> Result<Option<SignedIdentity>> {
     let (signed, document) = Account::load(tx)?.identity()?;
-    let update = identity::told(tx, address)? < document.counter;
-    content.identity_update = update.then_some(signed);
-    let ciphertext = encrypt_for(tx, address, &content.encode_padded()?, now)?;
-    if update {
-        identity::set_told(tx, address, document.counter)?;
+    let mut needed = false;
+    for address in devices {
+        if identity::told(tx, address)? < document.counter {
+            identity::set_told(tx, address, document.counter)?;
+            needed = true;
+        }
     }
-    Ok(ciphertext)
+    Ok(needed.then_some(signed))
 }
 
 /// Processes the identity document in a decrypted content, if there is one.
@@ -229,7 +228,8 @@ impl Engine {
             let mut content = build_content(tx, draft, channel, now)?;
             let mut pairwise = Vec::with_capacity(ready.len());
             for address in ready {
-                pairwise.push(encrypt_with_identity(tx, address, &mut content, now)?);
+                content.identity_update = identity_update_for(tx, [address])?;
+                pairwise.push(encrypt_for(tx, address, &content.encode_padded()?, now)?);
             }
             let named = |user: &StoatId, devices: Vec<DeviceId>| {
                 let user = user.clone();

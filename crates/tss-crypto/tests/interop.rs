@@ -1,7 +1,8 @@
 //! Interoperability with the official `age` and `minisign` tools (SPEC 7.6 to 7.8).
 //!
-//! The tools come from `PATH`, or from the directory in `TSS_TOOLS`. Without them the
-//! tests say so and pass, unless `TSS_REQUIRE_TOOLS` is set, as it is in the CI.
+//! The tools come from the directory in `TSS_TOOLS`, or from `PATH`. They must know the
+//! post-quantum types: `age` 1.3 and `minisign` 2.0. Without them the tests say so and
+//! pass, unless `TSS_REQUIRE_TOOLS` is set. Set it in the CI.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
@@ -15,22 +16,37 @@ use common::*;
 use tss_crypto::wire::signing;
 use tss_crypto::{files, minisign};
 
-fn tool(name: &str) -> Option<PathBuf> {
+fn tool(name: &str, version_flag: &str, oldest: (u32, u32)) -> Option<PathBuf> {
     let from_env = std::env::var_os("TSS_TOOLS").map(PathBuf::from);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let found = from_env
         .into_iter()
         .chain(std::env::split_paths(&path))
         .map(|dir| dir.join(name))
-        .find(|file| file.is_file());
+        .find(|file| file.is_file() && version(file, version_flag) >= Some(oldest));
     if found.is_none() {
-        assert!(
-            std::env::var_os("TSS_REQUIRE_TOOLS").is_none(),
-            "{name} is not installed"
-        );
-        eprintln!("NOT TESTED: {name} is not installed");
+        let problem = format!("{name} {}.{} or newer is not installed", oldest.0, oldest.1);
+        assert!(std::env::var_os("TSS_REQUIRE_TOOLS").is_none(), "{problem}");
+        eprintln!("NOT TESTED: {problem}");
     }
     found
+}
+
+/// Reads `v1.4.0` or `minisign 2.0`.
+fn version(tool: &Path, flag: &str) -> Option<(u32, u32)> {
+    let output = Command::new(tool).arg(flag).output().ok()?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    let number = text.split_whitespace().last()?.trim_start_matches('v');
+    let mut parts = number.split('.').map(|part| part.parse().ok());
+    Some((parts.next()??, parts.next()??))
+}
+
+fn age(name: &str) -> Option<PathBuf> {
+    tool(name, "--version", (1, 3))
+}
+
+fn minisign_tool() -> Option<PathBuf> {
+    tool("minisign", "-v", (2, 0))
 }
 
 fn run(tool: &Path, args: &[&str], dir: &Path) -> Output {
@@ -44,7 +60,7 @@ fn run(tool: &Path, args: &[&str], dir: &Path) -> Output {
 
 #[test]
 fn the_age_tool_reads_our_files() {
-    let Some(age) = tool("age") else { return };
+    let Some(age) = age("age") else { return };
     let dir = tempfile::tempdir().unwrap();
     let data = b"a file for the official tool";
     let mut sealed = Vec::new();
@@ -61,7 +77,7 @@ fn the_age_tool_reads_our_files() {
 
 #[test]
 fn we_read_the_files_of_the_age_tool() {
-    let (Some(age), Some(keygen)) = (tool("age"), tool("age-keygen")) else {
+    let (Some(age), Some(keygen)) = (age("age"), age("age-keygen")) else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -103,7 +119,7 @@ fn official_verify(tool: &Path, dir: &Path, key: &[u8; 42], data: &[u8], sig: &s
 
 #[test]
 fn the_minisign_tool_verifies_an_identity_document() {
-    let Some(minisign) = tool("minisign") else {
+    let Some(minisign) = minisign_tool() else {
         return;
     };
     let mut alice = TestDevice::new("ALICE");
@@ -121,7 +137,7 @@ fn the_minisign_tool_verifies_an_identity_document() {
 
 #[test]
 fn we_verify_a_release_signed_by_the_minisign_tool() {
-    let Some(minisign) = tool("minisign") else {
+    let Some(minisign) = minisign_tool() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
