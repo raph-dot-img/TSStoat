@@ -12,3 +12,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+data-encoding = "2.11"
+prost = "0.14"
+sha2.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[build-dependencies]
+prost-build = "0.14"
+
+[dev-dependencies]
+proptest.workspace = true
