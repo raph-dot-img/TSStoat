@@ -64,22 +64,22 @@ message Device {
 message SignedOffer {
   bytes offer = 1; // Offer
   bytes signature = 2; // 64 bytes, by the libsignal identity key
+  SignedIdentity identity = 3; // outside of the offer: check it first
 }
 
 message Offer {
   bytes offer_id = 1; // 16 random bytes
-  SignedIdentity identity = 2;
-  string instance = 3;
-  string channel_id = 4;
+  string instance = 2;
+  string channel_id = 3;
   // Empty for a group offer.
-  string recipient_id = 5;
-  uint64 created_ms = 6;
-  uint64 expires_ms = 7;
-  uint32 device_id = 8;
-  SignedPreKey signed_prekey = 9;
-  repeated ReservedPreKeys reserved = 10;
+  string recipient_id = 4;
+  uint64 created_ms = 5;
+  uint64 expires_ms = 6;
+  uint32 device_id = 7;
+  SignedPreKey signed_prekey = 8;
+  repeated ReservedPreKeys reserved = 9;
   // Only in a group offer.
-  KyberPreKey last_resort = 11;
+  KyberPreKey last_resort = 10;
 }
 
 message SignedPreKey {
@@ -157,7 +157,7 @@ message EndEncryption {
 
 message Acceptance {
   bytes offer_id = 1;
-  bytes offer_hash = 2; // SHA-256 of the SignedOffer.offer bytes
+  bytes offer_hash = 2; // SHA-256 of the encoded SignedOffer
 }
 
 message Attachment {

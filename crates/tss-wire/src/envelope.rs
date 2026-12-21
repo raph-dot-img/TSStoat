@@ -189,10 +189,14 @@ impl Sealed {
 }
 
 /// An offer with its signature, exactly as received.
+///
+/// Verify `identity`, then `signature` over `offer` with its libsignal key, then
+/// call [`Offer::decode`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignedOffer {
     pub offer: Vec<u8>,
     pub signature: [u8; IDENTITY_SIGNATURE],
+    pub identity: SignedIdentity,
 }
 
 impl SignedOffer {
@@ -208,6 +212,7 @@ impl SignedOffer {
         proto::SignedOffer {
             offer: self.offer.clone(),
             signature: self.signature.to_vec(),
+            identity: Some(self.identity.to_proto()),
         }
     }
 
@@ -215,6 +220,9 @@ impl SignedOffer {
         bounded(value.offer.len(), MAX_ENVELOPE, "offer")?;
         Ok(Self {
             signature: array(&value.signature, "offer signature")?,
+            identity: SignedIdentity::from_proto(
+                value.identity.ok_or(WireError::Missing("identity"))?,
+            )?,
             offer: value.offer,
         })
     }
@@ -223,7 +231,6 @@ impl SignedOffer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
     pub id: OfferId,
-    pub identity: SignedIdentity,
     pub instance: crate::ids::Instance,
     pub channel: StoatId,
     /// `None` in a group offer.
@@ -286,7 +293,6 @@ impl Offer {
     pub fn encode(&self) -> Vec<u8> {
         proto::Offer {
             offer_id: self.id.to_vec(),
-            identity: Some(self.identity.to_proto()),
             instance: self.instance.to_string(),
             channel_id: self.channel.to_string(),
             recipient_id: self
@@ -363,9 +369,6 @@ impl Offer {
             .collect::<Result<_>>()?;
         Ok(Self {
             id: array(&offer.offer_id, "offer ID")?,
-            identity: SignedIdentity::from_proto(
-                offer.identity.ok_or(WireError::Missing("identity"))?,
-            )?,
             instance: offer.instance.parse()?,
             channel: offer.channel_id.parse()?,
             recipient,

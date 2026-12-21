@@ -1,8 +1,7 @@
 //! Fixed vectors, strict decoding and hostile input for every format.
-
-use std::path::Path;
 #![allow(clippy::unwrap_used)]
 
+use std::path::Path;
 
 use proptest::prelude::*;
 use tss_wire::*;
@@ -61,7 +60,6 @@ fn kyber(id: u32) -> KyberPreKey {
 fn offer(group: bool) -> Offer {
     Offer {
         id: [6; 16],
-        identity: identity(),
         instance: "api.stoat.chat".parse().unwrap(),
         channel: "01HCHANNEL".parse().unwrap(),
         recipient: (!group).then(|| "01HBOB".parse().unwrap()),
@@ -187,6 +185,7 @@ fn signed_offer(group: bool) -> SignedOffer {
     SignedOffer {
         offer: offer(group).encode(),
         signature: [4; 64],
+        identity: identity(),
     }
 }
 
@@ -359,6 +358,7 @@ fn refuses_wrong_envelope_shapes() {
         Envelope::Offer(SignedOffer {
             offer: vec![],
             signature: [0; 64],
+            identity: identity(),
         }),
     ] {
         let bytes = envelope.encode().unwrap();
@@ -373,19 +373,21 @@ fn refuses_wrong_envelope_shapes() {
 
 #[test]
 fn refuses_wrong_offers() {
-    let cases: [fn(&mut Offer); 6] = [
+    let cases: [fn(&mut Offer); 5] = [
         |o| o.last_resort = Some(kyber(7)),
         |o| o.expires_ms = o.created_ms,
         |o| o.expires_ms = o.created_ms + limits::MAX_OFFER_MS + 1,
         |o| o.reserved[1].device = None,
         |o| o.reserved[0].kyber.public_key.truncate(10),
-        |o| o.identity.signature.clear(),
     ];
     for change in cases {
         let mut bad = offer(false);
         change(&mut bad);
         assert!(Offer::decode(&bad.encode()).is_err());
     }
+    let mut unsigned = signed_offer(false);
+    unsigned.identity.signature.clear();
+    assert!(SignedOffer::decode(&unsigned.encode()).is_err());
 }
 
 #[test]
