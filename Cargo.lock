@@ -4934,9 +4934,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tss-crypto",
- "unicode-normalization",
  "zeroize",
- "zxcvbn",
 ]
 
 [[package]]

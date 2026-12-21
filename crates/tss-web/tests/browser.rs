@@ -681,6 +681,14 @@ async fn i3_words_written_encrypted_do_not_leave_in_clear() {
     b.click("Envoyer").await;
     b.wait("document.querySelector('#composer').value === ''")
         .await;
+    // The page empties the field before the program gets the order.
+    for _ in 0..50 {
+        if sent() > 0 {
+            break;
+        }
+        pause(100).await;
+    }
+    pause(200).await;
     assert_eq!(sent(), 1);
     no_problem(b);
 }

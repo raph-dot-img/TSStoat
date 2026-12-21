@@ -115,7 +115,7 @@ impl Profile {
         passphrase: &SecretString,
         work: WorkFactor,
     ) -> Result<()> {
-        require_strong(passphrase)?;
+        require_strong(passphrase).map_err(|_| StoreError::WeakPassphrase)?;
         let content = Zeroizing::new([VAULT_CONTEXT, master.expose()].concat());
         let sealed = seal(&content, &normalize(passphrase), work).map_err(vault_error)?;
         Ok(files::write_atomic(&self.vault_path(), &sealed)?)
