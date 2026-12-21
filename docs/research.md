@@ -24,4 +24,4 @@ Rust 1.98.1, clang 18.1.3, cmake 3.28.3, protoc 3.21.12, on Ubuntu 24.04 x86_64.
 
 ## Not checked online
 
-The build environment refuses `canevet.eu`, `stoat.chat`, `api.stoat.chat` and `developers.stoat.chat`. See [BLOCKERS.md](BLOCKERS.md).
+The release key is identical to its published source (B1). The build environment refuses `stoat.chat`, `api.stoat.chat` and `developers.stoat.chat`. See [BLOCKERS.md](BLOCKERS.md).
