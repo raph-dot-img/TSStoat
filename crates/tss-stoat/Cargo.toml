@@ -14,6 +14,8 @@ workspace = true
 [features]
 # Test builds only: accepts `http://` and `ws://`, for loopback hosts and nothing else.
 insecure-loopback = []
+# `fuzz/` only: gives one frame of the connection to the state.
+fuzzing = []
 
 [dependencies]
 bytes = "1"

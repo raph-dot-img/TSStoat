@@ -1,0 +1,8 @@
+{"type":"Ready","users":[{"_id":"01ARZ3NDEKTSV4RRFFQ69G5F00","username":"u","discriminator":"0001","relationship":"None","online":true},{"_id":"01ARZ3NDEKTSV4RRFFQ69G5F02","username":"u","discriminator":"0001","relationship":"None","online":true}],"servers":[{"_id":"01ARZ3NDEKTSV4RRFFQ69G5F01","owner":"01ARZ3NDEKTSV4RRFFQ69G5F02","name":"s","channels":["01ARZ3NDEKTSV4RRFFQ69G5F03"],"default_permissions":-1,"roles":{"01ARZ3NDEKTSV4RRFFQ69G5F03":{"_id":"01ARZ3NDEKTSV4RRFFQ69G5F03","name":"r","permissions":{"a":1,"d":-1},"rank":-5}}}],"channels":[{"channel_type":"TextChannel","_id":"01ARZ3NDEKTSV4RRFFQ69G5F03","server":"01ARZ3NDEKTSV4RRFFQ69G5F01","name":"c"}],"members":[{"_id":{"server":"01ARZ3NDEKTSV4RRFFQ69G5F01","user":"01ARZ3NDEKTSV4RRFFQ69G5F00"},"joined_at":"2026-01-01T00:00:00Z","roles":["01ARZ3NDEKTSV4RRFFQ69G5F03"]}],"emojis":[]}
+{"type":"ServerUpdate","id":"01ARZ3NDEKTSV4RRFFQ69G5F01","data":{"name":"n"},"clear":["Icon"]}
+{"type":"ServerMemberUpdate","id":{"server":"01ARZ3NDEKTSV4RRFFQ69G5F01","user":"01ARZ3NDEKTSV4RRFFQ69G5F00"},"data":{"roles":[]},"clear":["Timeout"]}
+{"type":"ServerRoleUpdate","id":"01ARZ3NDEKTSV4RRFFQ69G5F01","role_id":"01ARZ3NDEKTSV4RRFFQ69G5F03","data":{"rank":1},"clear":["Colour"]}
+{"type":"ServerRoleRanksUpdate","id":"01ARZ3NDEKTSV4RRFFQ69G5F01","ranks":["01ARZ3NDEKTSV4RRFFQ69G5F03"]}
+{"type":"ServerMemberLeave","id":"01ARZ3NDEKTSV4RRFFQ69G5F01","user":"01ARZ3NDEKTSV4RRFFQ69G5F02"}
+{"type":"ServerRoleDelete","id":"01ARZ3NDEKTSV4RRFFQ69G5F01","role_id":"01ARZ3NDEKTSV4RRFFQ69G5F03"}
+{"type":"ServerDelete","id":"01ARZ3NDEKTSV4RRFFQ69G5F01"}

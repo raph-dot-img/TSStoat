@@ -139,6 +139,12 @@ fn variables(rust_commit: &str) -> Result<Variables> {
     ];
     // The compiler of Microsoft has no such option.
     if !cfg!(windows) {
+        let has_space = |(from, _): &(PathBuf, String)| from.to_string_lossy().contains(' ');
+        if folders.iter().any(has_space) {
+            return Err(
+                "the C compiler flags do not accept a folder with a space in its path".into(),
+            );
+        }
         for name in ["CFLAGS", "CXXFLAGS"] {
             variables.push((name, flags("-ffile-prefix-map", " ")));
         }
