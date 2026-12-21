@@ -37,3 +37,4 @@ pub use ids::{EmojiRef, FileId, Id, InviteCode};
 pub use instance::{ApiUrl, Instance, Limits, UserLimits};
 pub use routes::Route;
 pub use text::Text;
+pub use tls::client_config as tls_config;
