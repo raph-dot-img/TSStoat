@@ -581,21 +581,6 @@ pub struct ChannelUnread {
     pub mentions: Vec<Id>,
 }
 
-open_enum!(NotificationPreference {
-    AllMessages = "AllMessages",
-    Mentions = "Mentions",
-    None = "None",
-});
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct NotificationSetting {
-    #[serde(default)]
-    pub channel: Option<Id>,
-    #[serde(default)]
-    pub server: Option<Id>,
-    pub preference: NotificationPreference,
-}
-
 // ---------------------------------------------------------------------------------------------
 // Servers
 

@@ -7,9 +7,9 @@ use crate::error::ApiErrorKind;
 use crate::ids::{EmojiRef, Id};
 use crate::model::{
     Channel, ChannelUnread, Emoji, FieldsChannel, FieldsMember, FieldsMessage, FieldsRole,
-    FieldsServer, FieldsUser, Member, MemberKey, Message, NotificationSetting, PartialChannel,
-    PartialMember, PartialMessage, PartialRole, PartialServer, PartialUser, PolicyChange, Server,
-    User, UserSettings, Webhook, lossy_vec,
+    FieldsServer, FieldsUser, Member, MemberKey, Message, PartialChannel, PartialMember,
+    PartialMessage, PartialRole, PartialServer, PartialUser, PolicyChange, Server, User,
+    UserSettings, Webhook, lossy_vec,
 };
 
 /// State of the account when the connection opens.
@@ -31,8 +31,6 @@ pub struct Ready {
     pub channel_unreads: Vec<ChannelUnread>,
     #[serde(deserialize_with = "lossy_vec")]
     pub policy_changes: Vec<PolicyChange>,
-    #[serde(deserialize_with = "lossy_vec")]
-    pub notification_settings: Vec<NotificationSetting>,
 }
 
 /// Slow mode of the user in a channel.

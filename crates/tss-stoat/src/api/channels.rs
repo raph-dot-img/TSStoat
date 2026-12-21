@@ -6,8 +6,8 @@ use crate::error::{Error, Result};
 use crate::http::{Call, ServerAction};
 use crate::ids::{FileId, Id, InviteCode};
 use crate::model::{
-    Channel, FieldsChannel, Invite, InvitePreview, JoinedInvite, NotificationPreference, Override,
-    Timestamp, User, VoiceInformation, Webhook,
+    Channel, FieldsChannel, Invite, InvitePreview, JoinedInvite, Override, Timestamp, User,
+    VoiceInformation, Webhook,
 };
 use crate::routes::Route;
 
@@ -191,30 +191,6 @@ impl Client {
             )
             .json(&permissions)?
             .reason(reason),
-        )
-        .await
-    }
-
-    pub async fn fetch_channel_notifications(
-        &self,
-        channel: &Id,
-    ) -> Result<NotificationPreference> {
-        self.get(Call::read(
-            Route::FetchChannelNotifications,
-            &[channel.as_str()],
-        )?)
-        .await
-    }
-
-    pub async fn set_channel_notifications(
-        &self,
-        channel: &Id,
-        preference: &NotificationPreference,
-        action: &HumanAction,
-    ) -> Result<()> {
-        self.run(
-            Call::write(Route::SetChannelNotifications, &[channel.as_str()], action)
-                .json(preference)?,
         )
         .await
     }

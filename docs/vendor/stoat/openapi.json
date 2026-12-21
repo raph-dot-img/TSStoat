@@ -13,7 +13,7 @@
       "name": "AGPLv3",
       "url": "https://github.com/stoatchat/stoatchat/blob/main/crates/delta/LICENSE"
     },
-    "version": "0.16.0"
+    "version": "0.16.6"
   },
   "servers": [
     {
@@ -83,46 +83,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/User"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "Session Token": []
-          }
-        ]
-      }
-    },
-    "/users/@me/entitlements": {
-      "get": {
-        "tags": [
-          "User Information"
-        ],
-        "summary": "Fetch Entitlements",
-        "description": "Retrieve the entitlements you currently hold, such as an active premium subscription.\n\nEntitlements stop applying at `expires_at`. New entitlements will be in `EntitlementsUpdate` events; however, an entitlement that simply runs out does not send an event event, so you should compare `expires_at` against the current time.",
-        "operationId": "fetch_entitlements_fetch_entitlements",
-        "responses": {
-          "default": {
-            "description": "An error occurred.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Entitlement"
-                  }
                 }
               }
             }
@@ -1014,12 +974,6 @@
         "security": [
           {
             "Session Token": []
-          },
-          {
-            "Session Token": []
-          },
-          {
-            "Valid MFA Ticket": []
           }
         ]
       },
@@ -2818,100 +2772,6 @@
         ]
       }
     },
-    "/channels/{target}/notifications": {
-      "get": {
-        "tags": [
-          "Messaging"
-        ],
-        "summary": "Get notification preferences for the channel",
-        "operationId": "notifications_get_notifications_get",
-        "parameters": [
-          {
-            "name": "target",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ],
-        "responses": {
-          "default": {
-            "description": "An error occurred.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotificationSettingPreference"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "Session Token": []
-          }
-        ]
-      },
-      "put": {
-        "tags": [
-          "Messaging"
-        ],
-        "summary": "Set notification preferences for the channel",
-        "description": "Pass the kind of notifications you want to receive for this channel. This overrides any server preferences",
-        "operationId": "notifications_set_notifications_set",
-        "parameters": [
-          {
-            "name": "target",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NotificationSettingPreference"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "default": {
-            "description": "An error occurred.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "204": {
-            "description": "Success"
-          }
-        },
-        "security": [
-          {
-            "Session Token": []
-          }
-        ]
-      }
-    },
     "/servers/create": {
       "post": {
         "tags": [
@@ -3060,12 +2920,6 @@
         "security": [
           {
             "Session Token": []
-          },
-          {
-            "Session Token": []
-          },
-          {
-            "Valid MFA Ticket": []
           }
         ]
       },
@@ -4519,101 +4373,6 @@
         ]
       }
     },
-    "/servers/{target}/notifications": {
-      "get": {
-        "tags": [
-          "Server Information"
-        ],
-        "summary": "Get notification preferences for the server",
-        "description": "Fetch the kind of notifications you receive for this server. Channels may override this preference",
-        "operationId": "notifications_get_notifications_get",
-        "parameters": [
-          {
-            "name": "target",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ],
-        "responses": {
-          "default": {
-            "description": "An error occurred.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotificationSettingPreference"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "Session Token": []
-          }
-        ]
-      },
-      "put": {
-        "tags": [
-          "Server Information"
-        ],
-        "summary": "Set notification preferences for the server",
-        "description": "Pass the kind of notifications you want to receive for this server. Channels may override this preference",
-        "operationId": "notifications_set_notifications_set",
-        "parameters": [
-          {
-            "name": "target",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NotificationSettingPreference"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "default": {
-            "description": "An error occurred.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "204": {
-            "description": "Success"
-          }
-        },
-        "security": [
-          {
-            "Session Token": []
-          }
-        ]
-      }
-    },
     "/invites/{target}": {
       "get": {
         "tags": [
@@ -5129,10 +4888,10 @@
         },
         "security": [
           {
-            "Session Token": []
+            "Valid MFA Ticket": []
           },
           {
-            "Valid MFA Ticket": []
+            "Session Token": []
           }
         ]
       }
@@ -5199,10 +4958,10 @@
         },
         "security": [
           {
-            "Session Token": []
+            "Valid MFA Ticket": []
           },
           {
-            "Valid MFA Ticket": []
+            "Session Token": []
           }
         ]
       }
@@ -8092,20 +7851,6 @@
           {
             "type": "object",
             "required": [
-              "type"
-            ],
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": [
-                  "CannotRemoveOwnChannelView"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
               "collection",
               "operation",
               "type"
@@ -9189,77 +8934,6 @@
           }
         }
       },
-      "Entitlement": {
-        "description": "Entitlement held by a user",
-        "type": "object",
-        "required": [
-          "expires_at",
-          "key",
-          "revision",
-          "since",
-          "source"
-        ],
-        "properties": {
-          "key": {
-            "description": "Entitlement key",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/EntitlementKey"
-              }
-            ]
-          },
-          "expires_at": {
-            "description": "Time at which this entitlement stops granting access",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ISO8601 Timestamp"
-              }
-            ]
-          },
-          "revision": {
-            "description": "Revision of this entitlement, only ever increases",
-            "type": "integer",
-            "format": "int64"
-          },
-          "source": {
-            "description": "Name of the issuer that last set this entitlement",
-            "type": "string"
-          },
-          "since": {
-            "description": "Start of the holder's current streak of access\n\nCarries across lapses the issuer considers short, so it can be earlier than the access running now.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ISO8601 Timestamp"
-              }
-            ]
-          }
-        }
-      },
-      "EntitlementKey": {
-        "description": "Entitlement key\n\nEach key is identified by a fixed ULID that must be consistent everywhere.",
-        "oneOf": [
-          {
-            "description": "UpcomingSubscription",
-            "type": "string",
-            "enum": [
-              "01M4RAYY7V89HXNNNJNN7003CE"
-            ]
-          },
-          {
-            "description": "Stoat Staff",
-            "type": "string",
-            "enum": [
-              "01M9VFJ37S00000000000ST0AT"
-            ]
-          }
-        ]
-      },
-      "ISO8601 Timestamp": {
-        "description": "ISO8601 formatted timestamp",
-        "type": "string",
-        "format": "date-time",
-        "example": "1970-01-01T00:00:00Z"
-      },
       "Id": {
         "type": "string"
       },
@@ -10326,6 +10000,12 @@
           }
         ]
       },
+      "ISO8601 Timestamp": {
+        "description": "ISO8601 formatted timestamp",
+        "type": "string",
+        "format": "date-time",
+        "example": "1970-01-01T00:00:00Z"
+      },
       "DataCreateInvite": {
         "description": "Create Invite",
         "type": "object",
@@ -11018,11 +10698,6 @@
                     "$ref": "#/components/schemas/ImageSize"
                   }
                 ]
-              },
-              "animated": {
-                "description": "Whether the image is animated (GIF, APNG or animated WebP)\n\n`false` if this could not be determined",
-                "default": false,
-                "type": "boolean"
               }
             }
           },
@@ -11504,11 +11179,6 @@
                 "$ref": "#/components/schemas/ImageSize"
               }
             ]
-          },
-          "animated": {
-            "description": "Whether the image is animated (GIF, APNG or animated WebP)\n\n`false` if this could not be determined",
-            "default": false,
-            "type": "boolean"
           }
         }
       },
@@ -12133,15 +11803,6 @@
             "nullable": true
           }
         }
-      },
-      "NotificationSettingPreference": {
-        "description": "Notification preference for a channel or server",
-        "type": "string",
-        "enum": [
-          "AllMessages",
-          "Mentions",
-          "None"
-        ]
       },
       "CreateServerLegacyResponse": {
         "description": "Information returned when creating server",

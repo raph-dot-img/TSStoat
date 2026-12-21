@@ -28,7 +28,7 @@ const MAX_FRAME: usize = 64 * 1024 * 1024;
 
 /// Every list of the `Ready` event that this client reads. Once one is named, the others are off.
 const QUERY: &str = "version=1&format=json&ready=users&ready=servers&ready=channels&ready=members\
-    &ready=emojis&ready=channel_unreads&ready=policy_changes&ready=notification_settings";
+    &ready=emojis&ready=channel_unreads&ready=policy_changes";
 
 #[derive(Debug, Clone)]
 pub struct GatewayConfig {

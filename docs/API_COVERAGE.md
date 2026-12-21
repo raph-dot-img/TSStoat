@@ -1,6 +1,6 @@
 # Couverture de l'API Stoat
 
-Source : `docs/vendor/stoat/openapi.json`, version 0.16.0, 136 points d'API. 101 sont dans le périmètre. 35 sont hors périmètre.
+Source : `docs/vendor/stoat/openapi.json`, version 0.16.6 (celle de la production), 131 points d'API. 97 sont dans le périmètre. 34 sont hors périmètre.
 
 - **Client** : fonction de `tss-stoat`. **État** : état dans `tss-stoat`.
 - **Interface** : phase qui branche la fonction dans l'interface.
@@ -11,7 +11,6 @@ Source : `docs/vendor/stoat/openapi.json`, version 0.16.0, 136 points d'API. 101
 |---|---|---|---|---|---|
 | `GET /` | Découverte de l'instance et de ses limites | `Connector::discover` | fait | phase 6 | `hostile::i6_giant_answers_are_cut` |
 | `GET /users/@me` | Profil du compte connecté | `fetch_self` | fait | phase 6 | `account::login_without_second_factor` |
-| `GET /users/@me/entitlements` | abonnements payants de l'instance : aucun effet sur les fonctions de TSStoat | | hors périmètre | | |
 | `GET /users/{target}` | Profils | `fetch_user` | fait | phase 6 | `media::avatars_are_relayed` |
 | `PATCH /users/{target}` | Statut, présence, nom affiché, avatar et profil | `edit_self` | fait | phase 6 | `gateway::first_state_and_live_changes` |
 | `GET /users/{target}/flags` | Profils : compte suspendu ou supprimé | `fetch_user_flags` | fait | phase 10 | `users::profile_is_edited` |
@@ -63,8 +62,6 @@ Source : `docs/vendor/stoat/openapi.json`, version 0.16.0, 136 points d'API. 101
 | `DELETE /channels/{target}/messages/{msg}/reactions` | Modération des réactions | `clear_reactions` | fait | phase 10 | `servers::members_are_moderated_with_a_reason` |
 | `GET /channels/{channel_id}/webhooks` | Gestion de serveur : webhooks | `fetch_webhooks` | fait | phase 10 | `servers::emojis_and_webhooks` |
 | `POST /channels/{channel_id}/webhooks` | Gestion de serveur : webhooks | `create_webhook` | fait | phase 10 | `servers::emojis_and_webhooks` |
-| `GET /channels/{target}/notifications` | Réglage des notifications | `fetch_channel_notifications` | fait | phase 10 | `servers::channels_are_managed` |
-| `PUT /channels/{target}/notifications` | Réglage des notifications | `set_channel_notifications` | fait | phase 10 | `servers::channels_are_managed` |
 | `POST /servers/create` | Serveurs | `create_server` | fait | phase 10 | `servers::server_is_edited_and_left` |
 | `GET /servers/{target}` | Serveurs | `fetch_server` | fait | phase 6 | `servers::server_is_edited_and_left` |
 | `DELETE /servers/{target}` | Quitter ou supprimer un serveur | `delete_or_leave_server` | fait | phase 6 | `servers::server_is_edited_and_left` |
@@ -92,8 +89,6 @@ Source : `docs/vendor/stoat/openapi.json`, version 0.16.0, 136 points d'API. 101
 | `GET /servers/{server}/discover` | annuaire public (Discover) : demande de publication, à faire dans le client officiel | | hors périmètre | | |
 | `PUT /servers/{server}/discover` | annuaire public (Discover) : demande de publication, à faire dans le client officiel | | hors périmètre | | |
 | `DELETE /servers/{server}/discover` | annuaire public (Discover) : demande de publication, à faire dans le client officiel | | hors périmètre | | |
-| `GET /servers/{target}/notifications` | Réglage des notifications | `fetch_server_notifications` | fait | phase 10 | `servers::channels_are_managed` |
-| `PUT /servers/{target}/notifications` | Réglage des notifications | `set_server_notifications` | fait | phase 10 | `servers::channels_are_managed` |
 | `GET /invites/{target}` | Invitations : aperçu | `fetch_invite` | fait | phase 6 | `servers::server_is_edited_and_left` |
 | `POST /invites/{target}` | Invitations : rejoindre | `join_invite` | fait | phase 6 | `servers::server_is_edited_and_left` |
 | `DELETE /invites/{target}` | Invitations : supprimer | `delete_invite` | fait | phase 10 | `servers::server_is_edited_and_left` |

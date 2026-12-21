@@ -1394,16 +1394,6 @@ impl World {
                 );
                 Value::Null
             }
-            "GET /channels/{target}/notifications" => self
-                .notifications
-                .get(&(user.into(), target.into()))
-                .cloned()
-                .unwrap_or(json!("AllMessages")),
-            "PUT /channels/{target}/notifications" => {
-                self.notifications
-                    .insert((user.into(), target.into()), body.clone());
-                Value::Null
-            }
             "POST /channels/{target}/invites" => {
                 need(held, INVITE)?;
                 let code = crate::id::token()[44..].to_owned();
@@ -1828,16 +1818,6 @@ impl World {
                     .collect();
                 json!({ "audit_logs": entries, "users": self.views(authors, user), "members": members })
             }
-            "GET /servers/{target}/notifications" => self
-                .notifications
-                .get(&(user.into(), target.into()))
-                .cloned()
-                .unwrap_or(json!("AllMessages")),
-            "PUT /servers/{target}/notifications" => {
-                self.notifications
-                    .insert((user.into(), target.into()), body.clone());
-                Value::Null
-            }
             _ => return fail("FeatureDisabled"),
         })
     }
@@ -2023,7 +2003,7 @@ fn root(base: &str) -> Value {
         "file_upload_size_limits": sizes
     });
     json!({
-        "stoat": "0.16.0", "revolt": "0.16.0",
+        "stoat": "0.16.6", "revolt": "0.16.6",
         "features": {
             "captcha": { "enabled": false, "key": "" },
             "email": false, "invite_only": false,

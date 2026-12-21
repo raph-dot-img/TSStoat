@@ -198,7 +198,6 @@ pub(crate) struct World {
     /// Channel and person.
     pub(crate) unreads: BTreeMap<(String, String), Value>,
     /// Person and channel or server.
-    pub(crate) notifications: BTreeMap<(String, String), Value>,
     pub(crate) connections: Vec<Connection>,
     pub(crate) hostility: Hostility,
     pub(crate) faults: Vec<(String, Fault)>,
@@ -264,7 +263,6 @@ impl World {
             reports: Vec::new(),
             files: HashMap::new(),
             unreads: BTreeMap::new(),
-            notifications: BTreeMap::new(),
             connections: Vec::new(),
             hostility: Hostility::default(),
             faults: Vec::new(),
@@ -577,19 +575,6 @@ impl World {
                     .collect(),
                 "channel_unreads" => self.unreads_of(user),
                 "policy_changes" => self.policy_changes(user),
-                "notification_settings" => self
-                    .notifications
-                    .iter()
-                    .filter(|((id, _), _)| id == user)
-                    .map(|((_, target), preference)| {
-                        let kind = if self.servers.contains_key(target) {
-                            "server"
-                        } else {
-                            "channel"
-                        };
-                        json!({ kind: target, "preference": preference })
-                    })
-                    .collect(),
                 _ => continue,
             };
             event.insert(field.clone(), value);

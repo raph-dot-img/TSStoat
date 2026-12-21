@@ -92,22 +92,20 @@ fn decode(segment: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// Bucket and limit of a call, as in `crates/delta/src/util/ratelimits.rs` and `Revolt.toml`.
+/// Bucket and limit of a call, as in `crates/delta/src/util/ratelimits.rs` of version 0.16.6.
 fn bucket(method: &str, path: &[String]) -> (String, u32) {
     let part = |index: usize| path.get(index).map_or("", String::as_str);
     match (part(0), part(2), method) {
         ("users", _, "PATCH") => (format!("users/patch/{}", part(1)), 2),
-        ("users", "default_avatar", _) => (format!("users/avatar/{}", part(1)), 255),
+        ("users", "default_avatar", _) => ("users/avatar".into(), 255),
         ("users", ..) => ("users".into(), 20),
         ("channels", "messages", "POST") => (format!("channels/{}/post", part(1)), 10),
         ("channels", ..) => (format!("channels/{}", part(1)), 15),
-        ("servers", "members", "DELETE" | "PATCH") | ("servers", "bans", _) => {
-            (format!("servers/{}/mod", part(1)), 10)
-        }
         ("servers", ..) => (format!("servers/{}", part(1)), 5),
         ("auth", _, "DELETE") => ("auth/delete".into(), 255),
         ("auth", ..) => ("auth".into(), 15),
-        ("safety", ..) => ("safety/report".into(), 3),
+        ("safety", "", _) if part(1) == "report" => ("safety/report".into(), 3),
+        ("safety", ..) => ("safety".into(), 15),
         _ => ("fallback".into(), 20),
     }
 }

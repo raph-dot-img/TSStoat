@@ -8,8 +8,8 @@ use std::collections::{BTreeSet, HashMap};
 use crate::events::{Ready, ServerEvent};
 use crate::ids::Id;
 use crate::model::{
-    Channel, ChannelUnread, Emoji, EmojiParent, Member, MemberKey, Message, NotificationPreference,
-    PolicyChange, Role, Server, User,
+    Channel, ChannelUnread, Emoji, EmojiParent, Member, MemberKey, Message, PolicyChange, Role,
+    Server, User,
 };
 
 /// Read position in a channel.
@@ -30,8 +30,6 @@ pub struct StoatState {
     members: HashMap<Id, HashMap<Id, Member>>,
     emojis: HashMap<Id, Emoji>,
     unreads: HashMap<Id, Unread>,
-    channel_notifications: HashMap<Id, NotificationPreference>,
-    server_notifications: HashMap<Id, NotificationPreference>,
     policy_changes: Vec<PolicyChange>,
 }
 
@@ -45,8 +43,6 @@ impl StoatState {
             members: HashMap::new(),
             emojis: HashMap::new(),
             unreads: HashMap::new(),
-            channel_notifications: HashMap::new(),
-            server_notifications: HashMap::new(),
             policy_changes: Vec::new(),
         }
     }
@@ -121,14 +117,6 @@ impl StoatState {
         last.is_some() && last > read
     }
 
-    /// Notification setting: the one of the channel, or the one of its server.
-    pub fn notifications(&self, channel: &Id) -> Option<&NotificationPreference> {
-        self.channel_notifications.get(channel).or_else(|| {
-            self.server_notifications
-                .get(self.channels.get(channel)?.server()?)
-        })
-    }
-
     /// Replaces the whole state at the start of a connection.
     pub fn ready(&mut self, ready: Ready) {
         let mut state = Self::new(self.me.clone());
@@ -151,17 +139,6 @@ impl StoatState {
             .collect();
         state.set_unreads(ready.channel_unreads);
         state.policy_changes = ready.policy_changes;
-        for setting in ready.notification_settings {
-            match (setting.channel, setting.server) {
-                (Some(channel), _) => state
-                    .channel_notifications
-                    .insert(channel, setting.preference),
-                (None, Some(server)) => state
-                    .server_notifications
-                    .insert(server, setting.preference),
-                (None, None) => None,
-            };
-        }
         *self = state;
     }
 
@@ -197,15 +174,6 @@ impl StoatState {
         self.channels.insert(channel.id().clone(), channel);
     }
 
-    /// Records the answer of a call that changes a notification setting.
-    pub fn set_channel_notifications(&mut self, channel: Id, preference: NotificationPreference) {
-        self.channel_notifications.insert(channel, preference);
-    }
-
-    pub fn set_server_notifications(&mut self, server: Id, preference: NotificationPreference) {
-        self.server_notifications.insert(server, preference);
-    }
-
     fn set_unreads(&mut self, unreads: Vec<ChannelUnread>) {
         self.unreads = unreads
             .into_iter()
@@ -223,7 +191,6 @@ impl StoatState {
     fn remove_channel(&mut self, id: &Id) {
         let removed = self.channels.remove(id);
         self.unreads.remove(id);
-        self.channel_notifications.remove(id);
         if let Some(server) = removed
             .as_ref()
             .and_then(Channel::server)
@@ -239,7 +206,6 @@ impl StoatState {
     fn remove_server(&mut self, id: &Id) {
         self.servers.remove(id);
         self.members.remove(id);
-        self.server_notifications.remove(id);
         self.emojis.retain(
             |_, emoji| !matches!(&emoji.parent, EmojiParent::Server { id: parent } if parent == id),
         );

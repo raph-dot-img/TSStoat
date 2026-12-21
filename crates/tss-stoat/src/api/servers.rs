@@ -8,8 +8,8 @@ use crate::http::{Call, ServerAction};
 use crate::ids::{FileId, Id};
 use crate::model::{
     AuditLog, BanList, Category, Channel, Emoji, EmojiParent, FieldsMember, FieldsRole,
-    FieldsServer, Invite, Member, Members, NotificationPreference, Override, Role, Server,
-    ServerBan, SystemMessageChannels, Timestamp, VoiceInformation, Webhook, lossy_vec,
+    FieldsServer, Invite, Member, Members, Override, Role, Server, ServerBan,
+    SystemMessageChannels, Timestamp, VoiceInformation, Webhook, lossy_vec,
 };
 use crate::routes::Route;
 use secrecy::SecretString;
@@ -468,27 +468,6 @@ impl Client {
                 .query("target", query.target.as_ref())
                 .query("before", query.before.as_ref())
                 .query("limit", query.limit.map(|limit| limit.clamp(1, 100))),
-        )
-        .await
-    }
-
-    pub async fn fetch_server_notifications(&self, server: &Id) -> Result<NotificationPreference> {
-        self.get(Call::read(
-            Route::FetchServerNotifications,
-            &[server.as_str()],
-        )?)
-        .await
-    }
-
-    pub async fn set_server_notifications(
-        &self,
-        server: &Id,
-        preference: &NotificationPreference,
-        action: &HumanAction,
-    ) -> Result<()> {
-        self.run(
-            Call::write(Route::SetServerNotifications, &[server.as_str()], action)
-                .json(preference)?,
         )
         .await
     }

@@ -99,7 +99,7 @@ async fn i10_the_instance_configuration_is_checked() {
         let limits =
             r#"{"message_length":2000,"message_attachments":5,"file_upload_size_limits":{}}"#;
         format!(
-            r#"{{"revolt":"0.16.0","ws":"{ws}","features":{{
+            r#"{{"revolt":"0.16.6","ws":"{ws}","features":{{
                 "autumn":{{"enabled":true,"url":"{files}"}},"january":{{"enabled":false,"url":""}},
                 "limits":{{"global":{{"group_size":100,"message_replies":5,"message_reactions":20,"body_limit_size":1000}},
                 "new_user":{limits},"default":{limits}}}}}}}"#

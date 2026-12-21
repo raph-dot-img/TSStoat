@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use tss_stoat::media::Upload;
 use tss_stoat::model::{
     Category, Channel, Emoji, FieldsChannel, FieldsMember, FieldsRole, FieldsServer, FileTag,
-    InvitePreview, JoinedInvite, NotificationPreference, Override,
+    InvitePreview, JoinedInvite, Override,
 };
 use tss_stoat::permissions::Permissions;
 use tss_stoat::{
@@ -210,34 +210,6 @@ async fn channels_are_managed() {
         .await
         .unwrap();
     assert!(!is_slow(Some(&edited)));
-
-    pair.alice
-        .set_channel_notifications(&channel, &NotificationPreference::Mentions, &click())
-        .await
-        .unwrap();
-    pair.alice
-        .set_server_notifications(&server, &NotificationPreference::None, &click())
-        .await
-        .unwrap();
-    assert_eq!(
-        pair.alice
-            .fetch_channel_notifications(&channel)
-            .await
-            .unwrap(),
-        NotificationPreference::Mentions
-    );
-    assert_eq!(
-        pair.alice
-            .fetch_server_notifications(&server)
-            .await
-            .unwrap(),
-        NotificationPreference::None
-    );
-    let alice = Live::connect(&pair.alice).await;
-    assert_eq!(
-        alice.state.notifications(&channel),
-        Some(&NotificationPreference::Mentions)
-    );
 
     pair.alice
         .send_message(&channel, &text_message("news"), &click())

@@ -88,8 +88,6 @@ routes! {
     ClearReactions = Delete "/channels/{target}/messages/{msg}/reactions";
     FetchWebhooks = Get "/channels/{channel_id}/webhooks";
     CreateWebhook = Post "/channels/{channel_id}/webhooks";
-    FetchChannelNotifications = Get "/channels/{target}/notifications";
-    SetChannelNotifications = Put "/channels/{target}/notifications";
     CreateServer = Post "/servers/create";
     FetchServer = Get "/servers/{target}";
     DeleteServer = Delete "/servers/{target}";
@@ -113,8 +111,6 @@ routes! {
     FetchServerEmojis = Get "/servers/{target}/emojis";
     EditRoleRanks = Patch "/servers/{target}/roles/ranks";
     FetchAuditLogs = Get "/servers/{target}/audit_logs";
-    FetchServerNotifications = Get "/servers/{target}/notifications";
-    SetServerNotifications = Put "/servers/{target}/notifications";
     FetchInvite = Get "/invites/{target}";
     JoinInvite = Post "/invites/{target}";
     DeleteInvite = Delete "/invites/{target}";
@@ -212,10 +208,6 @@ impl Route {
             ("users", ..) => "users".into(),
             ("channels", Some("messages"), Method::Post) => format!("channels/{target}/post"),
             ("channels", ..) => format!("channels/{target}"),
-            ("servers", Some("members"), Method::Delete | Method::Patch)
-            | ("servers", Some("bans"), _) => {
-                format!("servers/{target}/mod")
-            }
             ("servers", ..) => format!("servers/{target}"),
             ("auth", _, Method::Delete) => "auth/delete".into(),
             ("auth", ..) => "auth".into(),
@@ -299,7 +291,7 @@ mod tests {
         assert_eq!(Route::SendMessage.bucket(&["C"]), "channels/C/post");
         assert_eq!(Route::FetchMessages.bucket(&["C"]), "channels/C");
         assert_eq!(Route::PinMessage.bucket(&["C", "M"]), "channels/C/post");
-        assert_eq!(Route::EditMember.bucket(&["S", "U"]), "servers/S/mod");
+        assert_eq!(Route::EditMember.bucket(&["S", "U"]), "servers/S");
         assert_eq!(Route::FetchDms.bucket(&[]), "users");
         assert_eq!(Route::RevokeSession.bucket(&["X"]), "auth/delete");
         assert_eq!(Route::CreateServer.bucket(&[]), "servers/create");
