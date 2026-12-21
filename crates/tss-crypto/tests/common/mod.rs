@@ -108,7 +108,8 @@ impl TestDevice {
 
     /// Loses the sessions, as after a damaged vault.
     pub fn lose_sessions(&mut self) {
-        self.store.retain(|(space, _), _| *space != "session");
+        self.store
+            .retain(|(space, _), _| *space != "signal_session");
         self.restart();
     }
 

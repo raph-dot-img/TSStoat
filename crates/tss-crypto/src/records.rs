@@ -7,20 +7,21 @@ use zeroize::Zeroizing;
 
 use crate::error::{CryptoError, Result};
 
-/// Names of the record groups. They are part of the storage format.
+/// Names of the record groups. They are part of the storage format. The prefix keeps
+/// them apart from the records of other crates.
 pub(crate) mod space {
-    pub const ACCOUNT: &str = "account";
-    pub const PEER: &str = "peer";
-    pub const SESSION: &str = "session";
-    pub const PREKEY: &str = "prekey";
-    pub const SIGNED_PREKEY: &str = "signed_prekey";
-    pub const KYBER_PREKEY: &str = "kyber_prekey";
-    pub const KYBER_SEEN: &str = "kyber_seen";
-    pub const OFFER: &str = "offer";
-    pub const USED_OFFER: &str = "used_offer";
-    pub const GROUP: &str = "group";
-    pub const SENDER_KEY: &str = "sender_key";
-    pub const SENDER_KEY_INFO: &str = "sender_key_info";
+    pub const ACCOUNT: &str = "signal_account";
+    pub const PEER: &str = "signal_peer";
+    pub const SESSION: &str = "signal_session";
+    pub const PREKEY: &str = "signal_prekey";
+    pub const SIGNED_PREKEY: &str = "signal_signed_prekey";
+    pub const KYBER_PREKEY: &str = "signal_kyber_prekey";
+    pub const KYBER_SEEN: &str = "signal_kyber_seen";
+    pub const OFFER: &str = "signal_offer";
+    pub const USED_OFFER: &str = "signal_used_offer";
+    pub const GROUP: &str = "signal_group";
+    pub const SENDER_KEY: &str = "signal_sender_key";
+    pub const SENDER_KEY_INFO: &str = "signal_sender_key_info";
 
     pub const ALL: [&str; 12] = [
         ACCOUNT,

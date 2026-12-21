@@ -61,6 +61,9 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// Names of the record groups in [`Change::space`] and [`Record::space`].
+    pub const SPACES: [&'static str; space::ALL.len()] = space::ALL;
+
     /// Makes the keys of an account that never used TSStoat. This takes a few
     /// hundred milliseconds.
     pub fn create(account: &AccountId, now: u64) -> Result<(Self, Vec<Change>)> {
@@ -194,6 +197,17 @@ impl Engine {
     /// The stored identity document of a contact.
     pub fn contact(&self, user: &StoatId) -> Result<Option<IdentityDocument>> {
         self.view(|tx| Ok(identity::pinned(tx, peer_id(tx, user)?.address())?.map(|p| p.1)))
+    }
+
+    /// The devices of a contact that can receive an encrypted message now.
+    pub fn ready_devices(&self, user: &StoatId, now: u64) -> Result<Vec<DeviceId>> {
+        let Some(document) = self.contact(user)? else {
+            return Ok(Vec::new());
+        };
+        self.view(|tx| {
+            let (ready, _) = messages::split_devices(tx, &document, now)?;
+            Ok(ready.into_iter().map(|address| address.device).collect())
+        })
     }
 
     pub fn safety_number(&self, user: &StoatId) -> Result<SafetyNumber> {
@@ -410,6 +424,21 @@ fn decrypt_from(
         groups::resend_key_to(tx, from)?;
     }
     Ok(content)
+}
+
+/// Stops the use of the active session with a device, if it is one of `sessions`. Late
+/// messages of that session are still readable.
+fn archive_session(tx: &Tx<'_>, address: Address, sessions: &[Vec<u8>]) -> Result<()> {
+    if active_base_key(tx, address)?.is_none_or(|key| !sessions.contains(&key)) {
+        return Ok(());
+    }
+    let address = address.to_signal()?;
+    let mut stores = Stores::new(tx);
+    if let Some(mut record) = block_on(stores.load_session(&address))? {
+        record.archive_current_state()?;
+        block_on(stores.store_session(&address, &record))?;
+    }
+    Ok(())
 }
 
 /// Identifies the active session with a device.

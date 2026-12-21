@@ -11,6 +11,7 @@ pub mod media;
 pub mod metadata;
 pub mod outbox;
 pub mod program;
+pub mod secure;
 pub mod session;
 mod timeline;
 mod uploads;

@@ -60,6 +60,12 @@ pub enum Event {
     IdentityChanged,
     /// The user confirmed the new key.
     NewKeyConfirmed,
+    /// The user refused the new key: the stored key stays.
+    NewKeyRefused,
+    /// A genuine encrypted message arrived, from the peer or from another device
+    /// of this account. The conversation is encrypted, even if this device does
+    /// not know why.
+    EncryptedReceived,
     /// The user asked to end the encryption, or confirmed the request of the peer.
     EndRequestedByUser,
     /// The peer asked, or confirmed, inside an encrypted message.
@@ -157,7 +163,13 @@ impl State {
             ) => Self::NeedsRekey,
             (Self::NeedsRekey, Event::AcceptanceReceived | Event::OfferAccepted) => ENCRYPTED,
 
-            (Self::KeyChanged, Event::NewKeyConfirmed) => Self::NeedsRekey,
+            (Self::KeyChanged, Event::NewKeyConfirmed | Event::NewKeyRefused) => Self::NeedsRekey,
+
+            (
+                Self::Plain | Self::OfferSent { .. } | Self::OfferReceived { .. },
+                Event::EncryptedReceived,
+            ) => Self::NeedsRekey,
+            (_, Event::EncryptedReceived) => self.clone(),
 
             _ => return Err(NotAllowed),
         })
@@ -256,6 +268,8 @@ mod tests {
             Event::NewKeyConfirmed,
             Event::EndRequestedByUser,
             Event::EndReceived,
+            Event::NewKeyRefused,
+            Event::EncryptedReceived,
         ]
     }
 
@@ -280,6 +294,8 @@ mod tests {
                 None,
                 Some(by_user),
                 Some(by_peer),
+                None,
+                Some(encrypted(end)),
             ]
         };
         let to_plain = Some(plain.clone());
@@ -289,22 +305,24 @@ mod tests {
         #[rustfmt::skip]
         let table: Vec<Vec<Option<State>>> = vec![
             // Published 3 and 7, received 3 and 7, dropped, expired, accepted,
-            // acceptance, no session, identity, confirmed, end by user, by peer.
+            // acceptance, no session, identity, confirmed, end by user, by peer,
+            // refused, encrypted message.
             vec![Some(sent(3)), Some(sent(7)), Some(received(3)), Some(received(7)), None, None,
-                 None, None, None, to_changed.clone(), None, None, None],
+                 None, None, None, to_changed.clone(), None, None, None, None, to_rekey.clone()],
             vec![None, None, Some(received(3)), Some(sent(5)), to_plain.clone(), to_plain.clone(),
-                 None, to_encrypted.clone(), None, to_changed.clone(), None, None, None],
+                 None, to_encrypted.clone(), None, to_changed.clone(), None, None, None, None,
+                 to_rekey.clone()],
             vec![Some(sent(3)), Some(received(5)), Some(received(5)), Some(received(7)),
                  to_plain.clone(), to_plain, to_encrypted.clone(), None, None, to_changed.clone(),
-                 None, None, None],
+                 None, None, None, None, to_rekey.clone()],
             encrypted_row(None, encrypted(local), encrypted(peer)),
             encrypted_row(local, encrypted(local), plain.clone()),
             encrypted_row(peer, plain, encrypted(peer)),
             vec![None, None, None, None, None, None, None, None, None, to_changed.clone(),
-                 to_rekey.clone(), None, None],
+                 to_rekey.clone(), None, None, to_rekey.clone(), to_changed.clone()],
             vec![to_rekey.clone(), to_rekey.clone(), to_rekey.clone(), to_rekey.clone(),
-                 to_rekey.clone(), to_rekey.clone(), to_encrypted.clone(), to_encrypted, to_rekey,
-                 to_changed, None, None, None],
+                 to_rekey.clone(), to_rekey.clone(), to_encrypted.clone(), to_encrypted,
+                 to_rekey.clone(), to_changed, None, None, None, None, to_rekey],
         ];
         assert_eq!(table.len(), states().len());
         for (state, row) in states().iter().zip(&table) {
