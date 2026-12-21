@@ -11,12 +11,15 @@ const SECRETS: &[(&str, &str)] = &[
     ("-----BEGIN ", "PRIVATE KEY"),
     ("-----BEGIN RSA ", "PRIVATE KEY"),
     ("-----BEGIN OPENSSH ", "PRIVATE KEY"),
-    ("AGE-SECRET-", "KEY-"),
     ("minisign encrypted ", "secret key"),
     ("minisign2 encrypted ", "secret key"),
-    ("ghp", "_"),
-    ("github", "_pat_"),
 ];
+
+/// Prefixes of keys and tokens. The documentation may name a prefix, so only a
+/// prefix with a long value after it is a secret.
+const SECRET_PREFIXES: &[(&str, &str)] =
+    &[("AGE-SECRET-", "KEY-"), ("ghp", "_"), ("github", "_pat_")];
+const SECRET_VALUE_LEN: usize = 20;
 
 /// Text that must not appear in our Rust code, tests included.
 const MARKERS: &[(&str, &str)] = &[
@@ -87,6 +90,18 @@ fn check(name: &str, text: &str) -> Vec<String> {
         if rust {
             report(MARKERS, "forbidden marker");
         }
+        for (head, tail) in SECRET_PREFIXES {
+            let value_is_long = |rest: &str| {
+                rest.bytes()
+                    .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+                    .count()
+                    >= SECRET_VALUE_LEN
+            };
+            let prefix = format!("{head}{tail}");
+            if line.split(&prefix).skip(1).any(value_is_long) {
+                problems.push(format!("{name}:{}: possible secret `{prefix}`", number + 1));
+            }
+        }
     }
 
     let crate_root = name.ends_with("src/lib.rs") || name.ends_with("src/main.rs");
@@ -141,8 +156,12 @@ mod tests {
 
     #[test]
     fn secrets_are_reported_everywhere() {
-        let text = format!("x = {}{}abc", "AGE-SECRET-", "KEY-");
-        assert_eq!(check("notes.md", &text).len(), 1);
+        let prefix = format!("{}{}", "AGE-SECRET-", "KEY-");
+        let key = format!("x = {prefix}{}", "Q".repeat(SECRET_VALUE_LEN));
+        assert_eq!(check("notes.md", &key).len(), 1);
+        assert!(check("notes.md", &format!("`{prefix}PQ-1…`")).is_empty());
+        let pem = format!("{}{}", "-----BEGIN ", "PRIVATE KEY");
+        assert_eq!(check("notes.md", &pem).len(), 1);
     }
 
     #[test]

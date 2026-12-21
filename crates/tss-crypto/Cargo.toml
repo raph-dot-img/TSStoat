@@ -17,3 +17,12 @@ futures-executor = "0.3"
 # libsignal v0.110.0 takes its random generator from rand 0.9.
 rand = "0.9"
 uuid = { version = "1", features = ["v4"] }
+# No `plugin`, `ssh` or `armor`: they are not needed, and they add attack surface.
+age = { version = "0.13", default-features = false }
+secrecy.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
