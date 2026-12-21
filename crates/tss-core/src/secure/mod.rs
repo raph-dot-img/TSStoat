@@ -25,10 +25,12 @@ use crate::conversation::{Event, NotAllowed, Privacy, Side, State};
 use crate::outbox::{self, Item, OutboxError, SharedDatabase};
 
 mod group;
+mod history;
 mod private;
 mod receive;
 
 pub use group::{GroupStatus, Member};
+pub use history::{Line, LineBody, Period, lines, note_delivery};
 pub use private::Sent;
 pub use receive::Incoming;
 
@@ -143,6 +145,9 @@ struct StoredConversation {
     timer_s: u32,
     own_offer: Option<OwnOffer>,
     elsewhere: Option<Elsewhere>,
+    periods: Vec<Period>,
+    /// Newest TSStoat message of this channel.
+    latest: Option<Id>,
     /// Newest Stoat message with an offer of the peer. An older one is a replay.
     last_offer: Option<Id>,
     group: Group,
@@ -210,6 +215,8 @@ impl StoredConversation {
             timer_s: 0,
             own_offer: None,
             elsewhere: None,
+            periods: Vec::new(),
+            latest: None,
             last_offer: None,
             group: Group::default(),
         }
@@ -226,6 +233,32 @@ impl StoredConversation {
     fn notice(&mut self, event: Event) {
         if let Ok(next) = self.state.next(event) {
             self.state = next;
+        }
+    }
+
+    /// Notes a message of TSStoat that Stoat has, and where the encryption starts or
+    /// ends. Call it after the change of the state.
+    fn track(&mut self, message: &Id) {
+        if self.latest.as_ref().is_none_or(|latest| latest < message) {
+            self.latest = Some(message.clone());
+        }
+        if self.state == State::Plain
+            && let Some(period) = self.periods.last_mut()
+        {
+            period.end.get_or_insert_with(|| message.clone());
+        }
+        self.start_period();
+    }
+
+    /// The encryption starts at the newest message that made it possible.
+    fn start_period(&mut self) {
+        let open = self.periods.last().is_some_and(|p| p.end.is_none());
+        let encrypted = matches!(self.state, State::Encrypted { .. } | State::NeedsRekey);
+        if encrypted
+            && !open
+            && let Some(start) = self.latest.clone()
+        {
+            self.periods.push(Period { start, end: None });
         }
     }
 
@@ -384,27 +417,8 @@ impl Secure {
         self.commit(|batch| put_conversation(batch, channel, &stored))
     }
 
-    /// The decrypted messages of a channel, in the order of Stoat. The ones that wait
-    /// in the outbox are last.
-    /// Edits and reactions are separate messages.
-    pub fn messages(&self, channel: &Id) -> Result<Vec<SecureMessage>> {
-        let entries = lock(&self.database).group(MESSAGES, channel.as_str().as_bytes())?;
-        let mut messages = Vec::with_capacity(entries.len());
-        for entry in entries {
-            messages.push(open_message(&from_json(&entry?.value)?)?);
-        }
-        messages.sort_by(|a: &SecureMessage, b| {
-            let waiting = |m: &SecureMessage| (m.stoat_id.is_none(), m.content.sent_ms);
-            match (&a.stoat_id, &b.stoat_id) {
-                (Some(a), Some(b)) => a.cmp(b),
-                _ => waiting(a).cmp(&waiting(b)),
-            }
-        });
-        Ok(messages)
-    }
-
-    /// Stoat has a message of the outbox. Call it after each delivery. If a crash
-    /// prevents it, [`Secure::receive`] does the same when the message comes back
+    /// Stoat has a message of the outbox. [`Secure::apply_deliveries`] calls it. If a
+    /// crash prevents it, [`Secure::receive`] does the same when the message comes back
     /// in the history.
     pub fn delivered(&mut self, nonce: &Nonce, message: &Id, now: u64) -> Result<()> {
         let key = nonce.as_str().as_bytes();
@@ -412,14 +426,21 @@ impl Secure {
             return Ok(());
         };
         match &outgoing.what {
-            Sealed::Acceptance => self.commit(|batch| {
-                batch.delete(OUTGOING, key);
-                Ok(())
-            }),
-            Sealed::Message { key: message_key } => {
-                let stored = self.read::<StoredMessage>(MESSAGES, message_key)?;
+            Sealed::Acceptance => {
+                let mut stored = self.load(&outgoing.channel)?.ok_or(SecureError::Damaged)?;
+                stored.track(message);
                 self.commit(|batch| {
                     batch.delete(OUTGOING, key);
+                    put_conversation(batch, &outgoing.channel, &stored)
+                })
+            }
+            Sealed::Message { key: message_key } => {
+                let stored = self.read::<StoredMessage>(MESSAGES, message_key)?;
+                let mut conversation = self.load(&outgoing.channel)?.ok_or(SecureError::Damaged)?;
+                conversation.track(message);
+                self.commit(|batch| {
+                    batch.delete(OUTGOING, key);
+                    put_conversation(batch, &outgoing.channel, &conversation)?;
                     if let Some(mut stored) = stored {
                         stored.stoat_id = Some(message.clone());
                         put_message(batch, &outgoing.channel, message_key, &stored)?;
@@ -433,6 +454,7 @@ impl Secure {
                     offer.published = true;
                     stored.notice(Event::OfferPublished(message.clone()));
                 }
+                stored.track(message);
                 self.settle(&outgoing.channel, stored, now, |batch| {
                     batch.delete(OUTGOING, key);
                     Ok(())

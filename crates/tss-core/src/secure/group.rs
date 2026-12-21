@@ -254,6 +254,7 @@ impl Secure {
             _ => return Ok(()),
         };
         stored.apply(event)?;
+        stored.start_period();
         self.commit(|batch| put_conversation(batch, channel, &stored))
     }
 }

@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex};
 use secrecy::SecretString;
 use tss_core::conversation::{Privacy, Side, State};
 use tss_core::outbox::{self, Item, SharedDatabase};
-use tss_core::secure::{Click, ContactTrust, Incoming, Kind, Secure, SecureError};
+use tss_core::secure::{
+    Click, ContactTrust, Incoming, Kind, LineBody, Secure, SecureError, lines, note_delivery,
+};
 use tss_crypto::wire::{Body, Envelope};
 use tss_crypto::{CryptoError, Draft, LinkRequest};
 use tss_stoat::{HumanAction, Id};
@@ -151,6 +153,28 @@ impl Device {
     }
 }
 
+/// Edits of other members and edits of control messages change nothing.
+#[test]
+fn i6_only_the_author_edits_a_text() {
+    let (mut alice, mut bob, mut channel) = private_pair();
+    connect(&mut alice, &mut bob, &mut channel);
+    let item = bob.send("original").unwrap();
+    channel.publish(&mut bob, &item);
+    let original = bob.secure.messages(&self::channel()).unwrap().remove(0);
+    let mut forged = original.clone();
+    forged.content.sender.user = alice.user.as_str().parse().unwrap();
+    forged.content.logical_id.0[0] ^= 1;
+    forged.content.body = Body::Edit {
+        target: original.content.logical_id,
+        text: "forged".into(),
+    };
+    let shown = lines(&[original.clone(), forged.clone()]).unwrap();
+    assert_eq!(shown[0].body, LineBody::Text("original".into()));
+    forged.content.sender = original.content.sender.clone();
+    let shown = lines(&[forged, original]).unwrap();
+    assert_eq!(shown[0].body, LineBody::Text("forged".into()));
+}
+
 /// A channel of the server.
 #[derive(Default)]
 struct Channel(Vec<(Id, Id, Vec<u8>)>);
@@ -170,10 +194,10 @@ impl Channel {
         let number = self.accept(from, item);
         let mut batch = Batch::new();
         item.remove(&mut batch);
+        note_delivery(&item.nonce, &message_id(number), &mut batch);
         from.database.lock().unwrap().commit(&batch).unwrap();
-        from.secure
-            .delivered(&item.nonce, &message_id(number), from.now)
-            .unwrap();
+        from.restart();
+        from.secure.apply_deliveries(from.now).unwrap();
         number
     }
 
@@ -491,6 +515,10 @@ fn both_sides_end_the_encryption() {
         end: Some(Side::Peer),
     };
     assert_eq!(bob.state(), asked);
+    let start = bob.secure.periods(&self::channel()).unwrap();
+    assert_eq!(start, alice.secure.periods(&self::channel()).unwrap());
+    // The acceptance is the second message.
+    assert_eq!((&start[0].start, &start[0].end), (&message_id(1), &None));
     let item = end(&mut bob);
     assert_eq!(bob.state(), State::Plain);
     let number = channel.publish(&mut bob, &item);
@@ -500,9 +528,15 @@ fn both_sides_end_the_encryption() {
     channel.show(&mut alice, number);
     assert_eq!(alice.state(), State::Plain);
     assert_eq!(alice.privacy(), Privacy::Clear);
+    for device in [&alice, &bob] {
+        let periods = device.secure.periods(&self::channel()).unwrap();
+        assert_eq!(periods.len(), 1);
+        assert_eq!(periods[0].end, Some(message_id(number)));
+    }
     // It can start again.
     connect(&mut bob, &mut alice, &mut channel);
     assert_eq!(alice.state(), ENCRYPTED);
+    assert_eq!(alice.secure.periods(&self::channel()).unwrap().len(), 2);
 }
 
 #[test]
@@ -645,6 +679,37 @@ fn edits_and_timers() {
     let item = bob.send_draft(edit(own)).unwrap();
     let number = channel.publish(&mut bob, &item);
     assert_eq!(channel.read(&mut alice, number), "edit");
+    for emoji in ["a", "b"] {
+        let react = |body| Draft::new(body);
+        let target = own;
+        let emoji = emoji.to_owned();
+        let add = react(Body::Reaction {
+            target,
+            emoji: emoji.clone(),
+        });
+        let item = alice.send_draft(add).unwrap();
+        let number = channel.publish(&mut alice, &item);
+        channel.show(&mut bob, number);
+        if emoji == "b" {
+            let item = alice
+                .send_draft(react(Body::ReactionRemoval { target, emoji }))
+                .unwrap();
+            let number = channel.publish(&mut alice, &item);
+            channel.show(&mut bob, number);
+        }
+    }
+    let line = bob.secure.line(&self::channel(), own).unwrap();
+    assert_eq!(line.len(), 1);
+    assert!(line[0].edited);
+    assert_eq!(line[0].body, LineBody::Text("corrected".into()));
+    let reactions: Vec<_> = line[0].reactions.iter().collect();
+    let by_alice = BTreeSet::from([alice.user.clone()]);
+    assert_eq!(reactions, [(&"a".to_owned(), &by_alice)]);
+    let all = bob.secure.all_messages().unwrap();
+    assert_eq!(
+        all[&self::channel()],
+        bob.secure.messages(&self::channel()).unwrap()
+    );
     // Alice cannot edit the message of Bob, nor a control message.
     let control = alice.secure.messages(&self::channel()).unwrap();
     let control = control
@@ -657,6 +722,12 @@ fn edits_and_timers() {
             Err(SecureError::NotEditable)
         ));
     }
+    let author = bob.user.clone();
+    bob.secure
+        .forget_line(&self::channel(), &author, own)
+        .unwrap();
+    assert!(bob.secure.line(&self::channel(), own).unwrap().is_empty());
+    assert_eq!(bob.history().len(), 1, "the change of the timer");
 }
 
 #[test]

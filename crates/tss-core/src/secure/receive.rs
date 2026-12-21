@@ -172,6 +172,7 @@ impl Secure {
                         stored.notice(Event::AcceptanceReceived);
                         stored.own_offer = None;
                         stored.ended = false;
+                        stored.track(message);
                         incoming = Some(Incoming::Accepted {
                             identity: identity.clone(),
                         });
@@ -189,6 +190,7 @@ impl Secure {
                     return Ok(());
                 }
                 apply_content(&mut stored, content, author == &me);
+                stored.track(message);
                 put_conversation(batch, channel, &stored)?;
                 // The identity document is large, and it is stored elsewhere.
                 let mut content = content.clone();
@@ -269,6 +271,7 @@ impl Secure {
             expires_ms: info.expires_ms,
             offer: offer.encode(),
         };
+        stored.track(message);
         let key = match is_group {
             true => group_offer_key(channel, author, new.device),
             false => private_offer_key(channel),
