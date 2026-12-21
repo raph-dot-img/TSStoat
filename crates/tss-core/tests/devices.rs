@@ -10,8 +10,7 @@ use secrecy::SecretString;
 use tss_core::conversation::{Privacy, State};
 use tss_core::outbox::{Item, SharedDatabase};
 use tss_core::secure::devices::{
-    DeviceError, Imported, Login, Removal, check_data, finish_device_link, import_backup,
-    inspect_backup, inspect_link_package,
+    DeviceError, Removal, check_data, inspect_backup, inspect_link_package,
 };
 use tss_core::secure::{Click, ContactTrust, Incoming, Kind, Secure};
 use tss_crypto::passphrase::WorkFactor;
@@ -19,6 +18,7 @@ use tss_crypto::wire::{Body, SignedArchive, signing};
 use tss_crypto::{BackupError, BackupTrust, Draft, Engine, LinkRequest, minisign, open_backup};
 use tss_stoat::{HumanAction, Id};
 use tss_store::{Profile, Space};
+use zeroize::Zeroizing;
 
 const NOW: u64 = 1_798_000_000_000;
 const HOST: &str = "stoat.test";
@@ -42,13 +42,6 @@ fn channel() -> Id {
 
 fn words() -> SecretString {
     SecretString::from(WORDS)
-}
-
-fn login(user: &Id) -> Login<'_> {
-    Login {
-        instance: HOST,
-        user,
-    }
 }
 
 fn empty_database() -> (tempfile::TempDir, SharedDatabase) {
@@ -77,21 +70,19 @@ impl Device {
         }
     }
 
-    /// A new installation that opens what the import saved.
+    /// A new installation, with keys that never served, that imports a file and
+    /// starts again.
     fn import(
         user: &Id,
-        import: impl FnOnce(SharedDatabase) -> Result<Imported, DeviceError>,
+        import: impl FnOnce(&mut Secure) -> Result<Zeroizing<Vec<u8>>, DeviceError>,
     ) -> Self {
-        let (directory, database) = empty_database();
-        let imported = import(database.clone()).unwrap();
-        assert_eq!(imported.settings[..], b"settings"[..]);
-        drop(imported.secure);
-        Self {
-            secure: Secure::open(database.clone(), HOST, user).unwrap(),
-            database,
-            user: user.clone(),
-            _directory: directory,
-        }
+        let mut device = Self::new(user);
+        let settings = import(&mut device.secure).unwrap();
+        assert_eq!(settings[..], b"settings"[..]);
+        let before = device.secure.engine().own_identity().unwrap();
+        device.secure = Secure::open(device.database.clone(), HOST, user).unwrap();
+        assert_eq!(device.secure.engine().own_identity().unwrap(), before);
+        device
     }
 
     fn backup(&self) -> Vec<u8> {
@@ -102,8 +93,8 @@ impl Device {
 
     fn restore(&self, now: u64) -> Self {
         let file = self.backup();
-        Self::import(&self.user, |database| {
-            import_backup(database, login(&self.user), &file, &words(), false, now)
+        Self::import(&self.user, |new| {
+            new.import_backup(&file, &words(), false, now)
         })
     }
 
@@ -115,16 +106,8 @@ impl Device {
             .unwrap();
         let summary = inspect_link_package(&request, &package, NOW).unwrap();
         assert_eq!(summary.fingerprint, fingerprint);
-        let user = self.user.clone();
-        Self::import(&user, |database| {
-            finish_device_link(
-                database,
-                login(&user),
-                &request,
-                &package,
-                &fingerprint,
-                NOW,
-            )
+        Self::import(&self.user, |new| {
+            new.finish_device_link(&request, &package, &fingerprint, NOW)
         })
     }
 
@@ -415,15 +398,12 @@ fn i12_a_backup_of_an_unknown_key_is_not_called_authentic() {
 }
 
 #[test]
-fn an_import_checks_everything_and_replaces_nothing() {
-    let (mut old, bob, _) = pair();
+fn an_import_checks_everything_and_keeps_used_keys() {
+    let (mut old, mut bob, _) = pair();
     let file = old.backup();
-    let summary = inspect_backup(&file, &words(), Some(&old.secure), NOW).unwrap();
-    assert_eq!(summary.trust, BackupTrust::KnownKey);
     let inspect = |known: &Device| inspect_backup(&file, &words(), Some(&known.secure), NOW);
+    assert_eq!(inspect(&old).unwrap().trust, BackupTrust::KnownKey);
     assert!(matches!(inspect(&bob), Err(DeviceError::AnotherAccount)));
-    let forger = Device::new(&alice());
-    assert!(matches!(inspect(&forger), Err(DeviceError::AnotherKey)));
 
     let weak = SecretString::from("password");
     assert!(matches!(
@@ -431,31 +411,28 @@ fn an_import_checks_everything_and_replaces_nothing() {
         Err(DeviceError::Backup(BackupError::Weak(_)))
     ));
 
-    let import = |database, login, words: &str| {
+    let import = |device: &mut Device, words: &str| {
         let words = SecretString::from(words);
-        import_backup(database, login, &file, &words, false, NOW).map(drop)
+        device
+            .secure
+            .import_backup(&file, &words, false, NOW)
+            .map(drop)
     };
-    let (_directory, database) = empty_database();
-    let (own, other) = (alice(), self::bob());
-    let other_host = Login {
-        instance: "other.test",
-        user: &own,
-    };
-    for wrong in [login(&other), other_host] {
-        assert!(matches!(
-            import(database.clone(), wrong, WORDS),
-            Err(DeviceError::AnotherAccount)
-        ));
-    }
     assert!(matches!(
-        import(database.clone(), login(&own), "wrong"),
+        import(&mut bob, WORDS),
+        Err(DeviceError::AnotherAccount)
+    ));
+    assert!(matches!(import(&mut old, WORDS), Err(DeviceError::InUse)));
+
+    let mut new = Device::new(&alice());
+    let first_key = new.secure.engine().account_fingerprint().unwrap();
+    // The new keys prove nothing about the account.
+    let trust = inspect(&new).unwrap().trust;
+    assert_eq!(trust, BackupTrust::SelfConsistentOnly);
+    assert!(matches!(
+        import(&mut new, "wrong"),
         Err(DeviceError::Backup(_))
     ));
-    assert!(matches!(
-        import(old.database.clone(), login(&own), WORDS),
-        Err(DeviceError::HasKeys)
-    ));
-
     let request = LinkRequest::new();
     let package = old
         .secure
@@ -463,18 +440,80 @@ fn an_import_checks_everything_and_replaces_nothing() {
     let (package, _) = package.unwrap();
     let digits = "0".repeat(30);
     assert!(matches!(
-        finish_device_link(
-            database.clone(),
-            login(&own),
-            &request,
-            &package,
-            &digits,
-            NOW
-        ),
+        new.secure
+            .finish_device_link(&request, &package, &digits, NOW),
         Err(DeviceError::Fingerprint)
     ));
-    assert!(!Secure::exists(&database).unwrap());
-    import(database.clone(), login(&own), WORDS).unwrap();
+    // The errors changed nothing.
+    assert_eq!(
+        new.secure.engine().account_fingerprint().unwrap(),
+        first_key
+    );
+    import(&mut new, WORDS).unwrap();
+    assert_eq!(
+        new.secure.engine().account_fingerprint().unwrap(),
+        old.secure.engine().account_fingerprint().unwrap()
+    );
+    assert!(matches!(import(&mut new, WORDS), Err(DeviceError::InUse)));
+}
+
+#[test]
+fn only_a_device_that_published_nothing_is_unused() {
+    let unused = |device: &Device| device.secure.is_unused().unwrap();
+    let (mut from, mut to) = (Device::new(&alice()), Device::new(&bob()));
+    let mut channel = Channel::default();
+    assert!(unused(&from) && unused(&to));
+    let peer = to.user.clone();
+    let offer = from
+        .click(NOW, |secure, click| secure.offer_private(click, &peer))
+        .unwrap();
+    assert!(!unused(&from), "the offer can leave at any time");
+    let message = channel.publish(&mut from, &offer, NOW);
+    // To receive or to decline is not to publish.
+    show(&mut to, &from.user, &message, &offer, NOW);
+    assert!(unused(&to));
+    // An offer still counts after its end.
+    from.secure.expire(NOW + 60 * 86_400_000).unwrap();
+    assert_eq!(from.state(), State::Plain);
+    assert!(!unused(&from));
+    to.click(NOW, |secure, click| secure.accept_offer(click, &message))
+        .unwrap();
+    assert!(!unused(&to));
+}
+
+#[test]
+fn an_import_leaves_nothing_of_the_first_keys() {
+    let (old, mut bob, mut channel) = pair();
+    let mut new = Device::new(&alice());
+    // Bob writes to the new installation before the import, and Alice has the
+    // contact in both places.
+    let peer = new.user.clone();
+    let offer = bob
+        .click(NOW, |secure, click| secure.offer_private(click, &peer))
+        .unwrap();
+    let message = channel.publish(&mut bob, &offer, NOW);
+    show(&mut new, &bob.user, &message, &offer, NOW);
+    let first = new.engine_records();
+    new.secure
+        .import_backup(&old.backup(), &words(), false, NOW + 1)
+        .unwrap();
+    new.secure = Secure::open(new.database.clone(), HOST, &new.user).unwrap();
+    let account = |records: &[(&str, Vec<u8>)]| {
+        let mut found = records
+            .iter()
+            .filter(|(space, _)| *space == "signal_account");
+        found.next().unwrap().1.clone()
+    };
+    let now = new.engine_records();
+    assert_ne!(account(&now), account(&first));
+    assert!(one_time(now).is_empty());
+    let conversation = new.secure.conversation(&self::channel()).unwrap().unwrap();
+    assert_eq!(conversation.state, State::NeedsRekey);
+    assert_eq!(conversation.offer, None);
+    assert_eq!(new.texts(), ["one", "two"]);
+    let trust = new.secure.contact_trust(&bob.user).unwrap();
+    assert_eq!(trust, ContactTrust::Verified);
+    connect(&mut new, &mut bob, &mut channel, NOW + 1);
 }
 
 #[test]
