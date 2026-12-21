@@ -16,14 +16,17 @@ bytes = "1"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+secrecy.workspace = true
+getrandom.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing.workspace = true
+tss-ipc.workspace = true
 tss-stoat.workspace = true
 tss-store.workspace = true
 tss-wire.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
-secrecy.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tss-mock.workspace = true

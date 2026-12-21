@@ -3,7 +3,7 @@
 Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
 - **Current phase: 6.** Phases 0 to 5 are finished.
-- **Next action:** `tss-core`: session, synchronisation, history, `Backend` trait, image metadata (SPEC 7.6).
+- **Next action:** `tss-core`: history, sending orders, events for each object, `Backend` trait, image metadata (SPEC 7.6).
 
 | Phase | State | Evidence |
 |---|---|---|
@@ -13,7 +13,7 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 | 3 | done | `cargo test -p tss-crypto -p tss-wire`. Line coverage 97 %. The independent review found 0 critical, 1 high, 6 medium and 8 low problems. All are corrected (commits `1e468d3`, `adcf9a7`), with regression tests. 500-device groups are checked by size only |
 | 4 | done | `cargo test -p tss-stoat`: MFA login, synchronisation and clear sending against `tss-mock` |
 | 5 | done | `cargo test -p tss-web`: 21 attack tests. The review and its corrections are merged (ADR 0204) |
-| 6 | the interface is merged, with 23 Chromium scenarios on a demonstration backend. The real backend is missing: `tss-core` only has the conversation states and the outbox | `cargo test -p tss-core` |
+| 6 | the interface is merged, with 23 Chromium scenarios on a demonstration backend. `tss-core` has the conversation states, the outbox and the session (vault, sign-in, MFA, automatic lock, reconnection). The history, the sending orders and the `Backend` trait are missing | `cargo test -p tss-core` |
 | 7 to 11 | not started in `main` | |
 
 ## What verify does not cover yet

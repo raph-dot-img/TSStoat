@@ -1,7 +1,6 @@
 //! The outbox against the simulated server, with failures at each step.
 #![allow(clippy::unwrap_used)]
 
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use secrecy::SecretString;
@@ -57,7 +56,7 @@ async fn world() -> World {
         mock,
         client,
         channel,
-        database: Arc::new(Mutex::new(database)),
+        database: SharedDatabase::new(database),
         base,
     }
 }
@@ -96,7 +95,9 @@ impl World {
     fn store(&self, item: &Item) {
         let mut batch = Batch::new();
         item.save(&mut batch).unwrap();
-        self.database.lock().unwrap().commit(&batch).unwrap();
+        self.database
+            .run(|database| Ok(database.commit(&batch)?))
+            .unwrap();
     }
 
     async fn deliver(&self, nonce: &Nonce, privacy: Privacy) -> Result<Outcome, OutboxError> {
@@ -116,7 +117,10 @@ impl World {
         match self.deliver(nonce, privacy).await.unwrap() {
             Outcome::Kept(status, _) => {
                 assert_eq!(
-                    load(&self.database.lock().unwrap(), nonce).unwrap().status,
+                    self.database
+                        .run(|database| load(database, nonce))
+                        .unwrap()
+                        .status,
                     status
                 );
                 status
@@ -130,14 +134,15 @@ impl World {
             panic!("not delivered")
         };
         // The item leaves, and the history gets its line, together.
-        let database = self.database.lock().unwrap();
-        assert!(matches!(load(&database, nonce), Err(OutboxError::Missing)));
-        assert!(
-            database
-                .get(HISTORY, message.id.as_str().as_bytes())
-                .unwrap()
-                .is_some()
-        );
+        assert!(matches!(
+            self.database.run(|database| load(database, nonce)),
+            Err(OutboxError::Missing)
+        ));
+        let key = message.id.as_str().as_bytes();
+        let line = self
+            .database
+            .run(|database| Ok(database.get(HISTORY, key)?));
+        assert!(line.unwrap().is_some());
         message.content.unwrap().into_string()
     }
 
@@ -212,28 +217,26 @@ async fn i8_a_crash_after_the_send_is_repaired_at_the_next_start() {
     let mut batch = Batch::new();
     batch.put(RATCHET, b"session", b"after");
     item.save(&mut batch).unwrap();
-    world.database.lock().unwrap().commit(&batch).unwrap();
+    world
+        .database
+        .run(|database| Ok(database.commit(&batch)?))
+        .unwrap();
 
     world.mock.fail_next(SEND, Fault::LostAnswer);
     world.kept(&item.nonce, Privacy::Encrypted).await;
 
-    let closed = std::mem::replace(
-        &mut world.database,
-        Arc::new(Mutex::new(
-            Profile::open(world.base.path(), "other")
-                .unwrap()
-                .create(&SecretString::from(PASSPHRASE))
-                .unwrap(),
-        )),
-    );
-    drop(closed);
+    world.database.close();
+    assert!(matches!(
+        world.deliver(&item.nonce, Privacy::Encrypted).await,
+        Err(OutboxError::Closed)
+    ));
     let reopened = Profile::open(world.base.path(), "a")
         .unwrap()
         .unlock(&SecretString::from(PASSPHRASE))
         .unwrap();
-    world.database = Arc::new(Mutex::new(reopened));
+    world.database = SharedDatabase::new(reopened);
 
-    let waiting = load_all(&world.database.lock().unwrap()).unwrap();
+    let waiting = world.database.run(|database| load_all(database)).unwrap();
     assert_eq!(waiting.len(), 1);
     assert_eq!(waiting[0].nonce, item.nonce);
     world.delivered(&item.nonce, Privacy::Encrypted).await;

@@ -22,8 +22,31 @@ use crate::conversation::{PlaintextOutbound, Privacy};
 
 pub const SPACE: Space = Space::new("outbox");
 
-/// The database, shared by the tasks of the program.
-pub type SharedDatabase = Arc<Mutex<Database>>;
+/// The database, shared by the tasks of the program. [`SharedDatabase::close`]
+/// erases its keys even if a task still holds a copy of this handle.
+#[derive(Clone)]
+pub struct SharedDatabase(Arc<Mutex<Option<Database>>>);
+
+impl SharedDatabase {
+    #[must_use]
+    pub fn new(database: Database) -> Self {
+        Self(Arc::new(Mutex::new(Some(database))))
+    }
+
+    /// Waits for the current job, then closes the database. Later jobs answer
+    /// [`OutboxError::Closed`].
+    pub fn close(&self) {
+        // A panic cannot leave half a transaction: SQLite rolls it back.
+        drop(self.0.lock().unwrap_or_else(PoisonError::into_inner).take());
+    }
+
+    /// Runs a short job on this thread. It blocks: in asynchronous code, use
+    /// [`with_database`].
+    pub fn run<T>(&self, job: impl FnOnce(&mut Database) -> Result<T>) -> Result<T> {
+        let mut database = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        job(database.as_mut().ok_or(OutboxError::Closed)?)
+    }
+}
 
 /// A request to send one message in one channel.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +119,8 @@ pub enum OutboxError {
     /// The conversation is no longer in clear text (I3).
     #[error("this clear message can no longer be sent: the conversation is not in clear text")]
     NoLongerClear,
+    #[error("the vault is locked")]
+    Closed,
     #[error("the background task stopped")]
     Stopped,
 }
@@ -390,11 +415,8 @@ pub async fn with_database<T: Send + 'static>(
     database: &SharedDatabase,
     job: impl FnOnce(&mut Database) -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    let database = Arc::clone(database);
-    tokio::task::spawn_blocking(move || {
-        // A panic cannot leave half a transaction: SQLite rolls it back.
-        job(&mut database.lock().unwrap_or_else(PoisonError::into_inner))
-    })
-    .await
-    .map_err(|_| OutboxError::Stopped)?
+    let database = database.clone();
+    tokio::task::spawn_blocking(move || database.run(job))
+        .await
+        .map_err(|_| OutboxError::Stopped)?
 }

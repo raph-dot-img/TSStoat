@@ -4,4 +4,8 @@
 #![forbid(unsafe_code)]
 
 pub mod conversation;
+mod error;
 pub mod outbox;
+pub mod session;
+
+pub use error::api_error;
