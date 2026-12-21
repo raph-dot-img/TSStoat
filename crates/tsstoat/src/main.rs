@@ -2,8 +2,21 @@
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;
-use tsstoat::cli::{self, Action};
-use tsstoat::hardening;
+use std::sync::Arc;
+use tss_store::Profile;
+use tsstoat::backend::RealBackend;
+use tsstoat::cli::{self, Action, Options};
+use tsstoat::{hardening, paths, run};
+
+#[tokio::main]
+async fn start(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
+    let base = paths::base_directory().ok_or("the system gives no directory for the data")?;
+    let profile = Profile::open(&base, &options.profile)?;
+    let directory = profile.directory().to_owned();
+    let backend = RealBackend::new(profile, &options.profile);
+    run::run(Arc::new(backend), &directory, options).await?;
+    Ok(())
+}
 
 fn main() -> ExitCode {
     // Before anything that can hold a secret.
@@ -25,10 +38,13 @@ fn main() -> ExitCode {
             println!("{}", cli::USAGE);
             ExitCode::SUCCESS
         }
-        Some(Action::Run(_)) => {
-            eprintln!("this development build cannot start the interface yet");
-            ExitCode::FAILURE
-        }
+        Some(Action::Run(options)) => match start(&options) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("tsstoat: {error}");
+                ExitCode::FAILURE
+            }
+        },
         None => {
             eprintln!("{}", cli::USAGE);
             ExitCode::from(2)

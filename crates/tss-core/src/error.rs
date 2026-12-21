@@ -25,7 +25,7 @@ pub(crate) fn outbox_error(error: &OutboxError) -> ApiError {
     match error {
         OutboxError::Store(error) => store_error(error),
         OutboxError::Stoat(error) => views::error(error),
-        OutboxError::Missing => ErrorCode::NotFound.into(),
+        OutboxError::Missing | OutboxError::FileLost => ErrorCode::NotFound.into(),
         OutboxError::NoLongerClear => ErrorCode::PrivacyMismatch.into(),
         OutboxError::Closed => ErrorCode::Locked.into(),
         OutboxError::Damaged | OutboxError::Stopped => ErrorCode::Internal.into(),

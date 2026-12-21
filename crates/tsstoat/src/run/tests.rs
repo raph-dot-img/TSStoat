@@ -128,6 +128,8 @@ fn address(text: &str) -> Option<String> {
 /// Uses the one-time address as the page does.
 async fn exchange(address: &str) -> u16 {
     let (origin, token) = address.split_once("/#").unwrap();
+    // `tss-stoat` builds reqwest without a default provider.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     client
         .post(format!("{origin}{}", paths::SESSION))

@@ -5186,14 +5186,21 @@ name = "tsstoat"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "futures-util",
  "open",
  "reqwest",
  "rustix",
+ "rustls",
  "serde_json",
  "tempfile",
  "tokio",
  "tokio-stream",
+ "tokio-tungstenite 0.29.0",
+ "tss-core",
  "tss-ipc",
+ "tss-mock",
+ "tss-stoat",
+ "tss-store",
  "tss-web",
 ]
 

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use tss_ipc::{
     ApiError, AppStatus, Command, Connection, ErrorCode, Event, Feature, LoginOutcome, MfaMethod,
     MfaTicketRef, PassphraseStrength, Phase, Reply, SecretInput, Settings,
@@ -21,8 +21,10 @@ use tss_store::{Batch, Database, Profile, Space};
 use zeroize::Zeroizing;
 
 use crate::error::{outbox_error, store_error};
-use crate::views::error as api_error;
+use crate::live::{Link, Live};
 use crate::outbox::{SharedDatabase, with_database};
+use crate::uploads::Uploads;
+use crate::views::error as api_error;
 
 const SPACE: Space = Space::new("program");
 const SETTINGS: &[u8] = b"settings";
@@ -43,6 +45,8 @@ type Result<T> = std::result::Result<T, ApiError>;
 #[derive(Clone, Debug)]
 pub struct Config {
     pub profile_name: String,
+    /// Address that the sign-in form proposes.
+    pub default_instance: String,
     pub version: String,
     pub features: Vec<Feature>,
     pub client: ClientConfig,
@@ -62,7 +66,10 @@ pub struct Sessions {
 /// Everything that exists only while the vault is open.
 pub struct Open {
     pub(crate) database: SharedDatabase,
-    settings: Mutex<Settings>,
+    pub(crate) settings: Mutex<Settings>,
+    uploads: Mutex<Uploads>,
+    /// Work for the signed-in account. It stops with the session.
+    tasks: Mutex<JoinSet<()>>,
     activity: Mutex<Activity>,
     tickets: Mutex<HashMap<MfaTicketRef, PendingLogin>>,
     online: Mutex<Option<Online>>,
@@ -76,15 +83,8 @@ struct PendingLogin {
 
 /// A stored account, and its connection.
 struct Online {
-    /// Absent until the instance has answered once.
     link: Arc<Mutex<Link>>,
     task: JoinHandle<()>,
-}
-
-struct Link {
-    client: Option<Client>,
-    state: StoatState,
-    connection: Connection,
 }
 
 #[derive(Clone, Copy)]
@@ -105,9 +105,11 @@ struct Owner {
 struct Account {
     owner: Owner,
     token: Zeroizing<String>,
+    /// Name of the session on the instance. Unknown for a pasted token.
+    session: Option<Id>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -151,7 +153,18 @@ fn put<T: Serialize>(batch: &mut Batch, key: &[u8], value: &T) -> Result<()> {
 }
 
 impl Open {
-    async fn commit(&self, batch: Batch) -> Result<()> {
+    pub(crate) fn uploads(&self) -> MutexGuard<'_, Uploads> {
+        lock(&self.uploads)
+    }
+
+    pub(crate) fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
+        let mut tasks = lock(&self.tasks);
+        // Forgets the ones that are finished.
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn(task);
+    }
+
+    pub(crate) async fn commit(&self, batch: Batch) -> Result<()> {
         with_database(&self.database, move |database| Ok(database.commit(&batch)?))
             .await
             .map_err(|error| outbox_error(&error))
@@ -179,11 +192,12 @@ impl Open {
     fn disconnect(&self) {
         if let Some(online) = lock(&self.online).take() {
             online.task.abort();
-            // A task that is still running finds nothing to use.
-            let mut link = lock(&online.link);
-            link.client = None;
-            link.state = StoatState::new(Id::system());
+            // A task that is still running finds nothing to use, and nothing
+            // more goes to the page.
+            lock(&online.link).close();
+            lock(&self.tasks).abort_all();
         }
+        self.uploads().clear();
     }
 }
 
@@ -239,6 +253,19 @@ impl Sessions {
         Ok(job(&link.state, link.connection))
     }
 
+    /// The signed-in account.
+    pub(crate) fn live(self: &Arc<Self>) -> Result<Live> {
+        let open = self.open()?;
+        let online = lock(&open.online);
+        let link = Arc::clone(&online.as_ref().ok_or(ErrorCode::NotLoggedIn)?.link);
+        drop(online);
+        Ok(Live {
+            sessions: Arc::clone(self),
+            open,
+            link,
+        })
+    }
+
     pub fn status(&self) -> Result<AppStatus> {
         let phase = match &*lock(&self.vault) {
             Some(open) if lock(&open.online).is_some() => Phase::Ready,
@@ -250,7 +277,7 @@ impl Sessions {
             phase,
             profile: self.config.profile_name.clone(),
             version: self.config.version.clone(),
-            default_instance: ApiUrl::OFFICIAL.to_owned(),
+            default_instance: self.config.default_instance.clone(),
             features: self.config.features.iter().copied().collect(),
             // The local server knows this value and sets it.
             unlock_wait_ms: 0,
@@ -350,7 +377,7 @@ impl Sessions {
                     true => ErrorCode::InvalidCredentials.into(),
                     false => api_error(&error),
                 })?;
-                self.start_account(client, &token).await?;
+                self.start_account(client, &token, None).await?;
                 Reply::Login(LoginOutcome::LoggedIn)
             }
             Command::Logout => {
@@ -387,6 +414,8 @@ impl Sessions {
         let open = Arc::new(Open {
             database,
             settings: Mutex::new(settings),
+            uploads: Mutex::default(),
+            tasks: Mutex::default(),
             activity: Mutex::new(Activity::now()),
             tickets: Mutex::default(),
             online: Mutex::new(None),
@@ -398,7 +427,8 @@ impl Sessions {
         )));
         if let Some(account) = account {
             let token = SecretString::from(account.token.as_str());
-            self.connect(&open, Start::Stored(account.owner, token));
+            self.connect(&open, Start::Stored(account.owner, token), account.session)
+                .await;
         }
         *lock(&self.vault) = Some(open);
         self.emit_status();
@@ -455,7 +485,8 @@ impl Sessions {
     ) -> Result<Reply> {
         let outcome = match outcome {
             tss_stoat::LoginOutcome::Success(client, session) => {
-                self.start_account(client, &session.token).await?;
+                self.start_account(client, &session.token, Some(session.id))
+                    .await?;
                 LoginOutcome::LoggedIn
             }
             tss_stoat::LoginOutcome::Mfa { ticket, methods } => {
@@ -504,7 +535,12 @@ impl Sessions {
     }
 
     /// Saves a new session, then connects.
-    async fn start_account(self: &Arc<Self>, client: Client, token: &SecretString) -> Result<()> {
+    async fn start_account(
+        self: &Arc<Self>,
+        client: Client,
+        token: &SecretString,
+        session: Option<Id>,
+    ) -> Result<()> {
         let open = self.open()?;
         let owner = Owner {
             instance: client.instance().api.as_str().to_owned(),
@@ -528,11 +564,12 @@ impl Sessions {
             &Account {
                 owner,
                 token: Zeroizing::new(token.expose_secret().to_owned()),
+                session: session.clone(),
             },
         )?;
         open.commit(batch).await?;
         lock(&open.tickets).clear();
-        self.connect(&open, Start::Client(client));
+        self.connect(&open, Start::Client(client), session).await;
         self.emit_status();
         Ok(())
     }
@@ -559,16 +596,22 @@ impl Sessions {
         Ok(())
     }
 
-    fn connect(self: &Arc<Self>, open: &Arc<Open>, start: Start) {
-        let user = match &start {
-            Start::Stored(owner, _) => owner.user.clone(),
-            Start::Client(client) => client.user_id().clone(),
+    async fn connect(self: &Arc<Self>, open: &Arc<Open>, start: Start, session: Option<Id>) {
+        let (user, instance) = match &start {
+            Start::Stored(owner, _) => (owner.user.clone(), owner.instance.as_str()),
+            Start::Client(client) => (client.user_id().clone(), client.instance().api.as_str()),
         };
-        let link = Arc::new(Mutex::new(Link {
-            client: None,
-            state: StoatState::new(user),
-            connection: Connection::Connecting,
-        }));
+        let mut link = Link::new(user);
+        link.session = session;
+        link.instance = ApiUrl::parse(instance)
+            .map(|url| url.authority().to_owned())
+            .unwrap_or_default();
+        match with_database(&open.database, |database| crate::outbox::load_all(database)).await {
+            Ok(items) => link.timeline.restore(items),
+            // The account stays usable. The messages stay on the disk.
+            Err(error) => tracing::error!(%error, "the outbox cannot be read"),
+        }
+        let link = Arc::new(Mutex::new(link));
         let task = tokio::spawn(run_connection(
             Arc::downgrade(self),
             Arc::downgrade(open),
@@ -595,14 +638,20 @@ async fn run_connection(
     start: Start,
     config: Config,
 ) {
-    let emit = |event: Event| {
-        if let Some(sessions) = sessions.upgrade() {
-            sessions.emit(event);
+    let set_connection = |connection: Connection| {
+        let mut link = lock(&link);
+        link.connection = connection;
+        // After a lock, nothing may follow the change of phase.
+        if let Some(sessions) = sessions.upgrade().filter(|_| !link.closed) {
+            sessions.emit(Event::Connection(connection));
         }
     };
-    let set_connection = |connection: Connection| {
-        lock(&link).connection = connection;
-        emit(Event::Connection(connection));
+    let live = || {
+        Some(Live {
+            sessions: sessions.upgrade()?,
+            open: open.upgrade()?,
+            link: Arc::clone(&link),
+        })
     };
     let session_ended = || async {
         if let (Some(sessions), Some(open)) = (sessions.upgrade(), open.upgrade()) {
@@ -643,16 +692,27 @@ async fn run_connection(
         tracing::error!("the address of the events is not acceptable");
         return set_connection(Connection::Offline { retry_in_ms: 0 });
     };
-    lock(&link).client = Some(client);
+    {
+        let mut link = lock(&link);
+        if link.closed {
+            return;
+        }
+        link.client = Some(client);
+        link.commands = Some(gateway.commands());
+    }
 
     while let Some(event) = gateway.next().await {
         match event {
             GatewayEvent::Ready(ready) => {
-                lock(&link).state.ready(*ready);
+                let Some(live) = live() else { return };
+                live.ready(*ready);
                 set_connection(Connection::Online);
-                emit(Event::Resync);
+                live.resume_lanes();
             }
-            GatewayEvent::Event(event) => lock(&link).state.apply(&event),
+            GatewayEvent::Event(event) => {
+                let Some(live) = live() else { return };
+                live.receive(&event);
+            }
             GatewayEvent::Disconnected { retry_in } => {
                 let retry_in_ms = u64::try_from(retry_in.as_millis()).unwrap_or(u64::MAX);
                 set_connection(Connection::Offline { retry_in_ms });
@@ -720,10 +780,14 @@ fn shown_method(method: tss_stoat::model::MfaMethod) -> Option<MfaMethod> {
 }
 
 fn random_name() -> Result<MfaTicketRef> {
+    MfaTicketRef::new(random_text()?).ok_or_else(|| ErrorCode::Internal.into())
+}
+
+/// A name that nobody can guess.
+pub(crate) fn random_text() -> Result<String> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes).map_err(internal)?;
-    let text: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    MfaTicketRef::new(text).ok_or_else(|| ErrorCode::Internal.into())
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 async fn blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T> {

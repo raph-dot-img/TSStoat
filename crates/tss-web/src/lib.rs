@@ -14,7 +14,7 @@ mod serve;
 mod throttle;
 
 pub use access::BOOTSTRAP_LIFETIME;
-pub use backend::{Backend, MediaBody, Upload};
+pub use backend::{Backend, EventStream, MediaBody, Upload};
 pub use guard::CONTENT_SECURITY_POLICY;
 pub use launch::LaunchFile;
 pub use throttle::Throttle;

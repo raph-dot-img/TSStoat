@@ -49,6 +49,8 @@ handles!(
     InviteCode,
     AccountSessionId,
     MediaRef,
+    MessageId,
+    UploadId,
 );
 
 #[expect(clippy::expect_used, reason = "the source has a stricter form")]
@@ -695,7 +697,7 @@ fn personal(held: ipc::Abilities) -> ipc::Abilities {
 }
 
 /// The type is a claim of the instance. It only chooses how the page asks for the file.
-fn media_kind(content_type: &str) -> ipc::MediaKind {
+pub(crate) fn media_kind(content_type: &str) -> ipc::MediaKind {
     match content_type {
         "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif" => {
             ipc::MediaKind::Image
