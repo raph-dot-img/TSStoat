@@ -20,9 +20,9 @@ pub enum DeviceError {
     Secure(#[from] SecureError),
     #[error(transparent)]
     Backup(#[from] BackupError),
-    /// Keys are never replaced by an import.
-    #[error("this installation already has the keys of an account")]
-    HasKeys,
+    /// Keys that others know are never replaced by an import.
+    #[error("this installation already used its keys")]
+    InUse,
     #[error("the file belongs to another account")]
     AnotherAccount,
     /// The account changed its key after this backup, or the file is a forgery.
@@ -73,20 +73,6 @@ pub struct Summary {
     pub trust: BackupTrust,
     /// 30 digits. For a link, the user compares them on the two devices.
     pub fingerprint: String,
-}
-
-/// The account that is logged in on Stoat.
-#[derive(Clone, Copy, Debug)]
-pub struct Login<'a> {
-    pub instance: &'a str,
-    pub user: &'a Id,
-}
-
-/// A new installation after an import.
-pub struct Imported {
-    pub secure: Secure,
-    /// What the caller gave when it made the file.
-    pub settings: Zeroizing<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]
@@ -212,6 +198,22 @@ fn check(bytes: &[u8]) -> Result<Checked> {
     Ok(checked)
 }
 
+impl Checked {
+    fn save(&self, batch: &mut Batch) -> std::result::Result<(), SecureError> {
+        for (user, key) in &self.verified {
+            batch.put(VERIFIED_KEYS, user.as_str().as_bytes(), key);
+        }
+        for (user, proposed) in &self.proposed {
+            batch.put(PROPOSED_KEYS, user.as_str().as_bytes(), &proposed.encode());
+        }
+        put_conversations(batch, &self.conversations)?;
+        for (channel, key, message) in &self.messages {
+            put_message(batch, channel, key, message)?;
+        }
+        Ok(())
+    }
+}
+
 impl StoredConversation {
     /// The new device has no session and no offer. An encrypted conversation stays
     /// encrypted: it waits for a new key exchange (I3).
@@ -285,6 +287,113 @@ impl Secure {
         Ok(self.engine.export_backup(&data, passphrase, work, now)?)
     }
 
+    /// True while this device never published an offer, an acceptance or a message, so
+    /// nobody knows its keys. An import can then replace them.
+    pub fn is_unused(&self) -> Result<bool> {
+        let used = self.engine.has_made_offers()?
+            // Another device made these keys.
+            || self.devices()?.len() > 1
+            // An acceptance always changes the state, and it never becomes the same
+            // state again.
+            || self.load_all()?.iter().any(|(_, stored)| {
+                let clear = matches!(stored.state, State::Plain | State::OfferReceived { .. });
+                !clear || stored.ended || !stored.periods.is_empty()
+            })
+            || !lock(&self.database)
+                .scan(MESSAGES)
+                .map_err(SecureError::from)?
+                .is_empty();
+        Ok(!used)
+    }
+
+    /// Replaces the keys of a new installation with a backup. It gets a new device ID,
+    /// and every encrypted conversation needs a new key exchange. The old devices are
+    /// removed from the account, unless the user says that they still exist. Gives
+    /// back the settings.
+    pub fn import_backup(
+        &mut self,
+        file: &[u8],
+        passphrase: &SecretString,
+        keep_devices: bool,
+        now: u64,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let opened = open_backup(file, passphrase, None, now)?;
+        self.install(opened, now, |opened| opened.restore(keep_devices, now))
+    }
+
+    /// On the new device, after the user compared `fingerprint` with the old device.
+    /// Gives back the settings.
+    pub fn finish_device_link(
+        &mut self,
+        request: &LinkRequest,
+        file: &[u8],
+        fingerprint: &str,
+        now: u64,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let opened = request.open(file, now)?;
+        if opened.fingerprint()? != fingerprint {
+            return Err(DeviceError::Fingerprint);
+        }
+        self.install(opened, now, |opened| opened.link(now))
+    }
+
+    /// Replaces everything in one batch, or nothing. The old engine goes away with
+    /// `self`, so it cannot write its records later.
+    fn install(
+        &mut self,
+        opened: OpenedArchive,
+        now: u64,
+        open: impl FnOnce(OpenedArchive) -> tss_crypto::Result<(Engine, Vec<Change>)>,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        if opened.account() != &self.engine.own_identity()?.account {
+            return Err(DeviceError::AnotherAccount);
+        }
+        if !self.is_unused()? {
+            return Err(DeviceError::InUse);
+        }
+        let data = check(opened.app_data())?;
+        let (mut engine, first) = open(opened)?;
+        // The changes are in the batch below. An error drops this engine.
+        engine.commit();
+        engine
+            .transact(
+                |engine| engine.import_contacts(&data.contacts, now),
+                |(), contacts| {
+                    let mut batch = Batch::new();
+                    // Before the new records: they can have the same keys.
+                    self.erase(&mut batch)?;
+                    add_changes(&mut batch, &first);
+                    add_changes(&mut batch, contacts);
+                    data.save(&mut batch)?;
+                    Ok(lock(&self.database).commit(&batch)?)
+                },
+            )
+            .map_err(|error| match error {
+                TransactError::Crypto(error) => SecureError::from(error),
+                TransactError::Storage(error) => error,
+            })?;
+        self.engine = engine;
+        Ok(data.settings)
+    }
+
+    fn erase(&self, batch: &mut Batch) -> std::result::Result<(), SecureError> {
+        let own = [
+            CONVERSATIONS,
+            MESSAGES,
+            OFFERS,
+            PROPOSED_KEYS,
+            VERIFIED_KEYS,
+            OUTGOING,
+        ];
+        let database = lock(&self.database);
+        for space in Engine::SPACES.map(Space::new).into_iter().chain(own) {
+            for entry in database.scan(space)? {
+                batch.delete(space, &entry?.key);
+            }
+        }
+        Ok(())
+    }
+
     /// A message that still waits in the outbox is not in the data: only this
     /// installation can send it.
     fn export_data(&self, settings: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
@@ -343,8 +452,8 @@ fn summary(opened: &OpenedArchive) -> Result<Summary> {
     })
 }
 
-/// Opens a backup and checks it. Changes nothing. `known` is the account of this
-/// installation, if it has keys.
+/// Opens a backup and checks it. Changes nothing. `known` is this installation. If its
+/// keys are new, they say nothing about the key of the account.
 pub fn inspect_backup(
     file: &[u8],
     passphrase: &SecretString,
@@ -357,92 +466,16 @@ pub fn inspect_backup(
         if &own.account != opened.account() {
             return Err(DeviceError::AnotherAccount);
         }
-        if own.minisign_key != opened.minisign_key() {
+        if own.minisign_key == opened.minisign_key() {
+            opened.trust = BackupTrust::KnownKey;
+        } else if !known.is_unused()? {
             return Err(DeviceError::AnotherKey);
         }
-        opened.trust = BackupTrust::KnownKey;
     }
     summary(&opened)
-}
-
-/// Makes a new installation from a backup. It gets a new device ID, and every
-/// encrypted conversation needs a new key exchange. The old devices are removed from
-/// the account, unless the user says that they still exist.
-pub fn import_backup(
-    database: SharedDatabase,
-    login: Login<'_>,
-    file: &[u8],
-    passphrase: &SecretString,
-    keep_devices: bool,
-    now: u64,
-) -> Result<Imported> {
-    let opened = open_backup(file, passphrase, None, now)?;
-    install(database, login, opened, now, |opened| {
-        opened.restore(keep_devices, now)
-    })
 }
 
 /// On the new device: opens a link package and checks it. Changes nothing.
 pub fn inspect_link_package(request: &LinkRequest, file: &[u8], now: u64) -> Result<Summary> {
     summary(&request.open(file, now)?)
-}
-
-/// On the new device, after the user compared `fingerprint` with the old device.
-pub fn finish_device_link(
-    database: SharedDatabase,
-    login: Login<'_>,
-    request: &LinkRequest,
-    file: &[u8],
-    fingerprint: &str,
-    now: u64,
-) -> Result<Imported> {
-    let opened = request.open(file, now)?;
-    if opened.fingerprint()? != fingerprint {
-        return Err(DeviceError::Fingerprint);
-    }
-    install(database, login, opened, now, |opened| opened.link(now))
-}
-
-/// Saves everything in one batch, or nothing.
-fn install(
-    database: SharedDatabase,
-    login: Login<'_>,
-    opened: OpenedArchive,
-    now: u64,
-    open: impl FnOnce(OpenedArchive) -> tss_crypto::Result<(Engine, Vec<Change>)>,
-) -> Result<Imported> {
-    let account = opened.account();
-    if account.instance.as_str() != login.instance || account.user.as_str() != login.user.as_str() {
-        return Err(DeviceError::AnotherAccount);
-    }
-    if Secure::exists(&database)? {
-        return Err(DeviceError::HasKeys);
-    }
-    let data = check(opened.app_data())?;
-    let (mut engine, changes) = open(opened)?;
-    // The changes are in the batch below. An error drops this engine.
-    engine.commit();
-    transact(
-        &mut engine,
-        &database,
-        |engine| engine.import_contacts(&data.contacts, now),
-        |(), batch| {
-            add_changes(batch, &changes);
-            for (user, key) in &data.verified {
-                batch.put(VERIFIED_KEYS, user.as_str().as_bytes(), key);
-            }
-            for (user, proposed) in &data.proposed {
-                batch.put(PROPOSED_KEYS, user.as_str().as_bytes(), &proposed.encode());
-            }
-            put_conversations(batch, &data.conversations)?;
-            for (channel, key, message) in &data.messages {
-                put_message(batch, channel, key, message)?;
-            }
-            Ok(())
-        },
-    )?;
-    Ok(Imported {
-        secure: Secure::with_engine(database, engine)?,
-        settings: data.settings,
-    })
 }

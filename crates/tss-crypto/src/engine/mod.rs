@@ -207,6 +207,12 @@ impl Engine {
         self.view(|tx| Ok(identity::pinned(tx, peer_id(tx, user)?.address())?.map(|p| p.1)))
     }
 
+    /// Whether this device ever made an offer or a link package. This stays true after
+    /// their expiry.
+    pub fn has_made_offers(&self) -> Result<bool> {
+        self.view(|tx| Ok(Account::load(tx)?.last_prekey_id != 0))
+    }
+
     /// The keys of all the contacts, for a backup or a new device.
     pub fn contacts(&self) -> Result<Vec<KnownContact>> {
         self.view(|tx| {
