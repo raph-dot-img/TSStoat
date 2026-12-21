@@ -73,3 +73,5 @@ opt-level = "z"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+# wasm-bindgen reads a section that `strip` removes, then strips the names itself.
+strip = "none"
