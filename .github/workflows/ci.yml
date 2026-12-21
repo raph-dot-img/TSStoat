@@ -23,8 +23,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install --yes clang libclang-dev cmake protobuf-compiler
+      - run: sudo apt-get update && sudo apt-get install --yes clang libclang-dev cmake protobuf-compiler libsodium-dev golang-go
       - run: cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
+      - run: cargo xtask tools
       - run: cargo xtask verify
 
   # BoringSSL makes cross-compilation fragile, so each target builds natively.

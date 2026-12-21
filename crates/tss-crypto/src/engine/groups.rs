@@ -1,0 +1,363 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use futures_executor::block_on;
+use libsignal_protocol::{
+    SenderKeyDistributionMessage, SenderKeyMessage, create_sender_key_distribution_message,
+    group_decrypt, group_encrypt, process_sender_key_distribution_message,
+};
+use rand::{TryRngCore as _, rngs::OsRng};
+use sha2::{Digest as _, Sha256};
+use tss_wire::limits::DAY_MS;
+use tss_wire::{AccountId, Body, DeviceId, Envelope, IdentityDocument, Sealed, StoatId, signing};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use super::messages::{
+    Draft, GroupReceived, SealedOutbound, build_content, encrypt_with_identity, learn_from,
+    open_content, require_listed, split_devices,
+};
+use super::{Engine, IdentityStatus, Staged, decrypt_from, own_address, peer_id};
+use crate::error::{CryptoError, Result};
+use crate::identity::{self, Account};
+use crate::records::{Tx, space};
+use crate::stores::{Address, Stores, Trust};
+
+const MAX_KEY_AGE_MS: u64 = 7 * DAY_MS;
+const MAX_KEY_MESSAGES: u32 = 500;
+/// Older Sender Keys of a device in a channel are deleted.
+const KEPT_KEYS: usize = 5;
+
+/// A member and its devices, as the user confirmed them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupMember {
+    pub user: StoatId,
+    pub devices: Vec<DeviceId>,
+}
+
+/// Our own Sender Key in a channel.
+#[derive(Clone, PartialEq, prost::Message)]
+struct StoredGroup {
+    #[prost(bytes = "vec", tag = "1")]
+    distribution: Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    created_ms: u64,
+    #[prost(uint32, tag = "3")]
+    messages: u32,
+    /// Devices that have the key: address, registration ID, identity key.
+    #[prost(bytes = "vec", repeated, tag = "4")]
+    holders: Vec<Vec<u8>>,
+}
+
+/// Where a Sender Key that we received is valid.
+#[derive(Clone, PartialEq, prost::Message)]
+struct StoredSenderKeyInfo {
+    #[prost(string, tag = "1")]
+    channel: String,
+    #[prost(uint64, tag = "2")]
+    received_ms: u64,
+}
+
+fn holder(address: Address, document: &IdentityDocument) -> Vec<u8> {
+    let registration = document
+        .device(address.device)
+        .map_or(0, |d| d.registration_id);
+    [
+        &address.key()[..],
+        &registration.to_be_bytes(),
+        &document.signal_identity,
+    ]
+    .concat()
+}
+
+/// Hash of the members and their identity keys (PROTOCOL.md, section 6.1).
+fn roster_hash(members: &BTreeMap<[u8; 16], [u8; 33]>) -> [u8; 32] {
+    let mut data = Vec::with_capacity(members.len() * 49);
+    for (address, key) in members {
+        data.extend_from_slice(address);
+        data.extend_from_slice(key);
+    }
+    Sha256::digest(signing::message(signing::ROSTER, &data)).into()
+}
+
+fn roster(
+    tx: &Tx<'_>,
+    users: impl IntoIterator<Item = StoatId>,
+) -> Result<BTreeMap<[u8; 16], IdentityDocument>> {
+    let own = Account::load(tx)?.identity()?.1;
+    let mut members = BTreeMap::from([(own.account.address().0, own)]);
+    for user in users {
+        let address = peer_id(tx, &user)?.address();
+        let (_, document) =
+            identity::pinned(tx, address)?.ok_or(CryptoError::MissingMember(user))?;
+        members.insert(address.0, document);
+    }
+    Ok(members)
+}
+
+fn hash_of(members: &BTreeMap<[u8; 16], IdentityDocument>) -> [u8; 32] {
+    roster_hash(
+        &members
+            .iter()
+            .map(|(address, d)| (*address, d.signal_identity))
+            .collect(),
+    )
+}
+
+impl Engine {
+    /// Encrypts a group message, and gives our Sender Key to the devices that need
+    /// it. `members` is the list that the user confirmed. Our own account can be
+    /// in it, and its devices need no confirmation.
+    pub fn encrypt_group(
+        &mut self,
+        channel: &StoatId,
+        members: &[GroupMember],
+        draft: &Draft,
+        now: u64,
+    ) -> Result<Staged<SealedOutbound>> {
+        self.stage(|tx| encrypt(tx, channel, members, draft, now))
+    }
+
+    /// The hash that [`GroupReceived::new_key`] must hold if both sides see the
+    /// same members with the same keys.
+    pub fn roster_hash(&self, members: &[StoatId]) -> Result<[u8; 32]> {
+        self.view(|tx| Ok(hash_of(&roster(tx, members.iter().cloned())?)))
+    }
+}
+
+fn encrypt(
+    tx: &Tx<'_>,
+    channel: &StoatId,
+    members: &[GroupMember],
+    draft: &Draft,
+    now: u64,
+) -> Result<SealedOutbound> {
+    if matches!(
+        draft.body,
+        Body::GroupKey { .. } | Body::Acceptance { .. } | Body::EndEncryption { .. }
+    ) {
+        return Err(CryptoError::Context("message type"));
+    }
+    let me = own_address(tx)?;
+    let documents = roster(tx, members.iter().map(|m| m.user.clone()))?;
+    let confirmed: BTreeMap<_, _> = members.iter().map(|m| (&m.user, &m.devices)).collect();
+
+    let mut targets = BTreeMap::new();
+    let mut missing_devices = Vec::new();
+    for document in documents.values() {
+        let user = &document.account.user;
+        let is_me = document.account.address() == me.account;
+        if !is_me {
+            let allowed = confirmed.get(user);
+            for device in &document.devices {
+                if !allowed.is_some_and(|devices| devices.contains(&device.id)) {
+                    return Err(CryptoError::UnconfirmedDevice {
+                        user: user.clone(),
+                        device: device.id,
+                    });
+                }
+            }
+        }
+        let (ready, missing) = split_devices(tx, document, now)?;
+        if ready.is_empty() && !is_me {
+            return Err(CryptoError::MissingMember(user.clone()));
+        }
+        targets.extend(ready.into_iter().map(|a| (holder(a, document), a)));
+        missing_devices.extend(missing.into_iter().map(|d| (user.clone(), d)));
+    }
+
+    let mut group = tx
+        .get_message::<StoredGroup>(space::GROUP, channel.as_str().as_bytes())?
+        .unwrap_or_default();
+    if needs_new_key(&group, &targets, now) {
+        if let Ok(old) = Uuid::from_slice(&group.distribution) {
+            let key = [&me.key()[..], old.as_bytes()].concat();
+            tx.delete(space::SENDER_KEY, &key);
+        }
+        group = StoredGroup {
+            distribution: Uuid::new_v4().as_bytes().to_vec(),
+            created_ms: now,
+            messages: 0,
+            holders: Vec::new(),
+        };
+    }
+    let distribution =
+        Uuid::from_slice(&group.distribution).map_err(|_| CryptoError::Corrupt("group"))?;
+    let signal_me = me.to_signal()?;
+    let mut stores = Stores {
+        tx,
+        trust: Trust::Pinned,
+    };
+    let mut rng = OsRng.unwrap_err();
+
+    let mut pairwise = Vec::new();
+    let new_holders: Vec<_> = targets
+        .iter()
+        .filter(|(holder, _)| !group.holders.contains(holder))
+        .collect();
+    if !new_holders.is_empty() || group.messages == 0 {
+        // This also makes the Sender Key if it does not exist.
+        let message = block_on(create_sender_key_distribution_message(
+            &signal_me,
+            distribution,
+            &mut stores,
+            &mut rng,
+        ))?;
+        let key = Draft::new(Body::GroupKey {
+            distribution: Zeroizing::new(message.serialized().to_vec()),
+            roster_hash: hash_of(&documents),
+        });
+        for (_, address) in &new_holders {
+            let mut content = build_content(tx, &key, channel, now)?;
+            pairwise.push(encrypt_with_identity(tx, **address, &mut content, now)?);
+        }
+    }
+    let content = build_content(tx, draft, channel, now)?;
+    let message = block_on(group_encrypt(
+        &mut stores,
+        &signal_me,
+        distribution,
+        &content.encode_padded()?,
+        &mut rng,
+    ))?;
+    group.messages += 1;
+    group.holders = targets.into_keys().collect();
+    tx.put_message(space::GROUP, channel.as_str().as_bytes(), &group);
+    Ok(SealedOutbound {
+        logical_id: content.logical_id,
+        envelope: Envelope::Group(Sealed {
+            sender_device: me.device,
+            pairwise,
+            group: Some(message.serialized().to_vec()),
+        })
+        .encode()?,
+        missing_devices,
+    })
+}
+
+fn needs_new_key(group: &StoredGroup, targets: &BTreeMap<Vec<u8>, Address>, now: u64) -> bool {
+    let account = |holder: &Vec<u8>| holder.get(..16).map(<[u8]>::to_vec);
+    let accounts: BTreeSet<_> = group.holders.iter().map(account).collect();
+    // A holder is gone, or an account that has the key has a new device. A new
+    // member does not need a new key: it cannot read what came before.
+    let left = group.holders.iter().any(|h| !targets.contains_key(h));
+    let changed = targets
+        .keys()
+        .any(|h| !group.holders.contains(h) && accounts.contains(&account(h)));
+    group.distribution.is_empty()
+        || left
+        || changed
+        || group.messages >= MAX_KEY_MESSAGES
+        || now.saturating_sub(group.created_ms) >= MAX_KEY_AGE_MS
+        // The clock went back a lot: the age is not reliable.
+        || group.created_ms > now.saturating_add(DAY_MS)
+}
+
+pub(super) fn receive(
+    tx: &Tx<'_>,
+    author: &AccountId,
+    channel: &StoatId,
+    sealed: &Sealed,
+    now: u64,
+) -> Result<GroupReceived> {
+    let me = own_address(tx)?;
+    let sender = Address {
+        account: author.address(),
+        device: sealed.sender_device,
+    };
+    // The identity comes from the group offer of the sender.
+    require_listed(tx, sender)?;
+    let signal_sender = sender.to_signal()?;
+    let mut stores = Stores {
+        tx,
+        trust: Trust::Pinned,
+    };
+
+    let mut new_key = None;
+    let mut identity = IdentityStatus::Unchanged;
+    if let Some(ciphertext) = sealed.for_device(me.account, me.device) {
+        let bytes = decrypt_from(tx, sender, ciphertext, Trust::Pinned, now)?;
+        let content = open_content(&bytes, author, sender.device, channel)?;
+        let Body::GroupKey {
+            distribution,
+            roster_hash,
+        } = &content.body
+        else {
+            return Err(CryptoError::Context("message type"));
+        };
+        let message = SenderKeyDistributionMessage::try_from(distribution.as_slice())
+            .map_err(|_| CryptoError::Undecryptable)?;
+        let key = [&sender.key()[..], message.distribution_id()?.as_bytes()].concat();
+        if let Some(info) = tx.get_message::<StoredSenderKeyInfo>(space::SENDER_KEY_INFO, &key)?
+            && info.channel != channel.as_str()
+        {
+            return Err(CryptoError::Context("Sender Key channel"));
+        }
+        block_on(process_sender_key_distribution_message(
+            &signal_sender,
+            &message,
+            &mut stores,
+        ))?;
+        let info = StoredSenderKeyInfo {
+            channel: channel.to_string(),
+            received_ms: now,
+        };
+        tx.put_message(space::SENDER_KEY_INFO, &key, &info);
+        delete_old_keys(tx, sender, channel, &key)?;
+        new_key = Some(*roster_hash);
+        identity = learn_from(tx, &content, author, now)?;
+        require_listed(tx, sender)?;
+    } else if sealed.group.is_none() {
+        return Err(CryptoError::NotForThisDevice);
+    }
+
+    let content = match &sealed.group {
+        Some(ciphertext) => {
+            let message = SenderKeyMessage::try_from(ciphertext.as_slice())
+                .map_err(|_| CryptoError::Undecryptable)?;
+            let key = [&sender.key()[..], message.distribution_id().as_bytes()].concat();
+            let info: StoredSenderKeyInfo = tx
+                .get_message(space::SENDER_KEY_INFO, &key)?
+                .ok_or(CryptoError::NoSession)?;
+            if info.channel != channel.as_str() {
+                return Err(CryptoError::Context("Sender Key channel"));
+            }
+            let bytes = Zeroizing::new(block_on(group_decrypt(
+                ciphertext,
+                &mut stores,
+                &signal_sender,
+            ))?);
+            let content = open_content(&bytes, author, sender.device, channel)?;
+            if matches!(
+                content.body,
+                Body::GroupKey { .. } | Body::Acceptance { .. } | Body::EndEncryption { .. }
+            ) {
+                return Err(CryptoError::Context("message type"));
+            }
+            Some(content)
+        }
+        None => None,
+    };
+    Ok(GroupReceived {
+        new_key,
+        content,
+        identity,
+    })
+}
+
+fn delete_old_keys(tx: &Tx<'_>, sender: Address, channel: &StoatId, newest: &[u8]) -> Result<()> {
+    let mut keys = Vec::new();
+    for key in tx.keys(space::SENDER_KEY_INFO, &sender.key()) {
+        if let Some(info) = tx.get_message::<StoredSenderKeyInfo>(space::SENDER_KEY_INFO, &key)?
+            && info.channel == channel.as_str()
+            && key != newest
+        {
+            keys.push((info.received_ms, key));
+        }
+    }
+    keys.sort_by(|a, b| b.cmp(a));
+    for (_, key) in keys.into_iter().skip(KEPT_KEYS - 1) {
+        tx.delete(space::SENDER_KEY, &key);
+        tx.delete(space::SENDER_KEY_INFO, &key);
+    }
+    Ok(())
+}

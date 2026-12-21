@@ -1,0 +1,390 @@
+use std::time::{Duration, SystemTime};
+
+use futures_executor::block_on;
+use libsignal_protocol::{
+    CiphertextMessage, PreKeySignalMessage, SessionStore as _, SessionUsabilityRequirements,
+    SignalMessage, message_decrypt, message_encrypt,
+};
+use rand::{TryRngCore as _, rngs::OsRng};
+use thiserror::Error;
+use tss_wire::{AccountId, DeviceCiphertext, DeviceId, IdentityDocument, SignedIdentity, StoatId};
+use zeroize::Zeroizing;
+
+use crate::error::{CryptoError, Result};
+use crate::identity::{self, Account, AccountKeys, SafetyNumber};
+use crate::records::{Change, Changes, Record, Records, Tx, space};
+use crate::stores::{Address, Stores, Trust};
+
+mod groups;
+mod messages;
+mod offers;
+
+pub use groups::GroupMember;
+pub use messages::{DirectReceived, Draft, GroupReceived, Received, SealedOutbound};
+pub(crate) use offers::{LINK_CHANNEL, make_offer};
+pub use offers::{OfferInfo, OfferScope, SealedOffer};
+
+/// How a verified identity document compares with the stored one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IdentityStatus {
+    /// First contact: trust on first use.
+    New,
+    Unchanged,
+    Updated {
+        added: Vec<DeviceId>,
+        removed: Vec<DeviceId>,
+    },
+    KeyChanged,
+}
+
+/// The result of an operation, with the records to save before the commit.
+#[derive(Debug)]
+#[must_use = "save the changes, then call `commit` or `rollback`"]
+pub struct Staged<T> {
+    pub value: T,
+    pub changes: Vec<Change>,
+}
+
+#[derive(Debug, Error)]
+pub enum TransactError<E> {
+    #[error(transparent)]
+    Crypto(#[from] CryptoError),
+    /// The records were not saved, and the engine is back in its old state.
+    #[error("the records were not saved")]
+    Storage(E),
+}
+
+/// Keys, sessions, prekeys and Sender Keys of one device.
+pub struct Engine {
+    records: Records,
+    pending: Option<Changes>,
+}
+
+impl Engine {
+    /// Makes the keys of an account that never used TSStoat. This takes a few
+    /// hundred milliseconds.
+    pub fn create(account: &AccountId, now: u64) -> Result<(Self, Vec<Change>)> {
+        let keys = AccountKeys::generate()?;
+        let device = identity::new_device(&[], now);
+        let signed = keys.document(account, vec![device], 0, now)?;
+        Self::empty(|tx| {
+            Account::new(&keys, &signed, &device, 0).save(tx);
+            Ok(())
+        })
+    }
+
+    /// An engine with no record except those that `fill` writes. They are pending.
+    pub(crate) fn empty(fill: impl FnOnce(&Tx<'_>) -> Result<()>) -> Result<(Self, Vec<Change>)> {
+        let mut engine = Self {
+            records: Records::default(),
+            pending: None,
+        };
+        let staged = engine.stage(fill)?;
+        Ok((engine, staged.changes))
+    }
+
+    /// Loads the records that earlier operations returned.
+    pub fn open(records: impl IntoIterator<Item = Record>) -> Result<Self> {
+        let engine = Self {
+            records: Records::load(records)?,
+            pending: None,
+        };
+        engine.own_identity()?;
+        Ok(engine)
+    }
+
+    /// Makes all the records pending again, as the first save of a new engine.
+    pub(crate) fn into_first_save(self) -> Result<(Self, Vec<Change>)> {
+        let records = self.records.into_changes();
+        Self::empty(|tx| {
+            for ((space, key), value) in records {
+                if let Some(value) = value {
+                    tx.put(space, &key, value.to_vec());
+                }
+            }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn view<T>(&self, read: impl FnOnce(&Tx<'_>) -> Result<T>) -> Result<T> {
+        read(&Tx::new(&self.records))
+    }
+
+    /// Runs an operation. If it fails, nothing changes.
+    pub(crate) fn stage<T>(
+        &mut self,
+        operation: impl FnOnce(&Tx<'_>) -> Result<T>,
+    ) -> Result<Staged<T>> {
+        if self.pending.is_some() {
+            return Err(CryptoError::Pending);
+        }
+        let tx = Tx::new(&self.records);
+        let value = operation(&tx)?;
+        let pending = tx.into_changes();
+        let changes = pending
+            .iter()
+            .map(|((space, key), value)| Change {
+                space,
+                key: key.clone(),
+                value: value.clone(),
+            })
+            .collect::<Vec<_>>();
+        if !changes.is_empty() {
+            self.pending = Some(pending);
+        }
+        Ok(Staged { value, changes })
+    }
+
+    /// Call this once the changes are saved.
+    pub fn commit(&mut self) {
+        if let Some(changes) = self.pending.take() {
+            self.records.apply(changes);
+        }
+    }
+
+    /// Call this if the changes were not saved. The result of the operation must
+    /// not leave the process: the next operation would use the same keys.
+    pub fn rollback(&mut self) {
+        self.pending = None;
+    }
+
+    /// Runs an operation, saves its changes with `save`, then commits. If `save`
+    /// fails, rolls back and gives no result.
+    pub fn transact<T, E>(
+        &mut self,
+        operation: impl FnOnce(&mut Self) -> Result<Staged<T>>,
+        save: impl FnOnce(&T, &[Change]) -> std::result::Result<(), E>,
+    ) -> std::result::Result<T, TransactError<E>> {
+        let staged = operation(self)?;
+        match save(&staged.value, &staged.changes) {
+            Ok(()) => {
+                self.commit();
+                Ok(staged.value)
+            }
+            Err(error) => {
+                self.rollback();
+                Err(TransactError::Storage(error))
+            }
+        }
+    }
+
+    pub fn own_identity(&self) -> Result<IdentityDocument> {
+        self.view(|tx| Ok(Account::load(tx)?.identity()?.1))
+    }
+
+    pub fn device_id(&self) -> Result<DeviceId> {
+        self.view(|tx| Account::load(tx)?.device())
+    }
+
+    /// 30 digits to compare two devices of the account after a link.
+    pub fn account_fingerprint(&self) -> Result<String> {
+        identity::account_fingerprint(&self.own_identity()?)
+    }
+
+    /// The stored identity document of a contact.
+    pub fn contact(&self, user: &StoatId) -> Result<Option<IdentityDocument>> {
+        self.view(|tx| Ok(identity::pinned(tx, peer_id(tx, user)?.address())?.map(|p| p.1)))
+    }
+
+    pub fn safety_number(&self, user: &StoatId) -> Result<SafetyNumber> {
+        let contact = self.contact(user)?.ok_or(CryptoError::UnknownContact)?;
+        SafetyNumber::new(&self.own_identity()?, &contact)
+    }
+
+    /// The safety number for a key that is not confirmed yet, to show it before
+    /// [`Engine::approve_key`].
+    pub fn proposed_safety_number(
+        &self,
+        user: &StoatId,
+        proposed: &SignedIdentity,
+        now: u64,
+    ) -> Result<SafetyNumber> {
+        let owner = self.view(|tx| peer_id(tx, user))?;
+        let document = identity::verify(proposed, &owner, now)?;
+        SafetyNumber::new(&self.own_identity()?, &document)
+    }
+
+    /// The user confirmed the new key of a contact. Deletes the old sessions.
+    pub fn approve_key(
+        &mut self,
+        user: &StoatId,
+        proposed: &SignedIdentity,
+        now: u64,
+    ) -> Result<Staged<()>> {
+        self.stage(|tx| {
+            let owner = peer_id(tx, user)?;
+            let document = identity::verify(proposed, &owner, now)?;
+            let address = owner.address();
+            if owner == own_id(tx)? {
+                return Err(CryptoError::Context("own account"));
+            }
+            tx.delete(space::PEER, &address.0);
+            tx.delete_prefix(space::SESSION, &address.0);
+            tx.delete_prefix(space::SENDER_KEY, &address.0);
+            tx.delete_prefix(space::SENDER_KEY_INFO, &address.0);
+            identity::store(tx, proposed, &document)
+        })
+    }
+
+    /// Removes another device of this account that is lost, but not stolen. A
+    /// thief knows the identity key: in that case, call [`Engine::reset_identity`].
+    pub fn remove_device(&mut self, device: DeviceId, now: u64) -> Result<Staged<()>> {
+        self.stage(|tx| {
+            let account = Account::load(tx)?;
+            let (_, document) = account.identity()?;
+            if device == account.device()? || document.device(device).is_none() {
+                return Err(CryptoError::UnknownDevice);
+            }
+            let mut devices = document.devices.clone();
+            devices.retain(|d| d.id != device);
+            let signed =
+                account
+                    .keys()?
+                    .document(&document.account, devices, document.counter, now)?;
+            identity::learn(tx, &signed, &IdentityDocument::decode(&signed.document)?)?;
+            Ok(())
+        })
+    }
+
+    /// Replaces the keys of the account and forgets the other devices. The stored
+    /// contacts stay, but every session must be made again, and the contacts see
+    /// a key change.
+    pub fn reset_identity(&mut self, now: u64) -> Result<Staged<()>> {
+        self.stage(|tx| {
+            let old = Account::load(tx)?;
+            let (_, document) = old.identity()?;
+            let keys = AccountKeys::generate()?;
+            let device = identity::new_device(&document.devices, now);
+            let signed = keys.document(&document.account, vec![device], document.counter, now)?;
+            for group in space::ALL {
+                if group != space::PEER {
+                    tx.delete_prefix(group, b"");
+                }
+            }
+            for key in tx.keys(space::PEER, b"") {
+                if let Some(mut peer) = tx.get_message::<identity::Peer>(space::PEER, &key)? {
+                    peer.told.clear();
+                    tx.put_message(space::PEER, &key, &peer);
+                }
+            }
+            Account::new(&keys, &signed, &device, old.last_prekey_id).save(tx);
+            Ok(())
+        })
+    }
+}
+
+fn own_id(tx: &Tx<'_>) -> Result<AccountId> {
+    Ok(Account::load(tx)?.identity()?.1.account)
+}
+
+/// A user on the same instance as this account.
+fn peer_id(tx: &Tx<'_>, user: &StoatId) -> Result<AccountId> {
+    Ok(AccountId {
+        instance: own_id(tx)?.instance,
+        user: user.clone(),
+    })
+}
+
+fn own_address(tx: &Tx<'_>) -> Result<Address> {
+    let account = Account::load(tx)?;
+    Ok(Address {
+        account: account.identity()?.1.account.address(),
+        device: account.device()?,
+    })
+}
+
+pub(crate) fn time(ms: u64) -> SystemTime {
+    // Far enough in the future for any date, and safe to add to the epoch.
+    SystemTime::UNIX_EPOCH + Duration::from_millis(ms.min(1 << 53))
+}
+
+/// Whether this device can encrypt for `address` now.
+fn has_session(tx: &Tx<'_>, address: Address, now: u64) -> Result<bool> {
+    session_meets(tx, address, now, SessionUsabilityRequirements::NotStale)
+}
+
+fn session_meets(
+    tx: &Tx<'_>,
+    address: Address,
+    now: u64,
+    needs: SessionUsabilityRequirements,
+) -> Result<bool> {
+    let stores = Stores {
+        tx,
+        trust: Trust::Pinned,
+    };
+    match block_on(stores.load_session(&address.to_signal()?))? {
+        Some(record) => Ok(record.has_usable_sender_chain(time(now), needs)?),
+        None => Ok(false),
+    }
+}
+
+/// Refuses a session without PQXDH or without the post-quantum ratchet.
+fn require_post_quantum(tx: &Tx<'_>, address: Address, now: u64) -> Result<()> {
+    let needs =
+        SessionUsabilityRequirements::EstablishedWithPqxdh | SessionUsabilityRequirements::Spqr;
+    if session_meets(tx, address, now, needs)? {
+        Ok(())
+    } else {
+        Err(CryptoError::NotPostQuantum)
+    }
+}
+
+fn encrypt_for(tx: &Tx<'_>, to: Address, content: &[u8], now: u64) -> Result<DeviceCiphertext> {
+    require_post_quantum(tx, to, now)?;
+    let stores = Stores {
+        tx,
+        trust: Trust::Pinned,
+    };
+    let message = block_on(message_encrypt(
+        content,
+        &to.to_signal()?,
+        &own_address(tx)?.to_signal()?,
+        &mut { stores },
+        &mut { stores },
+        time(now),
+        &mut OsRng.unwrap_err(),
+    ))?;
+    let prekey = match &message {
+        CiphertextMessage::PreKeySignalMessage(_) => true,
+        CiphertextMessage::SignalMessage(_) => false,
+        _ => return Err(CryptoError::Library("unexpected ciphertext type")),
+    };
+    Ok(DeviceCiphertext {
+        account: to.account,
+        device: to.device,
+        prekey,
+        ciphertext: message.serialize().to_vec(),
+    })
+}
+
+fn decrypt_from(
+    tx: &Tx<'_>,
+    from: Address,
+    message: &DeviceCiphertext,
+    trust: Trust,
+    now: u64,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let bytes = message.ciphertext.as_slice();
+    let parsed = if message.prekey {
+        PreKeySignalMessage::try_from(bytes).map(CiphertextMessage::PreKeySignalMessage)
+    } else {
+        SignalMessage::try_from(bytes).map(CiphertextMessage::SignalMessage)
+    }
+    .map_err(|_| CryptoError::Undecryptable)?;
+    let stores = Stores { tx, trust };
+    let content = block_on(message_decrypt(
+        &parsed,
+        &from.to_signal()?,
+        &own_address(tx)?.to_signal()?,
+        &mut { stores },
+        &mut { stores },
+        &mut { stores },
+        &stores,
+        &mut { stores },
+        &mut OsRng.unwrap_err(),
+    ))
+    .map(Zeroizing::new)?;
+    require_post_quantum(tx, from, now)?;
+    Ok(content)
+}

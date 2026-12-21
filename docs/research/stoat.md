@@ -6,21 +6,27 @@ Sources lues :
 
 | Source | Version ou commit |
 |---|---|
-| Serveur `stoatchat/stoatchat` | `442669ac82d2e661c1c19611c4441575836be29b`, 0.16.0 |
-| OpenAPI `stoatchat/javascript-client-api` | `a556a3cb9f60dc631169ab974089ed3e5361cfc3`, 0.16.0 |
+| Production : `https://api.stoat.chat/` et `https://stoat.chat/api/openapi.json` | 0.16.6, lue le 21 décembre 2026 |
+| Serveur `stoatchat/stoatchat`, étiquette `v0.16.6` | `f54341ae4d5b9b4414543a2cbdd55f26b4a26ffe` (11 décembre 2026) |
+| Serveur, branche de développement | `442669ac82d2e661c1c19611c4441575836be29b` (18 décembre 2026) |
+| Charte et conditions, `stoat.chat` | versions du 11 février 2025 et du 30 juin 2026 |
 | Documentation : `docs/` du dépôt serveur | même commit que le serveur |
 | Client officiel `stoatchat/for-web` | `8470299be770289ac9ebb59be2bf7536c6992ae8` |
 | SDK `stoatchat/javascript-client-sdk` | `869f60b5e3daf484e7bd4266f401f63bb761c54d` |
 
-Les chemins cités sont relatifs au dépôt serveur. Le code serveur fait foi.
+Les chemins cités sont relatifs au dépôt serveur. Le code de `v0.16.6` fait foi. La branche de développement est en avance sur la production, même si elle affiche le numéro 0.16.0.
 
-## 1. Pas encore confirmé en ligne
+## 1. Confirmé en ligne
 
-L'environnement de travail bloque `api.stoat.chat`, `stoat.chat` et `developers.stoat.chat`. Les points suivants viennent donc du code source ou de la spec, pas du site en production :
+- **`GET https://api.stoat.chat/`** annonce la version 0.16.6. Fichiers : `https://cdn.stoatusercontent.com`. Proxy : `https://proxy.stoatusercontent.com`. Événements : `wss://events.stoat.chat`. Captcha et vérification de l'e-mail : actifs.
+- **Limites en service** : 2 000 pour un message, 5 pièces jointes, 100 membres par groupe, 20 000 000 octets par requête. Un compte de moins de 72 h a 50 serveurs et 5 demandes d'ami. Les autres ont 100 serveurs et 10 demandes.
+- **OpenAPI** : 131 points d'API. `docs/vendor/stoat/openapi.json` est la copie exacte de ce fichier.
+- **Activité automatique (base de I9)**, charte de la communauté : « Automated activity from user accounts that is performed without explicit, manual initiation by the account holder is forbidden. » La charte interdit aussi la collecte automatique de messages, de membres et de profils sans permission.
+- **Conditions d'utilisation** : une recherche par mots-clés n'a trouvé aucune clause sur les clients tiers ni sur le chiffrement. Ce n'est pas un avis juridique.
 
-- la réponse réelle de `GET https://api.stoat.chat/` (version en service, URL, limites) ;
-- l'identité entre notre copie et `https://stoat.chat/api/openapi.json` ;
-- le texte de la charte sur l'activité automatique (base de I9). Aucun dépôt lu ne contient ce texte. La spec de TSStoat l'affirme, et TSStoat applique la règle.
+La branche de développement ajoute des points qui n'existent pas en production : réglage des notifications par salon et par serveur, `GET /users/@me/entitlements`, compte système officiel, débits configurables. TSStoat ne les utilise pas.
+
+**Notifications.** En production, le client officiel garde ces réglages dans les réglages synchronisés, clé `notifications` : `{server, channel, server_mutes, channel_mutes}`. Une valeur est `all`, `mention` ou `none`. Un silence est `{until?: millisecondes}` (`for-web`, `NotificationOptions.ts`). TSStoat y accède avec `fetch_settings` et `set_settings`.
 
 ## 2. Faits de la section 3, contrôlés
 
@@ -34,7 +40,7 @@ L'environnement de travail bloque `api.stoat.chat`, `stoat.chat` et `developers.
 | Ping toutes les 10 à 30 s | Confirmé par la documentation. Le SDK officiel utilise 30 s et attend le Pong 10 s | `events/establishing.md`, SDK `EventClient.ts` |
 | 2 000 caractères par message | **Inexact : 2 000 octets UTF-8.** Le serveur utilise `len()`. Les descriptions d'embeds comptent aussi | `Message::validate_sum` |
 | 5 pièces jointes, 20 Mo, 100 membres | Confirmé : valeurs par défaut, 20 000 000 octets | `crates/core/config/Revolt.toml` |
-| Fenêtre de débit de 10 s | **Inexact.** La fenêtre change selon le compartiment (section 4) | `Revolt.toml`, `api.ratelimits` |
+| Fenêtre de débit de 10 s | Confirmé en 0.16.6. La branche de développement rend la fenêtre configurable. Le client lit la fenêtre dans les en-têtes, donc il accepte les deux | `crates/core/ratelimits/src/ratelimiter.rs` |
 | 429 avec `retry_after` en millisecondes | Confirmé, avec une exception : `InSlowmode.retry_after` est en secondes | `ratelimits/src/rocket.rs`, `message_send.rs` |
 | Pas d'E2EE, pas de serveur de clés | Confirmé : aucune route de ce type dans l'OpenAPI | `docs/vendor/stoat/openapi.json` |
 | Un client personnalisé doit avertir des risques | Confirmé : « In regards to custom clients, provide a warning of any potential risks or clear it with us » | `docs/docs/faq.md` |
@@ -46,27 +52,25 @@ L'environnement de travail bloque `api.stoat.chat`, `stoat.chat` et `developers.
 - **`user_settings` dans `Ready`** est un objet `{clé: [horodatage, texte]}`, pas un tableau.
 - **`UserRelationship`** ne contient pas `status`. L'état est dans `user.relationship`.
 - **Événements non documentés** : `BulkMessageDelete`, `ServerRoleRanksUpdate`, `UserSettingsUpdate`, `UserSlowmodes`, `Webhook*`, `Voice*`, `ReportCreate`.
-- **`channel_unreads` et `notification_settings`** arrivent dans `Ready` seulement sur demande. Dès qu'un paramètre `ready` existe, tous les champs non cités disparaissent.
-- Le tableau des débits de la documentation ne correspond pas à la configuration par défaut du serveur.
+- **`channel_unreads`** arrive dans `Ready` seulement sur demande. Dès qu'un paramètre `ready` existe, tous les champs non cités disparaissent.
 
 ## 4. Débits par défaut
 
-Source : `Revolt.toml` et `crates/delta/src/util/ratelimits.rs`. Une instance peut les changer.
+Source : `crates/delta/src/util/ratelimits.rs` en 0.16.6. Chaque fenêtre dure 10 s. Ces valeurs vont changer avec la prochaine version : l'envoi de messages passera par exemple à 7 appels en 7 s.
 
-| Compartiment | Appels | Fenêtre |
-|---|---|---|
-| `users` | 10 | 10 s |
-| `users` en PATCH, par cible | 2 | 15 s |
-| `users/<id>/default_avatar` | 1 | 5 s |
-| `POST` de `channels/<id>/messages` | 7 | 7 s |
-| `channels/<id>` | 15 | 10 s |
-| `servers/<id>` | 5 | 10 s |
-| modération d'un serveur | 30 | 10 s |
-| `auth` | 15 | 10 s |
-| `auth` en DELETE | 10 | 5 s |
-| `safety/report` | 3 | 15 s |
-| autre | 10 | 10 s |
-| envoi de fichier (Autumn) | 10 | 10 s |
+| Compartiment | Appels |
+|---|---|
+| `users` | 20 |
+| `users` en PATCH, par cible | 2 |
+| `users/<id>/default_avatar` | 255 |
+| `POST` de `channels/<id>/messages` | 10 |
+| `channels/<id>` | 15 |
+| `servers/<id>`, modération comprise | 5 |
+| `auth` | 15 |
+| `auth` en DELETE | 255 |
+| `safety/report` | 3 |
+| autre | 20 |
+| envoi de fichier (Autumn) | 10 |
 
 Un appel refusé par la limite n'est jamais exécuté. Un nouvel essai est donc sûr.
 
@@ -85,8 +89,10 @@ Un appel refusé par la limite n'est jamais exécuté. Un nouvel essai est donc 
 11. **Connexion** : un compte sans MFA reçoit `Success`. Avec MFA, il reçoit `MFA` et un ticket. Après 3 codes TOTP faux, le ticket est supprimé.
 12. **Les invitations peuvent contenir un code** qui est l'ID du serveur, pour un serveur public.
 13. **La limite de longueur dépend de l'âge du compte** (`new_user` pendant `new_user_hours`, puis `default`). TSStoat prend la limite du compte, calculée avec la date de son ULID.
-14. **Un champ `clear`** accompagne les événements de mise à jour. Le client doit l'appliquer avant `data`.
+14. **Un champ `clear`** accompagne les événements de mise à jour. Le serveur applique `data`, puis efface les champs de `clear`. TSStoat garde cet ordre.
 15. **Un nouveau compte (moins de 12 h)** ne peut pas mentionner sur un serveur public.
+16. **La spec OpenAPI se trompe sur `GET /servers/{id}?include_channels=true`.** Elle annonce une liste d'ID. Le code envoie des objets `Channel` (`models/src/v0/servers.rs`). Le champ `channels` est même écrit deux fois dans le JSON : les ID, puis les objets. Le client garde le dernier. Le serveur simulé corrige la spec sur ce seul point.
+17. **`GET /` contient `stoat` et `revolt`**, avec la même version. Le client lit les deux noms.
 
 ## 6. Bibliothèques Rust communautaires
 

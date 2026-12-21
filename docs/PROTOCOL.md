@@ -64,8 +64,8 @@ Every signed byte string starts with a context and a zero byte. The verifier che
 | Context | Signer | Signed bytes after `context || 0x00` |
 |---|---|---|
 | `TSStoat/v1/identity` | minisign | `SignedIdentity.document` |
-| `TSStoat/v1/backup` | minisign | `Backup.payload` |
-| `TSStoat/v1/device-link` | minisign | `DeviceLink.payload` |
+| `TSStoat/v1/backup` | minisign | `SignedArchive.payload` of a backup |
+| `TSStoat/v1/device-link` | minisign | `SignedArchive.payload` of a link package |
 | `TSStoat/v1/minisign-key` | libsignal identity | `lp(instance) || lp(user_id) || minisign_key` |
 | `TSStoat/v1/offer` | libsignal identity | `SignedOffer.offer` |
 
@@ -137,12 +137,12 @@ Stoat has no key server. Keys travel in the conversation, and a human click star
 
 ### 4.1 Offer
 
-The offer of a device contains its identity document, one signed prekey, and reserved one-time prekeys. A new signed prekey is made for each offer. All keys come from libsignal, and all Kyber keys are Kyber-1024.
+The offer of a device contains one signed prekey, and reserved one-time prekeys. A new signed prekey is made for each offer. All keys come from libsignal, and all Kyber keys are Kyber-1024. The identity document is next to the offer in `SignedOffer`, so that a receiver can check the signature before it decodes the offer.
 
 `reserved` contains:
 
-- in a private conversation, one entry per known device of the recipient. If no device is known, one entry with `device_id = 0`;
-- in a group, the same for **each known member**;
+- in a private conversation, one entry per known device of the recipient, and one entry with `device_id = 0` for a device that is not known yet;
+- in a group, one entry per known device of **each known member**, or one entry with `device_id = 0` for a member whose devices are not known;
 - one entry for each other device of the sender's own account.
 
 A group offer also has `last_resort`, a Kyber key for members who join later. A private offer MUST NOT have it, and `recipient_id` MUST be set. In a group offer, `recipient_id` is empty.
@@ -151,8 +151,8 @@ The offer is valid for 7 days in a private conversation, and 30 days in a group.
 
 The receiver MUST check:
 
-1. the limits and the decoding of `SignedOffer`;
-2. the identity document (section 2), then `signature` over the received `offer` bytes with `signal_identity`;
+1. the limits and the decoding of `SignedOffer`, but not of `offer`;
+2. `identity` (section 2), then `signature` over the received `offer` bytes with `signal_identity`, then the decoding of `offer`;
 3. `instance` and `channel_id` equal the real context, and `recipient_id` is the local user or is empty for a group;
 4. `created_ms < expires_ms`, the offer is not expired, and it was not created more than 24 hours in the future;
 5. `device_id` is in the identity document.
@@ -161,10 +161,10 @@ The receiver MUST check:
 
 1. The user clicks "Accept". The device takes the entry reserved for its device ID, else the entry with `device_id = 0`, else `last_resort`. With `last_resort` there is no one-time EC prekey.
 2. It calls `process_prekey_bundle`, then checks that the session uses PQXDH and SPQR. If not, it deletes the session and fails.
-3. It encrypts a `Content` with the body `Acceptance`. `identity_update` MUST hold its identity document. `offer_hash` binds the acceptance to the exact offer.
+3. It encrypts a `Content` with the body `Acceptance`. `identity_update` MUST hold its identity document. `offer_hash` is the SHA-256 of the encoded `SignedOffer`, and binds the acceptance to it.
 4. It publishes a `Sealed` in `acceptance`, with one ciphertext, for the device that made the offer, and `offer_id` in clear so that other devices know that the offer is used.
 
-The offerer decrypts, checks the content (section 5.2), the identity document, `offer_id` and `offer_hash`. It then deletes the private keys of the offer (private conversation). libsignal deletes the one-time keys when it uses them.
+The offerer decrypts, checks the content (section 5.2), the identity document, `offer_id` and `offer_hash`. libsignal deletes the one-time keys when it uses them, so an acceptance works only once. The rest of the offer stays until the end of its life, because the other devices of both accounts have their own keys in it.
 
 In a group there is no acceptance message. Each member publishes an offer. A device uses the offer of another member when it first needs a session with it.
 
@@ -269,11 +269,11 @@ A group is encrypted when **each** member has published a valid group offer. The
 
 A device makes a new Sender Key, at the next message that the user sends, if:
 
-- a member left, or a member's device was removed or replaced;
+- a member left, or the devices of a member changed;
 - an identity key changed;
 - the key is 7 days old, or has encrypted 500 messages.
 
-A new member or device gets the current key, at its current position. It cannot read earlier messages.
+A new member gets the current key, at its current position. It cannot read earlier messages.
 
 ### 6.2 Members
 
@@ -313,11 +313,11 @@ The first contact is trust on first use. An active server can put itself in the 
 
 ## 9. Devices and backups
 
-**Link.** The new device shows a temporary age recipient (post-quantum type). The old device builds an `AccountArchive`, signs it, and encrypts `DeviceLink` for that recipient. The user carries the file. It does not pass through Stoat. The archive holds the identity keys, the new identity document (which already lists the new device), and an offer of the old device reserved for the new one. Both devices show the same 60-digit account fingerprint: the user compares it, because anybody who sees the recipient can make a package.
+**Link.** The new device shows a temporary age recipient (post-quantum type). The old device builds an `AccountArchive`, signs it, and encrypts the `SignedArchive` for that recipient. The user carries the file. It does not pass through Stoat. The archive holds the identity keys, the new identity document (which already lists the new device), and an offer of the old device reserved for the new one. Both devices show the same 30-digit account fingerprint: the user compares it, because anybody who sees the recipient can make a package.
 
 **Loss of a device.** A stolen device knows the identity key. Revocation therefore makes a new identity. The contacts see a key change.
 
-**Backup.** `Backup`, encrypted by age with a passphrase. It contains no session, prekey or Sender Key. The restored installation takes a new device ID that is not in the old document, a new registration ID and a new counter, and it exchanges keys again. The signature is checked after decryption. If the reader does not already know the key of the account, it MUST say that the signature proves only that the file is consistent.
+**Backup.** A `SignedArchive`, encrypted by age with a passphrase. It contains no session, prekey or Sender Key. The restored installation takes a new device ID that is not in the old document, a new registration ID and a new counter, and it exchanges keys again. The signature is checked after decryption. If the reader does not already know the key of the account, it MUST say that the signature proves only that the file is consistent.
 
 **Passphrase files.** The scrypt work factor is `2^N`. The writer aims for about one second, with `N` from 17 to 20 (128 MiB to 1 GiB of memory). The reader refuses `N > 20`.
 

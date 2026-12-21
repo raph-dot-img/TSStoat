@@ -246,12 +246,14 @@ impl Browser {
     }
 
     async fn click_on(&mut self, find: &str) {
-        // Two equal positions in a row: the element does not move any more.
+        // No animation, and two equal positions in a row: the element does not
+        // move any more. One of them alone is not enough on a loaded machine.
         let point = self
             .wait(&format!(
                 "(async () => {{
                     const e = {find};
                     if (!e || e.disabled) return null;
+                    if (document.getAnimations().some(a => a.playState === 'running')) return null;
                     e.scrollIntoView({{block: 'nearest'}});
                     const at = () => {{ const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }};
                     const first = at();

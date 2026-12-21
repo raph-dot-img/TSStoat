@@ -91,4 +91,4 @@ What the code does:
 
 ## Not checked
 
-- The comparison of the release key with `https://canevet.eu/assets/clefs/Raphael_CANEVET.minisign2.pub`: the network policy of this environment refuses that host.
+- The release key was compared later: see B1 in `docs/BLOCKERS.md`.
