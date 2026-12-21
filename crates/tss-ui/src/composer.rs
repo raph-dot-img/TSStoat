@@ -71,7 +71,7 @@ fn editor(
     let text = Memo::new(move |_| draft.with(|d| d.text.clone()));
     let over = Memo::new(move |_| {
         let limit = ui.limits.with(|l| l.map_or(2_000, |l| l.message_length)) as usize;
-        text.with(|t| t.chars().count().saturating_sub(limit))
+        text.with(|t| t.trim().len().saturating_sub(limit))
     });
     let not_ready = Memo::new(move |_| {
         draft.with(|d| {
@@ -253,7 +253,7 @@ fn editor(
                 (over > 0).then(|| {
                     p().class("form-error")
                         .role("status")
-                        .child(fill(ui.texts().characters_over, over))
+                        .child(fill(ui.texts().text_too_long, over))
                 })
             },
         ))

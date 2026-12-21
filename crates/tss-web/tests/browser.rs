@@ -877,3 +877,35 @@ async fn no_site_can_show_the_interface_in_a_frame() {
         serde_json::Value::Null
     );
 }
+
+#[tokio::test]
+async fn a_session_is_revoked_with_a_proof() {
+    let (_demo, _launcher, mut browser) = signed_in(1100, 800).await;
+    let b = &mut browser;
+    b.click("Réglages").await;
+    b.click("Sessions Stoat").await;
+    b.wait_text("Vieux téléphone").await;
+    b.click("Révoquer").await;
+    b.wait_text("Stoat demande une preuve").await;
+    b.eval("(() => { const s = document.querySelector('dialog select'); s.value = 'totp'; s.dispatchEvent(new Event('change')); })()").await;
+    b.fill("Code de l'application", "000000").await;
+    b.click("Confirmer").await;
+    b.wait_text("Code incorrect.").await;
+    b.fill("Code de l'application", "123456").await;
+    b.click("Confirmer").await;
+    b.wait("!document.querySelector('dialog').innerText.includes('Vieux téléphone')")
+        .await;
+    b.wait("!document.querySelector('dialog select')").await;
+}
+
+#[tokio::test]
+async fn the_length_limit_counts_bytes() {
+    let (_demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    b.click("Alice").await;
+    b.click_css("#composer").await;
+    // 1,001 letters of two bytes, for a limit of 2,000 bytes.
+    b.insert(&"é".repeat(1_001)).await;
+    b.wait_text("Message trop long, de 2 octets").await;
+    b.wait("document.querySelector('.send').disabled").await;
+}

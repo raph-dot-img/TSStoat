@@ -321,6 +321,36 @@ fn mfa_form(
     let method = RwSignal::new(methods.first().copied().unwrap_or(MfaMethod::Totp));
     let code = RwSignal::new(String::new());
     let (error, busy) = (RwSignal::new(None), RwSignal::new(false));
+    (
+        h1().child(ui.t(|t| t.mfa_title)),
+        form_view(
+            move || {
+                let command = Command::LoginMfa {
+                    ticket: ticket.clone(),
+                    method: method.get_untracked(),
+                    code: code.get_untracked().into(),
+                };
+                code.set(String::new());
+                run(ui, command, error, busy);
+            },
+            (
+                proof_fields(methods, method, code),
+                error_line(error),
+                submit(ui.t(|t| t.login), busy),
+                text_button(Tone::Plain, ui.t(|t| t.back), move || back.set(None)),
+            ),
+        ),
+    )
+        .into_any()
+}
+
+/// Choice of a proof of identity for Stoat, and its secret.
+pub fn proof_fields(
+    methods: Vec<MfaMethod>,
+    method: RwSignal<MfaMethod>,
+    code: RwSignal<String>,
+) -> AnyView {
+    let ui = ui();
     let key = |method| match method {
         MfaMethod::Totp => "totp",
         MfaMethod::Recovery => "recovery",
@@ -335,40 +365,25 @@ fn mfa_form(
         }
     };
     let options = methods.clone();
+    on_cleanup(move || drop(code.try_set(String::new())));
     (
-        h1().child(ui.t(|t| t.mfa_title)),
-        form_view(
+        choice(
+            ui.t(|t| t.mfa_method),
             move || {
-                let command = Command::LoginMfa {
-                    ticket: ticket.clone(),
-                    method: method.get_untracked(),
-                    code: code.get_untracked().into(),
-                };
-                code.set(String::new());
-                run(ui, command, error, busy);
+                options
+                    .iter()
+                    .map(|m| (key(*m).to_owned(), text(*m).to_owned()))
+                    .collect()
             },
-            (
-                choice(
-                    ui.t(|t| t.mfa_method),
-                    move || {
-                        options
-                            .iter()
-                            .map(|m| (key(*m).to_owned(), text(*m).to_owned()))
-                            .collect()
-                    },
-                    move || key(method.get()).to_owned(),
-                    move |value| {
-                        if let Some(found) = methods.iter().find(|m| key(**m) == value) {
-                            method.set(*found);
-                        }
-                    },
-                ),
-                field(move || text(method.get()), "password", code),
-                error_line(error),
-                submit(ui.t(|t| t.login), busy),
-                text_button(Tone::Plain, ui.t(|t| t.back), move || back.set(None)),
-            ),
+            move || key(method.get()).to_owned(),
+            move |value| {
+                if let Some(found) = methods.iter().find(|m| key(**m) == value) {
+                    method.set(*found);
+                    code.set(String::new());
+                }
+            },
         ),
+        field(move || text(method.get()), "password", code),
     )
         .into_any()
 }

@@ -897,6 +897,7 @@ fn system_line(ui: Ui, notice: &SystemNotice, at: TimestampMs) -> AnyView {
         SystemNotice::EncryptionEnded => t.sys_ended.to_owned(),
         SystemNotice::KeyChanged { user } => who(t.sys_key, user),
         SystemNotice::TimerChanged { by, .. } => who(t.sys_timer, by),
+        SystemNotice::Unknown => t.sys_unknown.to_owned(),
         // The instance writes this one. It must not look like our own notices.
         SystemNotice::Text(text) => fill(t.sys_from_instance, plain_name(text)),
     };

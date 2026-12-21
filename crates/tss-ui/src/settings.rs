@@ -295,6 +295,10 @@ fn set_avatar(ui: Ui, avatar: Change<UploadId>) {
 fn sessions() -> AnyView {
     let ui = ui();
     let list = RwSignal::new(Vec::<AccountSessionView>::new());
+    // What to revoke: one session, or all the others.
+    let target = RwSignal::new(None::<Option<AccountSessionId>>);
+    let method = RwSignal::new(MfaMethod::Password);
+    let code = RwSignal::new(String::new());
     let load = move || {
         ui.ask(Command::ListAccountSessions, move |reply| {
             if let Reply::AccountSessions(found) = reply {
@@ -318,10 +322,7 @@ fn sessions() -> AnyView {
                                 .into_any()
                         } else {
                             text_button(Tone::Danger, ui.t(|t| t.session_revoke), move || {
-                                let command = Command::RevokeAccountSession {
-                                    session: id.clone(),
-                                };
-                                ui.ask(command, move |_| load());
+                                target.set(Some(Some(id.clone())));
                             })
                             .into_any()
                         },
@@ -331,12 +332,50 @@ fn sessions() -> AnyView {
         }),
         div().class("row").child((
             text_button(Tone::Danger, ui.t(|t| t.session_revoke_others), move || {
-                ui.ask(Command::RevokeOtherAccountSessions, move |_| load());
+                target.set(Some(None));
             }),
             text_button(Tone::Danger, ui.t(|t| t.logout), move || {
                 ui.act(Command::Logout);
             }),
         )),
+        move || {
+            target.get().map(|session| {
+                let send = move || {
+                    let method = method.get_untracked();
+                    let proof: SecretInput = code.get_untracked().into();
+                    code.set(String::new());
+                    let command = match session.clone() {
+                        Some(session) => Command::RevokeAccountSession {
+                            session,
+                            method,
+                            code: proof,
+                        },
+                        None => Command::RevokeOtherAccountSessions {
+                            method,
+                            code: proof,
+                        },
+                    };
+                    ui.ask(command, move |_| {
+                        target.try_set(None);
+                        load();
+                    });
+                };
+                let methods = vec![MfaMethod::Password, MfaMethod::Totp, MfaMethod::Recovery];
+                form_view(
+                    send,
+                    (
+                        p().child(ui.t(|t| t.session_proof)),
+                        crate::gate::proof_fields(methods, method, code),
+                        div().class("row").child((
+                            submit(ui.t(|t| t.confirm), RwSignal::new(false)),
+                            text_button(Tone::Plain, ui.t(|t| t.cancel), move || {
+                                target.set(None);
+                            }),
+                        )),
+                    ),
+                )
+            })
+        },
     )
         .into_any()
 }

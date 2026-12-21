@@ -85,10 +85,17 @@ pub enum Command {
     },
     Logout,
     ListAccountSessions,
+    /// Stoat asks for a proof: the password, or a code if the account uses the
+    /// verification in two steps.
     RevokeAccountSession {
         session: AccountSessionId,
+        method: MfaMethod,
+        code: SecretInput,
     },
-    RevokeOtherAccountSessions,
+    RevokeOtherAccountSessions {
+        method: MfaMethod,
+        code: SecretInput,
+    },
     Snapshot,
 
     // Messages.
