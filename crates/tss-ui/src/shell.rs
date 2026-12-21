@@ -322,8 +322,10 @@ fn home_panel() -> AnyView {
                 .children(channel_item)
                 .build()),
             move || {
-                list.with(Vec::is_empty)
-                    .then(|| p().class("hint pad").child(ui.t(|t| t.no_conversation)))
+                list.with(Vec::is_empty).then(|| {
+                    p().class("hint pad")
+                        .child(ui.t_or_loading(|t| t.no_conversation))
+                })
             },
         ))
         .into_any()
@@ -580,7 +582,7 @@ fn people(
         Some(section().class("people").child((
             h2().child(move || format!("{} ({})", title(), list.with(Vec::len))),
             if people.is_empty() {
-                Either::Left(p().class("hint").child(ui.t(|t| t.none)))
+                Either::Left(p().class("hint").child(ui.t_or_loading(|t| t.none)))
             } else {
                 Either::Right(
                     ul().child(

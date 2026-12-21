@@ -477,11 +477,12 @@ fn results(ui: Ui, page: MessagePage) -> AnyView {
 fn pinned(channel: ChannelId) -> AnyView {
     let ui = ui();
     let page = RwSignal::new(None::<MessagePage>);
-    ui.ask(Command::FetchPinned { channel }, move |reply| {
-        if let Reply::Messages(found) = reply {
-            ui.learn(found.users.clone());
-            page.try_set(Some(found));
-        }
+    ui.ask_for_dialog(Command::FetchPinned { channel }, page, move |reply| {
+        let Reply::Messages(found) = reply else {
+            return None;
+        };
+        ui.learn(found.users.clone());
+        Some(found)
     });
     (h2().child(ui.t(|t| t.pinned)), move || match page.get() {
         Some(found) => results(ui, found),
@@ -554,6 +555,10 @@ fn reaction_picker(id: MessageId) -> AnyView {
         .into_any()
 }
 
+/// The instance accepts 1,000 characters. The revealed text takes a part of them.
+const REPORT_COMMENT_CLEAR: usize = 1_000;
+const REPORT_COMMENT_ENCRYPTED: usize = 270;
+
 fn report(message: MessageId) -> AnyView {
     let ui = ui();
     let preview = RwSignal::new(None::<ReportPreview>);
@@ -562,10 +567,9 @@ fn report(message: MessageId) -> AnyView {
     let command = Command::PrepareReport {
         message: message.clone(),
     };
-    ui.ask(command, move |reply| {
-        if let Reply::Report(found) = reply {
-            preview.try_set(Some(found));
-        }
+    ui.ask_for_dialog(command, preview, |reply| match reply {
+        Reply::Report(found) => Some(found),
+        _ => None,
     });
     (h2().child(ui.t(|t| t.report_title)), move || {
         let Some(shown) = preview.get() else {
@@ -594,6 +598,9 @@ fn report(message: MessageId) -> AnyView {
                     .map(|name| li().child(name_view(name)))
                     .collect_view(),
             ),
+            shown
+                .encrypted
+                .then(|| p().child(ui.t(|t| t.report_neighbours))),
             choice(
                 ui.t(|t| t.reason),
                 move || {
@@ -611,7 +618,15 @@ fn report(message: MessageId) -> AnyView {
                 move || reason.get(),
                 move |value| reason.set(value),
             ),
-            text_area(ui.t(|t| t.report_comment), comment),
+            short_text_area(
+                ui.t(|t| t.report_comment),
+                comment,
+                if shown.encrypted {
+                    REPORT_COMMENT_ENCRYPTED
+                } else {
+                    REPORT_COMMENT_CLEAR
+                },
+            ),
             text_button(Tone::Danger, ui.t(|t| t.report_send), move || {
                 let command = Command::SubmitReport {
                     message: message.clone(),

@@ -665,6 +665,21 @@ impl Demo {
                     .map(|c| Reply::Channel(Box::new(c.clone())))
                     .ok_or(ErrorCode::NotFound.into())
             }
+            Command::PrepareReport { message } => {
+                let encrypted = state
+                    .messages
+                    .values()
+                    .flatten()
+                    .find(|m| m.id == message)
+                    .is_some_and(|m| matches!(m.protection, Protection::Encrypted { .. }));
+                Ok(Reply::Report(ReportPreview {
+                    preview: PreviewRef::new("preview-1").unwrap(),
+                    message,
+                    revealed_text: encrypted.then(|| "Le texte révélé".into()),
+                    revealed_files: Vec::new(),
+                    encrypted,
+                }))
+            }
             Command::GetSafetyNumber { user } => Ok(Reply::SafetyNumber(SafetyNumberView {
                 user,
                 key: Self::key(state),

@@ -5187,6 +5187,7 @@ dependencies = [
  "js-sys",
  "leptos",
  "percent-encoding",
+ "proptest",
  "pulldown-cmark",
  "serde_json",
  "tss-ipc",
