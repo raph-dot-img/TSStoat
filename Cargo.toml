@@ -1,0 +1,67 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+# tss-ui only makes sense on wasm32, so plain `cargo build` skips it.
+default-members = [
+    "crates/tsstoat",
+    "crates/tss-core",
+    "crates/tss-crypto",
+    "crates/tss-ipc",
+    "crates/tss-mock",
+    "crates/tss-stoat",
+    "crates/tss-store",
+    "crates/tss-web",
+    "crates/tss-wire",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93.1"
+license = "AGPL-3.0-only"
+repository = "https://github.com/raph-dot-img/TTStoat"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[workspace.dependencies]
+tss-core = { path = "crates/tss-core" }
+tss-crypto = { path = "crates/tss-crypto" }
+tss-ipc = { path = "crates/tss-ipc" }
+tss-mock = { path = "crates/tss-mock" }
+tss-stoat = { path = "crates/tss-stoat" }
+tss-store = { path = "crates/tss-store" }
+tss-web = { path = "crates/tss-web" }
+tss-wire = { path = "crates/tss-wire" }
+
+# Used by several crates. A dependency used by one crate can live in that crate.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = "1"
+tracing = "0.1"
+zeroize = { version = "1.9", features = ["derive"] }
+secrecy = "0.10"
+sha2 = "0.11"
+getrandom = "0.4"
+proptest = "1.12"
+tempfile = "3.27"
+
+[patch.crates-io]
+# Copied from libsignal v0.110.0: patches of an upstream workspace do not propagate.
+boring = { git = "https://github.com/signalapp/boring", tag = "signal-v5.4.0" }
+boring-sys = { git = "https://github.com/signalapp/boring", tag = "signal-v5.4.0" }
+
+[profile.release]
+overflow-checks = true
+lto = "thin"
+strip = "symbols"
