@@ -111,8 +111,26 @@ fn check(name: &str, text: &str) -> Vec<String> {
         ));
     }
 
+    let path = name;
     if name.ends_with("Cargo.toml") && name != "crates/tss-crypto/Cargo.toml" {
+        let mut in_dependencies = false;
         for (number, line) in text.lines().enumerate() {
+            if let Some(table) = line.trim().strip_prefix('[') {
+                in_dependencies = table.contains("dependencies");
+                // `[dependencies.age]` is the long form of the same thing.
+                if let Some((_, name)) = table.trim_end_matches(']').rsplit_once("dependencies.")
+                    && CRYPTO_ONLY.contains(&name)
+                {
+                    problems.push(format!(
+                        "{path}:{}: only tss-crypto may depend on `{name}`",
+                        number + 1
+                    ));
+                }
+                continue;
+            }
+            if !in_dependencies {
+                continue;
+            }
             let key = line
                 .split(['=', '.'])
                 .next()
@@ -167,9 +185,16 @@ mod tests {
     #[test]
     fn crypto_crates_are_reserved() {
         for line in ["age = \"0.13\"", "minisign.workspace = true"] {
-            assert_eq!(check("crates/tss-core/Cargo.toml", line).len(), 1);
-            assert!(check("crates/tss-crypto/Cargo.toml", line).is_empty());
+            let text = format!("[dependencies]\n{line}");
+            assert_eq!(check("crates/tss-core/Cargo.toml", &text).len(), 1);
+            assert!(check("crates/tss-crypto/Cargo.toml", &text).is_empty());
         }
-        assert!(check("crates/tss-core/Cargo.toml", "agent = \"1\"").is_empty());
+        for (text, problems) in [
+            ("[dependencies.age]\nversion = \"0.13\"", 1),
+            ("[dependencies]\nagent = \"1\"", 0),
+            ("[profile.dev.package]\nminisign = { opt-level = 3 }", 0),
+        ] {
+            assert_eq!(check("Cargo.toml", text).len(), problems, "{text}");
+        }
     }
 }

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod scan;
+mod tools;
 mod ui;
 mod verify;
 
@@ -13,6 +14,7 @@ const USAGE: &str = "\
 usage: cargo xtask <task>
 
   verify   run every check; the single gate of the project
+  tools    build the official age and minisign tools for the tests
   scan     search tracked files for secrets and forbidden markers
   ui       build the browser interface into target/ui (--release for a small file)";
 
@@ -20,6 +22,7 @@ fn main() -> ExitCode {
     let task = std::env::args().nth(1);
     let result = match task.as_deref() {
         Some("verify") => verify::run(),
+        Some("tools") => tools::install(),
         Some("scan") => scan::run().map(|report| println!("{report}")),
         Some("ui") => ui::build(std::env::args().any(|arg| arg == "--release")),
         _ => {
