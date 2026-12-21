@@ -9,11 +9,13 @@ mod browser;
 use std::sync::Arc;
 
 use browser::Browser;
-use tss_mock::{MockServer, Options, TestUser};
+use tss_mock::{MockServer, Options, TestUser, totp_code};
 use tss_store::Profile;
 use tss_web::LocalServer;
 use tsstoat::backend::RealBackend;
 
+/// Its spoken name can say more, such as "unread".
+const GALETS: &str = ".rail [title='Club des Galets']";
 const PASSPHRASE: &str = "velours-cactus-orbite-lundi";
 
 struct Day {
@@ -23,11 +25,8 @@ struct Day {
     base: tempfile::TempDir,
 }
 
-/// Creates the vault and signs in, through the interface only.
-async fn morning() -> Day {
-    let mock = MockServer::start(Options::default()).await.unwrap();
-    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
-    mock.befriend(&alice, &bob);
+/// Starts the program of a person, up to the form of the account.
+async fn install(mock: &MockServer, width: u32) -> (Browser, tempfile::TempDir) {
     let base = tempfile::tempdir().unwrap();
     let profile = Profile::open(base.path(), "test").unwrap();
     let backend = Arc::new(RealBackend::with_default_instance(
@@ -39,15 +38,49 @@ async fn morning() -> Day {
     let url = server.launcher().one_time_url().unwrap();
     tokio::spawn(server.serve(backend, std::future::pending()));
 
-    let mut browser = Browser::start(1200, 800).await;
+    let mut browser = Browser::start(width, 800).await;
     browser.open(&url).await;
     browser.click("J'ai lu ces limites").await;
     browser.fill("Phrase secrète", PASSPHRASE).await;
     browser.fill("Répète la phrase secrète", PASSPHRASE).await;
     browser.click("Créer le coffre").await;
-    browser.fill("E-mail", &alice.email).await;
-    browser.fill("Mot de passe", &alice.password).await;
-    browser.click("Se connecter").await;
+    browser.wait_text("Connecte ton compte Stoat").await;
+    (browser, base)
+}
+
+async fn sign_in(b: &mut Browser, user: &TestUser) {
+    b.fill("E-mail", &user.email).await;
+    b.fill("Mot de passe", &user.password).await;
+    b.click("Se connecter").await;
+}
+
+/// A person in front of the conversations.
+async fn person(mock: &MockServer, user: &TestUser) -> (Browser, tempfile::TempDir) {
+    let (mut browser, base) = install(mock, 1200).await;
+    sign_in(&mut browser, user).await;
+    online(&mut browser).await;
+    (browser, base)
+}
+
+/// The instance has answered: the lists are the real ones.
+async fn online(b: &mut Browser) {
+    b.wait("document.querySelector('.panel') && !document.querySelector('.banner')")
+        .await;
+}
+
+fn finish(mock: &MockServer, browsers: &[&Browser]) {
+    for browser in browsers {
+        assert!(browser.problems.is_empty(), "{:#?}", browser.problems);
+    }
+    mock.assert_no_violation();
+}
+
+/// Creates the vault and signs in, through the interface only.
+async fn morning() -> Day {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    mock.befriend(&alice, &bob);
+    let (mut browser, base) = person(&mock, &alice).await;
     browser.wait_text("bob").await;
     Day {
         mock,
@@ -66,14 +99,15 @@ impl Day {
             .rfind(|record| record.operation == "POST /channels/{target}/messages");
         sent.unwrap().path.split('/').nth(2).unwrap().to_owned()
     }
+}
 
-    fn files_contain(&self, needle: &[u8]) -> bool {
-        let directory = self.base.path().join("profile-test");
-        std::fs::read_dir(directory).unwrap().any(|file| {
+fn files_contain(base: &tempfile::TempDir, needle: &[u8]) -> bool {
+    std::fs::read_dir(base.path().join("profile-test"))
+        .unwrap()
+        .any(|file| {
             let content = std::fs::read(file.unwrap().path()).unwrap();
             content.windows(needle.len()).any(|part| part == needle)
         })
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -146,6 +180,347 @@ async fn a_day_in_clear_text() {
     b.wait_text("On sort le kayak ?").await;
     b.screenshot("real-conversation").await;
     assert!(b.problems.is_empty(), "{:#?}", b.problems);
-    assert!(!day.files_contain(b"LOUTRE-7421"));
+    assert!(!files_contain(&day.base, b"LOUTRE-7421"));
     day.mock.assert_no_violation();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_second_factor_and_the_sessions() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let alice = mock.create_user("alice");
+    let secret = mock.enable_totp(&alice);
+    mock.create_session(&alice);
+    let (mut browser, base) = install(&mock, 1200).await;
+    let b = &mut browser;
+
+    b.fill("E-mail", &alice.email).await;
+    b.fill("Mot de passe", "wrong password").await;
+    b.click("Se connecter").await;
+    b.wait_text("E-mail, mot de passe ou jeton incorrect.")
+        .await;
+    b.fill("Mot de passe", &alice.password).await;
+    b.click("Se connecter").await;
+    b.wait_text("Vérification en deux étapes").await;
+    b.fill("Code de l'application", "000000").await;
+    b.click("Se connecter").await;
+    b.wait_text("Code incorrect.").await;
+    b.fill("Code de l'application", &totp_code(&secret)).await;
+    b.click("Se connecter").await;
+    online(b).await;
+
+    // Another session closes only with a proof.
+    b.click("Réglages").await;
+    b.click("Sessions Stoat").await;
+    b.wait_text("session actuelle").await;
+    b.click("Révoquer").await;
+    b.wait_text("Stoat demande une preuve").await;
+    b.eval("(() => { const s = document.querySelector('dialog select'); s.value = [...s.options].find(o => o.text === \"Code de l'application\").value; s.dispatchEvent(new Event('change')); })()")
+        .await;
+    b.fill("Code de l'application", &totp_code(&secret)).await;
+    b.click("Confirmer").await;
+    b.wait(
+        "![...document.querySelectorAll('dialog button')].some(e => e.innerText === 'Révoquer')",
+    )
+    .await;
+
+    // Log out, then come back with a session token.
+    b.click("Se déconnecter").await;
+    b.wait_text("Connecte ton compte Stoat").await;
+    b.click("Utiliser un jeton de session").await;
+    let token = mock.create_session(&alice);
+    b.fill("Jeton de session", &token).await;
+    b.click("Se connecter").await;
+    online(b).await;
+    for secret in [&token, &secret, &alice.password] {
+        assert!(!files_contain(&base, secret.as_bytes()));
+    }
+    mock.assert_no_violation();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_people_become_friends() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    let ((mut a, _a), (mut b, _b)) = tokio::join!(person(&mock, &alice), person(&mock, &bob));
+    a.wait_text("Aucune conversation. Ajoute un ami").await;
+
+    a.fill("Nom d'utilisateur complet (nom#0000)", "bob#0001")
+        .await;
+    a.click("Envoyer une demande").await;
+    a.wait_text("Demandes envoyées (1)").await;
+    b.wait_text("Demandes reçues (1)").await;
+    b.click("Accepter").await;
+    b.wait_text("Mes amis (1)").await;
+    a.wait_text("Mes amis (1)").await;
+
+    // A group of the two, then one leaves.
+    a.click("Nouveau groupe").await;
+    a.fill("Nom du groupe", "Sortie kayak").await;
+    a.click_css("dialog .choices input").await;
+    a.click("Créer").await;
+    a.wait_text("Membres (2)").await;
+    b.click("Sortie kayak").await;
+    b.wait_text("Aucun message ici.").await;
+    b.click_css("#composer").await;
+    b.insert("Je viens").await;
+    b.key("Enter").await;
+    a.wait_text("Je viens").await;
+    b.click("Réglages du salon").await;
+    b.click("Quitter le groupe").await;
+    b.click("Confirmer").await;
+    b.wait("!document.querySelector('.panel').textContent.includes('Sortie kayak')")
+        .await;
+    a.wait_text("est parti").await;
+
+    // Block, then change of mind.
+    a.click("Amis").await;
+    a.click("bob").await;
+    a.click("Bloquer").await;
+    a.click("Confirmer").await;
+    a.wait_text("Personnes bloquées (1)").await;
+    b.wait("!document.body.innerText.includes('Mes amis (1)')")
+        .await;
+    a.click("Débloquer").await;
+    a.wait("!document.body.innerText.includes('Personnes bloquées')")
+        .await;
+    finish(&mock, &[&a, &b]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_from_its_creation_to_a_ban() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    let ((mut a, _a), (mut b, _b)) = tokio::join!(person(&mock, &alice), person(&mock, &bob));
+
+    a.click("Ajouter un serveur").await;
+    a.fill("Nom", "Club des Galets").await;
+    a.click("Créer").await;
+    a.wait("!document.querySelector('dialog')").await;
+    a.click_css(GALETS).await;
+    a.click("Nouveau salon").await;
+    a.fill("Nom", "sorties").await;
+    a.click("Créer").await;
+    a.wait("document.querySelector('h1').innerText.includes('sorties')")
+        .await;
+    // Nobody can believe that a server channel is private.
+    a.wait_text("Le prochain message part en clair").await;
+
+    // An invite brings Bob.
+    a.click("Réglages du salon").await;
+    a.click("Créer une invitation").await;
+    let code = a
+        .wait("document.querySelector('dialog code')?.innerText")
+        .await;
+    a.key("Escape").await;
+    b.click("Ajouter un serveur").await;
+    b.fill("Code ou lien d'invitation", code.as_str().unwrap())
+        .await;
+    b.click("Voir").await;
+    b.click("Rejoindre").await;
+    b.wait("!document.querySelector('dialog')").await;
+    b.click_css(GALETS).await;
+    b.click("sorties").await;
+    b.click_css("#composer").await;
+    b.insert("Salut @tous").await;
+    b.key("Enter").await;
+    a.wait_text("Salut @tous").await;
+    a.wait_text("Membres (2)").await;
+    a.tool("Épingler").await;
+    a.click("Messages épinglés").await;
+    a.wait("document.querySelector('.results')?.innerText.includes('Salut @tous')")
+        .await;
+    a.key("Escape").await;
+    a.wait("!document.querySelector('dialog')").await;
+
+    // A role, given to Bob.
+    a.click("Réglages du serveur").await;
+    a.click("Rôles").await;
+    a.fill("Nouveau rôle", "Guide").await;
+    a.click("Créer").await;
+    a.wait_text("Permissions · Guide").await;
+    a.screenshot("real-roles").await;
+    a.key("Escape").await;
+    a.wait("!document.querySelector('dialog')").await;
+    member(&mut a, "bob").await;
+    a.click_css("dialog .choices input").await;
+    a.click_css("dialog .choices .button").await;
+    a.wait_text("Fait").await;
+    a.fill("Surnom", "Bob le guide").await;
+    a.click("Enregistrer").await;
+    a.key("Escape").await;
+    a.wait("document.querySelector('.members').innerText.includes('Bob le guide')")
+        .await;
+
+    // Bob cannot write during the timeout.
+    member(&mut a, "Bob le guide").await;
+    a.click("Exclure temporairement").await;
+    b.wait_text("Tu n'as pas la permission d'écrire ici.").await;
+    a.click("Lever l'exclusion").await;
+    b.wait("document.querySelector('#composer')").await;
+
+    // Alice deletes his message, then bans him, then forgives.
+    a.key("Escape").await;
+    a.wait("!document.querySelector('dialog')").await;
+    b.click_css("#composer").await;
+    b.insert("Un mot de trop").await;
+    b.key("Enter").await;
+    a.wait_text("Un mot de trop").await;
+    a.tool("Supprimer").await;
+    a.click("Confirmer").await;
+    b.wait("!document.body.innerText.includes('Un mot de trop')")
+        .await;
+    member(&mut a, "Bob le guide").await;
+    a.fill("Raison", "test du bannissement").await;
+    a.click("Bannir").await;
+    a.click("Confirmer").await;
+    b.wait("!document.querySelector('.rail [title=\"Club des Galets\"]')")
+        .await;
+    a.wait_text("Membres (1)").await;
+    a.click("Réglages du serveur").await;
+    a.click("Bannissements").await;
+    a.wait_text("test du bannissement").await;
+    a.click("Lever le bannissement").await;
+    a.wait("!document.querySelector('dialog').innerText.includes('test du bannissement')")
+        .await;
+    a.click("Invitations").await;
+    a.wait_text(code.as_str().unwrap()).await;
+    finish(&mock, &[&a, &b]);
+}
+
+/// Opens the tools of a member of the server.
+async fn member(b: &mut Browser, name: &str) {
+    let find = format!(
+        "[...document.querySelectorAll('.members button')].findIndex(e => e.innerText.includes('{name}'))"
+    );
+    b.wait(&format!("{find} >= 0")).await;
+    let index = b.eval(&find).await.as_u64().unwrap();
+    b.eval(&format!(
+        "document.querySelectorAll('.members button')[{index}].click()"
+    ))
+    .await;
+    b.wait("document.querySelector('dialog .choices, dialog .profile-head')")
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_and_settings() {
+    let mut day = morning().await;
+    let b = &mut day.browser;
+    b.click("Écrire un message").await;
+    b.wait_text("Le prochain message part en clair").await;
+    for text in ["Rendez-vous au ponton", "Prends la carte"] {
+        b.click_css("#composer").await;
+        b.insert(text).await;
+        b.key("Enter").await;
+        b.wait_text(text).await;
+        b.wait("!document.querySelector('.delivery')").await;
+    }
+    // The search on this computer tells nothing to the instance.
+    b.click("Rechercher").await;
+    b.fill("Rechercher", "ponton").await;
+    b.key("Enter").await;
+    b.wait("document.querySelector('.results')?.innerText.includes('Rendez-vous au ponton')")
+        .await;
+    let searched = |mock: &MockServer| {
+        mock.records()
+            .iter()
+            .filter(|r| r.operation.ends_with("/search"))
+            .count()
+    };
+    assert_eq!(searched(&day.mock), 0);
+    b.click("Chercher aussi sur l'instance (elle voit ta recherche)")
+        .await;
+    while searched(&day.mock) == 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    b.key("Escape").await;
+    b.wait("!document.querySelector('dialog')").await;
+
+    // The profile goes to the instance, the settings stay here.
+    b.click("Réglages").await;
+    b.click("Mon profil").await;
+    b.fill("Nom affiché", "Alice des Galets").await;
+    b.click("Enregistrer").await;
+    b.wait("document.querySelector('.me').innerText.includes('Alice des Galets')")
+        .await;
+    b.click("Général").await;
+    b.eval("(() => { const s = document.querySelectorAll('dialog select'); s[0].value = 'en'; s[0].dispatchEvent(new Event('change')); })()")
+        .await;
+    b.wait_text("Settings").await;
+    b.key("Escape").await;
+    b.wait("!document.querySelector('dialog')").await;
+    b.click("Lock").await;
+    b.wait_text("Vault locked").await;
+    b.fill("Passphrase", PASSPHRASE).await;
+    b.click("Unlock").await;
+    b.wait("document.querySelector('.me')?.innerText.includes('Alice des Galets')")
+        .await;
+    finish(&day.mock, &[&day.browser]);
+}
+
+/// Goes to a control with the Tab key alone.
+async fn tab_to(b: &mut Browser, name: &str) {
+    for _ in 0..80 {
+        b.key("Tab").await;
+        let focus = b
+            .eval("(() => { const e = document.activeElement; return e === document.body ? '' : e.getAttribute('aria-label') ?? e.innerText; })()")
+            .await;
+        if focus
+            .as_str()
+            .is_some_and(|text| text.lines().any(|line| line.trim() == name))
+        {
+            // The person sees where they are.
+            assert_ne!(
+                b.eval("getComputedStyle(document.activeElement).outlineStyle")
+                    .await,
+                "none"
+            );
+            return;
+        }
+    }
+    panic!("the Tab key never reaches {name}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_with_the_keyboard_alone_on_a_small_screen() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    mock.befriend(&alice, &bob);
+    let (mut browser, _base) = install(&mock, 400).await;
+    let b = &mut browser;
+    sign_in(b, &alice).await;
+    b.wait_text("Mes amis (1)").await;
+    tab_to(b, "Écrire un message").await;
+    b.key("Enter").await;
+    b.wait_text("Le prochain message part en clair").await;
+    b.wait("document.activeElement.id === 'messages'").await;
+    tab_to(b, "Message pour bob").await;
+    b.insert("Sans souris").await;
+    b.key("Enter").await;
+    b.wait(
+        "[...document.querySelectorAll('.message')].some(e => e.innerText.includes('Sans souris'))",
+    )
+    .await;
+    b.wait("document.documentElement.scrollWidth <= 400").await;
+
+    // The drawer, a dialog, and back.
+    tab_to(b, "Menu").await;
+    b.key("Enter").await;
+    tab_to(b, "Réglages").await;
+    b.key("Enter").await;
+    b.wait("document.querySelector('dialog')").await;
+    tab_to(b, "À propos").await;
+    b.key("Enter").await;
+    b.wait_text("Code source (AGPL-3.0)").await;
+    b.key("Escape").await;
+    b.wait("!document.querySelector('dialog')").await;
+    b.wait("document.activeElement.ariaLabel === 'Réglages'")
+        .await;
+    b.key("Enter").await;
+    tab_to(b, "Fermer").await;
+    b.key("Enter").await;
+    b.wait("!document.querySelector('dialog')").await;
+    b.wait("document.activeElement.ariaLabel === 'Réglages'")
+        .await;
+    finish(&mock, &[&browser]);
 }

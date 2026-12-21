@@ -665,13 +665,18 @@ impl Demo {
                     .map(|c| Reply::Channel(Box::new(c.clone())))
                     .ok_or(ErrorCode::NotFound.into())
             }
+            Command::ListInvites { .. } => Ok(Reply::Invites(Vec::new())),
+            Command::ListBans { .. } => Ok(Reply::Bans(vec![BanView {
+                user: person("mallory", "Mallory", Presence::Offline, Relationship::None),
+                reason: Some("spam".into()),
+            }])),
             Command::PrepareReport { message } => {
                 let encrypted = state
                     .messages
                     .values()
                     .flatten()
                     .find(|m| m.id == message)
-                    .is_some_and(|m| matches!(m.protection, Protection::Encrypted { .. }));
+                    .is_some_and(|m| matches!(m.protection, Protection::Encrypted));
                 Ok(Reply::Report(ReportPreview {
                     preview: PreviewRef::new("preview-1").unwrap(),
                     message,

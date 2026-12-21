@@ -538,6 +538,11 @@ impl Ui {
                     });
                     self.insert(page.messages, backwards);
                     crossing.replay();
+                    // The control that opened the conversation can be gone, and
+                    // the keyboard would start again at the top of the page.
+                    if focus_is_lost() {
+                        crate::dialogs::focus_by_id("messages");
+                    }
                 }
                 Ok(_) => {}
                 Err(error) => self.fail(&error),
@@ -893,6 +898,12 @@ impl Ui {
         // Refused by the browser: the message still shows in the page.
         let _ = web_sys::Notification::new_with_options(&title, &options);
     }
+}
+
+pub fn focus_is_lost() -> bool {
+    document()
+        .active_element()
+        .is_none_or(|element| element.tag_name() == "BODY")
 }
 
 /// A request in progress.

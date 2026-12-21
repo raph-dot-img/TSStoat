@@ -226,7 +226,12 @@ impl StoatState {
             .as_ref()
             .filter(|user| user.id == message.author)
         {
-            self.users.insert(user.id.clone(), user.clone());
+            let mut user = user.clone();
+            // The server sends the same copy to all the readers, so its relationship is not ours.
+            if let Some(known) = self.users.get(&user.id) {
+                user.relationship = known.relationship.clone();
+            }
+            self.users.insert(user.id.clone(), user);
         }
         let Some(channel) = self.channels.get_mut(&message.channel) else {
             return;
@@ -503,6 +508,31 @@ mod tests {
                 _ => json!({ "type": "UserRelationship", "id": b, "user": user }),
             }
         })
+    }
+
+    #[test]
+    fn a_message_does_not_end_a_friendship() {
+        let mut state = StoatState::new(Id::parse(id(0)).unwrap());
+        let friend = Id::parse(id(1)).unwrap();
+        let person = |relationship: &str| {
+            json!({ "_id": id(1), "username": "u", "discriminator": "0001",
+                    "relationship": relationship, "online": true })
+        };
+        for event in [
+            json!({ "type": "UserRelationship", "id": id(0), "user": person("Friend") }),
+            json!({ "type": "Message", "_id": id(2), "channel": id(3), "author": id(1), "user": person("None") }),
+        ] {
+            for frame in parse(&event.to_string()) {
+                let Frame::Event(event) = frame else {
+                    panic!("{frame:?}")
+                };
+                state.apply(&event);
+            }
+        }
+        assert_eq!(
+            state.user(&friend).unwrap().relationship,
+            crate::model::RelationshipStatus::Friend
+        );
     }
 
     proptest! {

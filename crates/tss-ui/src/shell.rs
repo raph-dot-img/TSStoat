@@ -322,7 +322,15 @@ fn home_panel() -> AnyView {
                 .children(channel_item)
                 .build()),
             move || {
-                list.with(Vec::is_empty).then(|| {
+                // The notes alone are not a conversation with somebody.
+                let alone = list.with(|ids| {
+                    ui.channels.with_untracked(|all| {
+                        ids.iter()
+                            .filter_map(|id| all.get(id))
+                            .all(|c| c.kind == ChannelKind::SavedNotes)
+                    })
+                });
+                alone.then(|| {
                     p().class("hint pad")
                         .child(ui.t_or_loading(|t| t.no_conversation))
                 })

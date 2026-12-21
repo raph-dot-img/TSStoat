@@ -33,6 +33,21 @@ pub fn host() -> AnyView {
 fn frame(open: Open) -> AnyView {
     let ui = ui();
     let node = NodeRef::<Dialog>::new();
+    let opener = document()
+        .active_element()
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        .map(send_wrapper::SendWrapper::new);
+    on_cleanup(move || {
+        // The browser gives the focus back only after Escape. This runs before
+        // the dialog leaves the page, so the focus moves just after.
+        leptos::task::spawn_local(async move {
+            if let Some(opener) = opener
+                && crate::state::focus_is_lost()
+            {
+                let _ = opener.focus();
+            }
+        });
+    });
     Effect::new(move |_| {
         if let Some(element) = node.get() {
             // Fails only if the dialog is already open.

@@ -5192,6 +5192,7 @@ dependencies = [
  "percent-encoding",
  "proptest",
  "pulldown-cmark",
+ "send_wrapper",
  "serde_json",
  "tss-ipc",
  "wasm-bindgen",

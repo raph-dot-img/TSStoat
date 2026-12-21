@@ -758,14 +758,19 @@ fn role_editor(ui: Ui, server: &ServerId, role: RoleView) -> AnyView {
 
 fn invites() -> AnyView {
     let (ui, id, _) = subject();
-    let list = RwSignal::new(Vec::<InviteView>::new());
-    ui.ask(Command::ListInvites { server: id }, move |reply| {
-        if let Reply::Invites(found) = reply {
-            list.try_set(found);
-        }
-    });
+    let list = RwSignal::new(None::<Vec<InviteView>>);
+    ui.ask_for_dialog(
+        Command::ListInvites { server: id },
+        list,
+        |reply| match reply {
+            Reply::Invites(found) => Some(found),
+            _ => None,
+        },
+    );
     (move || {
-        let all = list.get();
+        let Some(all) = list.get() else {
+            return p().class("hint").child(ui.t(|t| t.loading)).into_any();
+        };
         if all.is_empty() {
             return p().class("hint").child(ui.t(|t| t.none)).into_any();
         }
@@ -785,7 +790,10 @@ fn invites() -> AnyView {
                                 let code = code.clone();
                                 let command = Command::DeleteInvite { code: code.clone() };
                                 ui.ask(command, move |_| {
-                                    list.try_update(|all| all.retain(|i| i.code != code));
+                                    list.try_update(|all| {
+                                        all.iter_mut()
+                                            .for_each(|all| all.retain(|i| i.code != code))
+                                    });
                                 });
                             }),
                         ))
@@ -799,15 +807,16 @@ fn invites() -> AnyView {
 
 fn bans() -> AnyView {
     let (ui, id, _) = subject();
-    let list = RwSignal::new(Vec::<BanView>::new());
+    let list = RwSignal::new(None::<Vec<BanView>>);
     let command = Command::ListBans { server: id.clone() };
-    ui.ask(command, move |reply| {
-        if let Reply::Bans(found) = reply {
-            list.try_set(found);
-        }
+    ui.ask_for_dialog(command, list, |reply| match reply {
+        Reply::Bans(found) => Some(found),
+        _ => None,
     });
     (move || {
-        let all = list.get();
+        let Some(all) = list.get() else {
+            return p().class("hint").child(ui.t(|t| t.loading)).into_any();
+        };
         if all.is_empty() {
             return p().class("hint").child(ui.t(|t| t.none)).into_any();
         }
@@ -828,7 +837,10 @@ fn bans() -> AnyView {
                                     user: user.clone(),
                                 };
                                 ui.ask(command, move |_| {
-                                    list.try_update(|all| all.retain(|b| b.user.id != user));
+                                    list.try_update(|all| {
+                                        all.iter_mut()
+                                            .for_each(|all| all.retain(|b| b.user.id != user))
+                                    });
                                 });
                             }),
                         ))
