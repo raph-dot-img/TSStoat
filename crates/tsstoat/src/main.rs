@@ -1,6 +1,18 @@
 //! Truly Safe Stoat: an unofficial Stoat client.
 #![forbid(unsafe_code)]
 
-fn main() {
-    println!("tsstoat {}", env!("CARGO_PKG_VERSION"));
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["version"] => {
+            println!("tsstoat {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("usage: tsstoat version");
+            ExitCode::from(2)
+        }
+    }
 }
