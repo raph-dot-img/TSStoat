@@ -1,2 +1,4 @@
-//! Browser interface of TSStoat, compiled to WebAssembly.
+//! Browser interface of TSStoat.
 #![forbid(unsafe_code)]
+
+pub fn start() {}

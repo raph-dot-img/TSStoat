@@ -2,14 +2,14 @@
 
 Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
-- **Current phase: 1.** PROTOCOL.md is still missing.
-- **Next action:** merge `docs/PROTOCOL.md`, then the vault and database (phase 2).
+- **Current phase: 2 finished.** Phases 3 (crypto), 4 (stoat) and 5 (web) are prepared in parallel branches.
+- **Next action:** merge `tss-wire`, `tss-ipc` and `tss-web`, then the pairwise and group parts of `tss-crypto` for the phase 3 review.
 
 | Phase | State | Evidence |
 |---|---|---|
 | 0 | done, with two open points (B1, B2 in `docs/BLOCKERS.md`) | `cargo run -p tss-crypto --example signal_prototype` ends with `PROTOTYPE: PASS`; `docs/research.md`; `docs/API_COVERAGE.md` |
-| 1 | in progress | `cargo xtask verify` passes; `docs/THREAT_MODEL.md` written; `docs/PROTOCOL.md` missing |
-| 2 | not started | |
+| 1 | done | `cargo xtask verify` ends with `TSSTOAT VERIFY: PASS`; `docs/THREAT_MODEL.md`; `docs/PROTOCOL.md` |
+| 2 | done | `cargo test -p tss-store`: `i7_no_marker_reaches_the_disk`, `i7_a_record_copied_to_another_row_is_refused`, `i8_a_killed_process_keeps_ratchet_and_messages_together`, `i8_ratchet_and_message_commit_together_or_not_at_all`. Line coverage 98 %. 50,000 records load in 0.16 s (`cargo run --release -p tss-store --example load`) |
 | 3 to 11 | not started in `main`. Parallel branches prepare 3 (crypto), 4 (stoat) and 5 (web) | |
 
 ## What verify does not cover yet
@@ -17,3 +17,4 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 - The end-to-end step only tests the command line of the binary.
 - The interface step compiles `tss-ui`. It does not bundle it yet.
 - The CI workflow was never executed, because nothing is pushed.
+- The Windows access rights code is type-checked for `x86_64-pc-windows-gnu`, but it never ran.
