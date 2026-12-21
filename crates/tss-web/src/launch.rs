@@ -5,6 +5,9 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+const PREFIX: &str = "open-";
+const SUFFIX: &str = ".html";
+
 /// Deletes the file when it is dropped. Keep it until the token is used or has
 /// expired.
 pub struct LaunchFile(PathBuf);
@@ -16,7 +19,7 @@ impl LaunchFile {
         let url = launcher
             .one_time_url()
             .map_err(|_| io::Error::other("no random source"))?;
-        let path = dir.join(format!("open-{}.html", std::process::id()));
+        let path = dir.join(format!("{PREFIX}{}{SUFFIX}", std::process::id()));
         // A file from an earlier process with the same number.
         match fs::remove_file(&path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
@@ -38,6 +41,26 @@ impl LaunchFile {
         file.write_all(page.as_bytes())?;
         file.sync_all()?;
         Ok(launch)
+    }
+
+    /// Deletes the files that a crash left in `dir`. Their tokens died with their
+    /// program. Only one program at a time can use `dir`.
+    pub fn delete_old(dir: &Path) -> io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let ours = name.to_str().is_some_and(|name| {
+                name.strip_prefix(PREFIX)
+                    .and_then(|name| name.strip_suffix(SUFFIX))
+                    .is_some_and(|number| {
+                        !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+                    })
+            });
+            if ours {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
     }
 
     pub fn path(&self) -> &Path {

@@ -16,6 +16,11 @@ pub enum MediaSource {
     Image { tag: FileTag, id: FileId },
     /// Attachment of a clear message, as it was published.
     File(File),
+    /// File of a message that is still in the outbox.
+    Outgoing {
+        message: tss_ipc::MessageId,
+        index: usize,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -51,5 +56,43 @@ impl MediaBook {
     /// Forgets every handle, for example at the lock.
     pub fn clear(&self) {
         *self.lock() = Book::default();
+    }
+}
+
+/// Type of a file, from its first bytes. The type that the instance announces
+/// is only a claim.
+#[must_use]
+pub fn sniff(bytes: &[u8]) -> &'static str {
+    let at = |start: usize, mark: &[u8]| {
+        bytes
+            .get(start..)
+            .is_some_and(|rest| rest.starts_with(mark))
+    };
+    if at(0, b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if at(0, b"\xff\xd8\xff") {
+        "image/jpeg"
+    } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
+        "image/gif"
+    } else if at(0, b"RIFF") && at(8, b"WEBP") {
+        "image/webp"
+    } else if at(0, b"RIFF") && at(8, b"WAVE") {
+        "audio/wav"
+    } else if at(4, b"ftypavif") || at(4, b"ftypavis") {
+        "image/avif"
+    } else if at(4, b"ftypM4A ") {
+        "audio/mp4"
+    } else if at(4, b"ftyp") {
+        "video/mp4"
+    } else if at(0, b"\x1a\x45\xdf\xa3") {
+        "video/webm"
+    } else if at(0, b"OggS") {
+        "audio/ogg"
+    } else if at(0, b"fLaC") {
+        "audio/flac"
+    } else if at(0, b"ID3") || at(0, b"\xff\xfb") || at(0, b"\xff\xf3") {
+        "audio/mpeg"
+    } else {
+        "application/octet-stream"
     }
 }

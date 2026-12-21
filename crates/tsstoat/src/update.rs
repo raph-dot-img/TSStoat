@@ -11,6 +11,7 @@ use reqwest::redirect::Policy;
 use reqwest::{Client, Response, Url};
 
 use crate::release::{self, Release, Version};
+use crate::texts::{Texts, texts};
 
 /// Page of the releases. The only address of this module.
 const RELEASES: &str = "https://github.com/raph-dot-img/TTStoat/releases";
@@ -259,46 +260,41 @@ fn install(program: &Path, content: &[u8]) -> std::io::Result<PathBuf> {
 }
 
 /// Only the full word counts. A script cannot answer: there is no option to skip the question.
-fn confirmed(question: &str) -> bool {
+fn confirmed(texts: &Texts) -> bool {
     let input = std::io::stdin();
     if !input.is_terminal() {
-        println!("Run this command in a terminal to install the new version.");
+        println!("{}", texts.no_terminal);
         return false;
     }
-    print!("{question} Type yes to continue: ");
+    print!("{}", texts.type_yes);
     let _ = std::io::stdout().flush();
     let mut answer = String::new();
-    input.lock().read_line(&mut answer).is_ok() && answer.trim() == "yes"
+    input.lock().read_line(&mut answer).is_ok() && answer.trim() == texts.yes
 }
 
 /// Runs the command.
 pub async fn check() -> Result<(), Error> {
+    let texts = texts();
     let platform = platform().ok_or(Error::UnsupportedPlatform)?;
     let current = Version::parse(env!("CARGO_PKG_VERSION")).ok_or(release::Error::Malformed)?;
     let source = GitHub::new()?;
-    println!("Contacting {RELEASES}");
+    println!("{} {RELEASES}", texts.contacting);
     let Some(update) = find(&source, release::KEY, current, platform).await? else {
-        println!("Version {current} is the latest one.");
+        println!("{} {current}", texts.latest);
         return Ok(());
     };
-    println!(
-        "Version {} is available. Its signature is valid. This is version {current}.",
-        update.release.version
-    );
+    println!("{} {}", texts.available, update.release.version);
     let program = std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .map_err(Error::Install)?;
-    if !confirmed(&format!("Replace {}?", program.display())) {
-        println!("Nothing changed.");
+    println!("{} {}", texts.replace, program.display());
+    if !confirmed(texts) {
+        println!("{}", texts.unchanged);
         return Ok(());
     }
     let content = download(&source, &update).await?;
     let old = install(&program, &content).map_err(Error::Install)?;
-    println!(
-        "Version {} is installed. The previous program is {}.",
-        update.release.version,
-        old.display()
-    );
+    println!("{} {}", texts.installed, old.display());
     Ok(())
 }
 

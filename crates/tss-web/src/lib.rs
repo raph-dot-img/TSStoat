@@ -14,7 +14,7 @@ mod serve;
 mod throttle;
 
 pub use access::BOOTSTRAP_LIFETIME;
-pub use backend::{Backend, MediaBody, Upload};
+pub use backend::{Backend, EventStream, MediaBody, Upload};
 pub use guard::CONTENT_SECURITY_POLICY;
 pub use launch::LaunchFile;
 pub use throttle::Throttle;
@@ -78,6 +78,12 @@ pub struct Launcher {
 }
 
 impl Launcher {
+    /// `true` while the last one-time address can still be used. The launch file
+    /// has no more use after that.
+    pub fn is_waiting(&self) -> bool {
+        self.access.is_waiting()
+    }
+
     /// Creates a new one-time address, valid for [`BOOTSTRAP_LIFETIME`]. It
     /// replaces the previous one. Never put it in process arguments.
     pub fn one_time_url(&self) -> Result<Zeroizing<String>, getrandom::Error> {

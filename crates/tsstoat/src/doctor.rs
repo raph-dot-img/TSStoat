@@ -43,8 +43,8 @@ fn when(passes: bool, otherwise: Level, good: &str, bad: &str) -> Finding {
 
 /// Prints the report. Gives `false` if the program cannot work here.
 ///
-/// `data` is the folder of the profiles.
-pub fn run(data: &Path) -> bool {
+/// `data` is the folder of the profiles, if the system gives one.
+pub fn run(data: Option<&Path>) -> bool {
     println!("tsstoat {}", env!("CARGO_PKG_VERSION"));
     let mut findings = vec![
         platform(),
@@ -64,7 +64,13 @@ pub fn run(data: &Path) -> bool {
             "the local interface cannot listen on 127.0.0.1",
         ),
     ];
-    findings.extend(folder(data));
+    match data {
+        Some(data) => findings.extend(folder(data)),
+        None => findings.push(finding(
+            Level::Failure,
+            "the system gives no folder for the data",
+        )),
+    }
     for finding in &findings {
         let mark = match finding.level {
             Level::Ok => "ok     ",
