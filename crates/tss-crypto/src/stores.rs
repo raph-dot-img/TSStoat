@@ -63,6 +63,33 @@ pub(crate) enum Trust {
 pub(crate) struct Stores<'t, 'r> {
     pub tx: &'t Tx<'r>,
     pub trust: Trust,
+    /// The device whose message is being decrypted.
+    pub sender: Option<Address>,
+}
+
+impl<'t, 'r> Stores<'t, 'r> {
+    pub(crate) fn new(tx: &'t Tx<'r>) -> Self {
+        Self {
+            tx,
+            trust: Trust::Pinned,
+            sender: None,
+        }
+    }
+
+    /// A reserved prekey works only for the account or the device in `owner`.
+    fn may_use(&self, owner: &[u8]) -> bool {
+        owner.is_empty() || self.sender.is_some_and(|s| s.key().starts_with(owner))
+    }
+}
+
+/// A one-time prekey.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct StoredPreKey {
+    #[prost(bytes = "vec", tag = "1")]
+    pub record: Vec<u8>,
+    /// Start of [`Address::key`]: an account, or one of its devices.
+    #[prost(bytes = "vec", tag = "2")]
+    pub owner: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]
@@ -71,10 +98,18 @@ pub(crate) struct StoredKyber {
     pub record: Vec<u8>,
     #[prost(bool, tag = "2")]
     pub last_resort: bool,
+    /// As in [`StoredPreKey`]. Empty for a last-resort key.
+    #[prost(bytes = "vec", tag = "3")]
+    pub owner: Vec<u8>,
 }
 
 fn corrupt<E>(_: E) -> SignalProtocolError {
     SignalProtocolError::InvalidState("store", "damaged record".into())
+}
+
+/// The engine writes prekeys with their owner. libsignal never saves them.
+fn saved_by_the_engine() -> SignalProtocolError {
+    SignalProtocolError::InvalidState("store", "prekeys are read-only".into())
 }
 
 fn sender_key_id(sender: &ProtocolAddress, distribution: Uuid) -> SignalResult<Vec<u8>> {
@@ -130,20 +165,17 @@ impl IdentityKeyStore for Stores<'_, '_> {
 #[async_trait(?Send)]
 impl PreKeyStore for Stores<'_, '_> {
     async fn get_pre_key(&self, id: PreKeyId) -> SignalResult<PreKeyRecord> {
-        let bytes = self
+        let stored: StoredPreKey = self
             .tx
-            .get(space::PREKEY, &u32::from(id).to_be_bytes())
+            .get_message(space::PREKEY, &u32::from(id).to_be_bytes())
+            .map_err(corrupt)?
+            .filter(|stored: &StoredPreKey| self.may_use(&stored.owner))
             .ok_or(SignalProtocolError::InvalidPreKeyId)?;
-        PreKeyRecord::deserialize(&bytes)
+        PreKeyRecord::deserialize(&stored.record)
     }
 
-    async fn save_pre_key(&mut self, id: PreKeyId, record: &PreKeyRecord) -> SignalResult<()> {
-        self.tx.put(
-            space::PREKEY,
-            &u32::from(id).to_be_bytes(),
-            record.serialize()?,
-        );
-        Ok(())
+    async fn save_pre_key(&mut self, _: PreKeyId, _: &PreKeyRecord) -> SignalResult<()> {
+        Err(saved_by_the_engine())
     }
 
     async fn remove_pre_key(&mut self, id: PreKeyId) -> SignalResult<()> {
@@ -181,6 +213,7 @@ impl Stores<'_, '_> {
         self.tx
             .get_message(space::KYBER_PREKEY, &u32::from(id).to_be_bytes())
             .map_err(corrupt)?
+            .filter(|stored: &StoredKyber| self.may_use(&stored.owner))
             .ok_or(SignalProtocolError::InvalidKyberPreKeyId)
     }
 }
@@ -191,19 +224,12 @@ impl KyberPreKeyStore for Stores<'_, '_> {
         KyberPreKeyRecord::deserialize(&self.kyber(id)?.record)
     }
 
-    /// Saves a one-time key. The engine saves the last-resort key itself.
     async fn save_kyber_pre_key(
         &mut self,
-        id: KyberPreKeyId,
-        record: &KyberPreKeyRecord,
+        _: KyberPreKeyId,
+        _: &KyberPreKeyRecord,
     ) -> SignalResult<()> {
-        let stored = StoredKyber {
-            record: record.serialize()?,
-            last_resort: false,
-        };
-        self.tx
-            .put_message(space::KYBER_PREKEY, &u32::from(id).to_be_bytes(), &stored);
-        Ok(())
+        Err(saved_by_the_engine())
     }
 
     async fn mark_kyber_pre_key_used(
@@ -276,5 +302,58 @@ impl SenderKeyStore for Stores<'_, '_> {
             .get(space::SENDER_KEY, &sender_key_id(sender, distribution)?)
             .map(|bytes| SenderKeyRecord::deserialize(&bytes))
             .transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_executor::block_on;
+    use libsignal_protocol::KeyPair;
+    use rand::{TryRngCore as _, rngs::OsRng};
+
+    use super::*;
+    use crate::records::Records;
+
+    #[test]
+    fn a_reserved_prekey_works_only_for_its_owner() {
+        let records = Records::default();
+        let tx = Tx::new(&records);
+        let address = |account, device: u32| Address {
+            account: AccountAddress([account; 16]),
+            device: device.try_into().unwrap(),
+        };
+        let pair = KeyPair::generate(&mut OsRng.unwrap_err());
+        let record = PreKeyRecord::new(1.into(), &pair).serialize().unwrap();
+        for (id, owner) in [
+            (1_u32, address(7, 2).key()),
+            (2, address(7, 2).account.0.to_vec()),
+        ] {
+            let record = record.clone();
+            let prekey = StoredPreKey {
+                record,
+                owner: owner.clone(),
+            };
+            tx.put_message(space::PREKEY, &id.to_be_bytes(), &prekey);
+            let kyber = StoredKyber {
+                record: Vec::new(),
+                last_resort: false,
+                owner,
+            };
+            tx.put_message(space::KYBER_PREKEY, &id.to_be_bytes(), &kyber);
+        }
+        let allowed = |sender, id: u32| {
+            let stores = Stores {
+                sender,
+                ..Stores::new(&tx)
+            };
+            let prekey = block_on(stores.get_pre_key(id.into())).is_ok();
+            assert_eq!(prekey, stores.kyber(id.into()).is_ok());
+            prekey
+        };
+        assert!(allowed(Some(address(7, 2)), 1));
+        assert!(!allowed(Some(address(7, 3)), 1));
+        assert!(allowed(Some(address(7, 3)), 2));
+        assert!(!allowed(Some(address(8, 2)), 2));
+        assert!(!allowed(None, 2));
     }
 }

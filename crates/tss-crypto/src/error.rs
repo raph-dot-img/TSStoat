@@ -24,6 +24,11 @@ pub enum CryptoError {
     KeyChanged(Box<SignedIdentity>),
     #[error("the identity document is older than the known one, or contradicts it")]
     StaleIdentity,
+    /// The user has a newer identity document than the one that we have. Perhaps
+    /// a device was removed, so nothing is encrypted for this user. Their next
+    /// messages or offers contain the new document.
+    #[error("the identity document of {0} is outdated")]
+    OutdatedIdentity(StoatId),
     #[error("no key is known for this contact")]
     UnknownContact,
     #[error("the device is not in the identity document")]
@@ -43,6 +48,9 @@ pub enum CryptoError {
     OwnMessage,
     #[error("the offer is unknown or already used")]
     UnknownOffer,
+    /// This device used the offer before. A replay must not replace the session.
+    #[error("this device already used the offer")]
+    OfferUsed,
     #[error("the offer has expired")]
     OfferExpired,
     #[error("the offer has no key for this device")]

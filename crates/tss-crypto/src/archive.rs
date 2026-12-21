@@ -17,7 +17,7 @@ use crate::engine::{Engine, LINK_CHANNEL, Staged, make_offer};
 use crate::error::{CryptoError, Result};
 use crate::identity::{self, Account, AccountKeys};
 use crate::minisign::{self, PublicKeyBytes};
-use crate::passphrase::{self, PassphraseError, WorkFactor};
+use crate::passphrase::{self, PassphraseError, WeakPassphrase, WorkFactor};
 use crate::records::{Change, Tx};
 
 /// What the signature of an archive proves.
@@ -120,12 +120,18 @@ pub fn open_backup(
     known_key: Option<&PublicKeyBytes>,
     now: u64,
 ) -> Result<OpenedArchive, BackupError> {
-    let bytes = passphrase::open(file, passphrase, MAX_ARCHIVE + (1 << 20))?;
+    let bytes = passphrase::open(
+        file,
+        &passphrase::normalize(passphrase),
+        MAX_ARCHIVE + (1 << 20),
+    )?;
     Ok(verify_archive(&bytes, signing::BACKUP, known_key, now)?)
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
+    #[error(transparent)]
+    Weak(#[from] WeakPassphrase),
     #[error(transparent)]
     Passphrase(#[from] PassphraseError),
     #[error(transparent)]
@@ -242,7 +248,7 @@ impl LinkRequest {
 }
 
 impl Engine {
-    /// Makes a backup file. It has the account keys and `app_data`, but no session,
+    /// Makes a backup file. A weak passphrase is an error. The file has the account keys and `app_data`, but no session,
     /// prekey or Sender Key.
     pub fn export_backup(
         &self,
@@ -251,8 +257,13 @@ impl Engine {
         work: WorkFactor,
         now: u64,
     ) -> Result<Vec<u8>, BackupError> {
+        passphrase::require_strong(passphrase)?;
         let bytes = self.view(|tx| seal_archive(tx, signing::BACKUP, app_data, None, now))?;
-        Ok(passphrase::seal(&bytes, passphrase, work)?)
+        Ok(passphrase::seal(
+            &bytes,
+            &passphrase::normalize(passphrase),
+            work,
+        )?)
     }
 
     /// Adds a device to the account and makes its link package. `recipient` comes

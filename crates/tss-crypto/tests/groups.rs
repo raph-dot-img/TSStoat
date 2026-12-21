@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use tss_crypto::wire::{Body, Envelope};
-use tss_crypto::{CryptoError, Draft};
+use tss_crypto::{CryptoError, Draft, LinkRequest};
 
 /// Every device publishes an offer, and the others use it.
 fn group(names: &[&str]) -> Vec<TestDevice> {
@@ -81,8 +81,7 @@ fn the_identity_document_is_in_the_group_message_only_once() {
     for expected in [true, false] {
         let sent = devices[0].group_send(&list, "x").unwrap().envelope;
         let received = devices[1].group_receive(&alice, &sent).unwrap();
-        let content = received.content.unwrap();
-        assert_eq!(content.identity_update.is_some(), expected);
+        assert_eq!(received.content.identity_update.is_some(), expected);
         let Envelope::Group(sealed) = Envelope::decode(&sent).unwrap() else {
             panic!("not a group message");
         };
@@ -97,14 +96,99 @@ fn both_sides_compare_the_member_list() {
     let mut devices = group(&["ALICE", "BOB", "CAROL"]);
     let (all, alice) = (members_of(&devices), devices[0].user.clone());
     let sent = devices[0].group_send(&all, "x").unwrap().envelope;
-    let seen = devices[1].group_receive(&alice, &sent).unwrap().new_key;
+    let seen = devices[1].group_receive(&alice, &sent).unwrap().roster_hash;
     let users: Vec<_> = all.iter().map(|m| m.user.clone()).collect();
-    assert_eq!(seen, Some(devices[1].engine.roster_hash(&users).unwrap()));
+    assert_eq!(seen, devices[1].engine.roster_hash(&users).unwrap());
     // The server hides Carol from Bob.
-    assert_ne!(
-        seen,
-        Some(devices[1].engine.roster_hash(&users[..2]).unwrap())
-    );
+    assert_ne!(seen, devices[1].engine.roster_hash(&users[..2]).unwrap());
+}
+
+#[test]
+fn every_message_shows_the_member_list_of_its_sender() {
+    let mut devices = group(&["ALICE", "BOB"]);
+    let list = members_of(&devices);
+    let alice = devices[0].user.clone();
+    let first = devices[0].group_send(&list, "1").unwrap().envelope;
+    devices[1].group_receive(&alice, &first).unwrap();
+    // The server shows Mallory to Alice only. Bob already has the key of Alice.
+    let mut mallory = TestDevice::new("MALLORY");
+    let offer = mallory.group_offer(&[]);
+    devices[0].use_offer(&mallory.user, &offer).unwrap();
+    let list = members(&[&devices[0], &devices[1], &mallory]);
+    let second = devices[0].group_send(&list, "2").unwrap().envelope;
+    let received = devices[1].group_receive(&alice, &second).unwrap();
+    assert!(!received.new_key);
+    let users = [alice, devices[1].user.clone()];
+    let own = devices[1].engine.roster_hash(&users).unwrap();
+    assert_ne!(received.roster_hash, own);
+}
+
+#[test]
+fn a_new_offer_repairs_a_lost_sender_key() {
+    for private in [false, true] {
+        let mut devices = group(&["ALICE", "BOB"]);
+        let list = members_of(&devices);
+        let users: Vec<_> = devices.iter().map(|d| d.user.clone()).collect();
+        let lost = devices[0].group_send(&list, "lost").unwrap().envelope;
+        let next = devices[0].group_send(&list, "next").unwrap().envelope;
+        assert!(matches!(
+            devices[1].group_read(&users[0], &next),
+            Err(CryptoError::NoSession)
+        ));
+        drop(lost);
+        if private {
+            let [alice, bob] = devices.as_mut_slice() else {
+                panic!("two devices");
+            };
+            // The session is renewed from the other side.
+            connect(alice, bob);
+        } else {
+            let offer = devices[1].group_offer(&users);
+            devices[0].use_offer(&users[1], &offer).unwrap();
+        }
+        let sent = devices[0].group_send(&list, "again").unwrap().envelope;
+        assert_eq!(keys_in(&sent), 1);
+        assert_eq!(devices[1].group_read(&users[0], &sent).unwrap(), "again");
+    }
+}
+
+#[test]
+fn a_missed_identity_document_blocks_the_answer_until_it_comes() {
+    let mut devices = group(&["ALICE", "BOB"]);
+    everybody_talks(&mut devices);
+    let list = members_of(&devices);
+    let (alice, bob) = (devices[0].user.clone(), devices[1].user.clone());
+    // Alice adds a device and removes it: the devices are the same as before.
+    let request = LinkRequest::new();
+    devices[0]
+        .run(|e| e.link_device(&request.recipient(), b"", NOW + 1))
+        .unwrap();
+    let own = devices[0].id();
+    let added = devices[0].engine.own_identity().unwrap().devices;
+    let added = added.iter().find(|d| d.id != own).unwrap().id;
+    devices[0].run(|e| e.remove_device(added, NOW + 2)).unwrap();
+
+    // The server drops the message with the document.
+    devices[0].group_send(&list, "dropped").unwrap();
+    let mut answers = Vec::new();
+    for _ in 0..16 {
+        let sent = devices[0].group_send(&list, "x").unwrap().envelope;
+        devices[1].group_read(&alice, &sent).unwrap();
+        answers.push(match devices[1].group_send(&list, "answer") {
+            Ok(_) => true,
+            Err(CryptoError::OutdatedIdentity(user)) => {
+                assert_eq!(user, alice);
+                assert!(devices[1].seal(&alice, &text("private")).is_err());
+                false
+            }
+            Err(other) => panic!("{other}"),
+        });
+    }
+    assert!(!answers[0]);
+    assert!(answers[15], "the document comes again");
+    let known = devices[1].engine.contact(&alice).unwrap().unwrap();
+    assert_eq!(known, devices[0].engine.own_identity().unwrap());
+    assert_ne!(bob, alice);
 }
 
 #[test]
