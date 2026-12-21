@@ -6,24 +6,29 @@ use tokio::sync::oneshot;
 
 use crate::engine::Engine;
 
-type Job = Box<dyn FnOnce(&mut Engine) + Send>;
+type Job<T> = Box<dyn FnOnce(&mut T) + Send>;
 
 /// The thread stopped, because an operation panicked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("the cryptography thread stopped")]
 pub struct EngineStopped;
 
-/// Owns an [`Engine`] on its own thread.
+/// Owns an [`Engine`], or a type that contains one, on its own thread.
 ///
 /// Signatures and key generation take up to a second, so they must not run on an
 /// asynchronous thread. The thread ends, and erases the keys, when the last clone
 /// of the handle is dropped.
-#[derive(Clone)]
-pub struct CryptoHandle(mpsc::Sender<Job>);
+pub struct CryptoHandle<T = Engine>(mpsc::Sender<Job<T>>);
 
-impl CryptoHandle {
-    pub fn spawn(mut engine: Engine) -> io::Result<Self> {
-        let (sender, jobs) = mpsc::channel::<Job>();
+impl<T> Clone for CryptoHandle<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T: Send + 'static> CryptoHandle<T> {
+    pub fn spawn(mut engine: T) -> io::Result<Self> {
+        let (sender, jobs) = mpsc::channel::<Job<T>>();
         thread::Builder::new()
             .name("tss-crypto".into())
             .spawn(move || {
@@ -38,10 +43,10 @@ impl CryptoHandle {
     /// the job, so that no other job comes between an operation and its commit.
     ///
     /// The job runs to its end even if the caller drops the future.
-    pub async fn call<T: Send + 'static>(
+    pub async fn call<R: Send + 'static>(
         &self,
-        job: impl FnOnce(&mut Engine) -> T + Send + 'static,
-    ) -> Result<T, EngineStopped> {
+        job: impl FnOnce(&mut T) -> R + Send + 'static,
+    ) -> Result<R, EngineStopped> {
         let (answer, result) = oneshot::channel();
         self.0
             .send(Box::new(move |engine| {
