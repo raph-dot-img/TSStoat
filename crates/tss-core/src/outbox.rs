@@ -22,8 +22,42 @@ use crate::conversation::{PlaintextOutbound, Privacy};
 
 pub const SPACE: Space = Space::new("outbox");
 
-/// The database, shared by the tasks of the program.
-pub type SharedDatabase = Arc<Mutex<Database>>;
+/// The database, shared by the tasks of the program. [`SharedDatabase::close`]
+/// erases its keys even if a task still holds a copy of this handle.
+#[derive(Clone)]
+pub struct SharedDatabase(Arc<Mutex<Option<Database>>>);
+
+impl SharedDatabase {
+    #[must_use]
+    pub fn new(database: Database) -> Self {
+        Self(Arc::new(Mutex::new(Some(database))))
+    }
+
+    /// Waits for the current job, then closes the database. Later jobs answer
+    /// [`OutboxError::Closed`].
+    pub fn close(&self) {
+        // A panic cannot leave half a transaction: SQLite rolls it back.
+        drop(self.0.lock().unwrap_or_else(PoisonError::into_inner).take());
+    }
+
+    /// Runs a short job on this thread. It blocks: in asynchronous code, use
+    /// [`with_database`].
+    pub fn run<T>(&self, job: impl FnOnce(&mut Database) -> Result<T>) -> Result<T> {
+        let mut database = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        job(database.as_mut().ok_or(OutboxError::Closed)?)
+    }
+}
+
+/// A file of a clear message. Its bytes stay in memory until Stoat has them, so
+/// a restart loses the ones that did not leave.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileSlot {
+    pub name: String,
+    pub size: u64,
+    pub kind: tss_ipc::MediaKind,
+    /// The file on the file server, once it is there.
+    pub stoat: Option<FileId>,
+}
 
 /// A request to send one message in one channel.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,7 +76,7 @@ pub struct Item {
 enum Payload {
     Clear {
         text: String,
-        attachments: Vec<FileId>,
+        files: Vec<FileSlot>,
         /// Messages that this one answers, and whether to notify their authors.
         replies: Vec<(Id, bool)>,
     },
@@ -93,9 +127,14 @@ pub enum OutboxError {
     Missing,
     #[error("a message of the outbox cannot be read")]
     Damaged,
+    /// A file of the message is neither on Stoat nor in memory.
+    #[error("a file of this message is no longer available")]
+    FileLost,
     /// The conversation is no longer in clear text (I3).
     #[error("this clear message can no longer be sent: the conversation is not in clear text")]
     NoLongerClear,
+    #[error("the vault is locked")]
+    Closed,
     #[error("the background task stopped")]
     Stopped,
 }
@@ -106,14 +145,14 @@ impl Item {
     pub fn clear(
         channel: Id,
         message: &PlaintextOutbound,
-        attachments: Vec<FileId>,
+        files: Vec<FileSlot>,
         replies: Vec<(Id, bool)>,
         after: Option<Id>,
         action: &HumanAction,
     ) -> Result<Self> {
         let payload = Payload::Clear {
             text: message.text().to_owned(),
-            attachments,
+            files,
             replies,
         };
         Self::new(channel, payload, after, action)
@@ -176,7 +215,47 @@ impl Item {
         batch.delete(SPACE, self.nonce.as_str().as_bytes());
     }
 
-    fn action(&self) -> HumanAction {
+    /// Text of a clear message.
+    #[must_use]
+    pub fn text(&self) -> Option<&str> {
+        match &self.payload {
+            Payload::Clear { text, .. } => Some(text),
+            Payload::Sealed { .. } => None,
+        }
+    }
+
+    /// Files of a clear message.
+    #[must_use]
+    pub fn files(&self) -> &[FileSlot] {
+        match &self.payload {
+            Payload::Clear { files, .. } => files,
+            Payload::Sealed { .. } => &[],
+        }
+    }
+
+    pub(crate) fn set_file(&mut self, index: usize, file: FileId) {
+        if let Payload::Clear { files, .. } = &mut self.payload
+            && let Some(slot) = files.get_mut(index)
+        {
+            slot.stoat = Some(file);
+        }
+    }
+
+    /// Messages that a clear message answers.
+    #[must_use]
+    pub fn replies(&self) -> &[(Id, bool)] {
+        match &self.payload {
+            Payload::Clear { replies, .. } => replies,
+            Payload::Sealed { .. } => &[],
+        }
+    }
+
+    #[must_use]
+    pub fn requested_ms(&self) -> u64 {
+        self.requested_ms
+    }
+
+    pub(crate) fn action(&self) -> HumanAction {
         HumanAction::from_recorded_request(UNIX_EPOCH + Duration::from_millis(self.requested_ms))
     }
 }
@@ -198,6 +277,49 @@ pub fn load_all(database: &Database) -> Result<Vec<Item>> {
     }
     items.sort_by_key(|item| item.requested_ms);
     Ok(items)
+}
+
+/// Removes an item, delivered by another way or given up.
+pub async fn forget(database: &SharedDatabase, nonce: &Nonce) -> Result<()> {
+    let nonce = nonce.clone();
+    with_database(database, move |database| {
+        let mut batch = Batch::new();
+        batch.delete(SPACE, nonce.as_str().as_bytes());
+        Ok(database.commit(&batch)?)
+    })
+    .await
+}
+
+async fn change(
+    database: &SharedDatabase,
+    nonce: &Nonce,
+    change: impl FnOnce(&mut Item) + Send + 'static,
+) -> Result<()> {
+    let nonce = nonce.clone();
+    with_database(database, move |database| {
+        let mut item = load(database, &nonce)?;
+        change(&mut item);
+        let mut batch = Batch::new();
+        item.save(&mut batch)?;
+        Ok(database.commit(&batch)?)
+    })
+    .await
+}
+
+/// The user asked for another try, or gave up.
+pub async fn set_status(database: &SharedDatabase, nonce: &Nonce, status: Status) -> Result<()> {
+    change(database, nonce, move |item| item.status = status).await
+}
+
+/// Records that a file is on the file server, so that a new try does not send
+/// it again.
+pub async fn set_file(
+    database: &SharedDatabase,
+    nonce: &Nonce,
+    index: usize,
+    file: FileId,
+) -> Result<()> {
+    change(database, nonce, move |item| item.set_file(index, file)).await
 }
 
 /// Tries to send one item once.
@@ -279,9 +401,11 @@ async fn prepare(
     let (envelope, notice, attachments) = match &item.payload {
         Payload::Clear {
             text,
-            attachments,
+            files,
             replies,
         } => {
+            let files: Option<Vec<FileId>> = files.iter().map(|file| file.stoat.clone()).collect();
+            let files = files.ok_or(OutboxError::FileLost)?;
             let replies = replies
                 .iter()
                 .map(|(id, mention)| Reply {
@@ -290,7 +414,7 @@ async fn prepare(
                     fail_if_not_exists: false,
                 })
                 .collect();
-            return Ok(Ok(message(text, attachments.clone(), replies)));
+            return Ok(Ok(message(text, files, replies)));
         }
         Payload::Sealed {
             file: Some(file),
@@ -390,11 +514,8 @@ pub async fn with_database<T: Send + 'static>(
     database: &SharedDatabase,
     job: impl FnOnce(&mut Database) -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    let database = Arc::clone(database);
-    tokio::task::spawn_blocking(move || {
-        // A panic cannot leave half a transaction: SQLite rolls it back.
-        job(&mut database.lock().unwrap_or_else(PoisonError::into_inner))
-    })
-    .await
-    .map_err(|_| OutboxError::Stopped)?
+    let database = database.clone();
+    tokio::task::spawn_blocking(move || database.run(job))
+        .await
+        .map_err(|_| OutboxError::Stopped)?
 }

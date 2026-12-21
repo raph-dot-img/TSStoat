@@ -12,17 +12,28 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false }
 open = "5"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tss-core.workspace = true
 tss-ipc.workspace = true
+tss-stoat.workspace = true
+tss-store.workspace = true
 tss-web.workspace = true
 
 [dev-dependencies]
 bytes = "1"
+futures-util = { version = "0.3", features = ["sink"] }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 serde_json.workspace = true
 tempfile.workspace = true
-tokio-stream = "0.1"
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
+tss-mock.workspace = true
+# The tests talk to the simulated server over plain HTTP on 127.0.0.1. The
+# release binary is built without this feature.
+tss-stoat = { workspace = true, features = ["insecure-loopback"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["process", "termios"] }

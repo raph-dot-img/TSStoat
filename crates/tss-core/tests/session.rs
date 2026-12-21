@@ -1,0 +1,252 @@
+//! Life of the vault and of the session, against the simulated server.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+use std::time::Duration;
+
+use common::*;
+use tss_ipc::{
+    Command, Connection, ErrorCode, Event, LoginOutcome, MfaMethod, Phase, Reply, Settings,
+};
+use tss_mock::{Fault, MockServer, Options};
+
+#[tokio::test]
+async fn first_launch_to_sign_out() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    let mut events = program.sessions().subscribe();
+    assert_eq!(phase(&program), Phase::NoVault);
+    assert_eq!(
+        run(&program, Command::GetSettings).await.unwrap_err(),
+        ErrorCode::Locked
+    );
+    create(&program).await;
+    assert_eq!(phase(&program), Phase::LoggedOut);
+
+    let reply = run(&program, login(&mock, &user)).await.unwrap();
+    assert!(matches!(reply, Reply::Login(LoginOutcome::LoggedIn)));
+    assert_eq!(phase(&program), Phase::Ready);
+    until(&mut events, online).await;
+    let me = program
+        .sessions()
+        .with_state(|state, _| state.me().clone())
+        .unwrap();
+    assert_eq!(me.as_str(), user.id);
+    assert_eq!(
+        run(&program, login(&mock, &user)).await.unwrap_err(),
+        ErrorCode::Conflict
+    );
+
+    // The instance is unreachable: the session stays, so it can be ended later.
+    mock.fail_next("POST /auth/session/logout", Fault::LostRequest);
+    let error = run(&program, Command::Logout).await.unwrap_err();
+    assert_eq!(error, ErrorCode::Offline);
+    assert_eq!(phase(&program), Phase::Ready);
+    run(&program, Command::Logout).await.unwrap();
+    assert_eq!(phase(&program), Phase::LoggedOut);
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn sign_in_with_a_second_factor() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    let totp = mock.enable_totp(&user);
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    create(&program).await;
+    let reply = run(&program, login(&mock, &user)).await.unwrap();
+    let Reply::Login(LoginOutcome::Mfa { ticket, methods }) = reply else {
+        panic!("a second factor is necessary")
+    };
+    assert_eq!(methods, [MfaMethod::Totp, MfaMethod::Recovery]);
+    let answer = |code: &str| Command::LoginMfa {
+        ticket: ticket.clone(),
+        method: MfaMethod::Totp,
+        code: secret(code),
+    };
+    let error = run(&program, answer("000")).await.unwrap_err();
+    assert_eq!(error, ErrorCode::InvalidMfaCode);
+    run(&program, answer(&tss_mock::totp_code(&totp)))
+        .await
+        .unwrap();
+    assert_eq!(phase(&program), Phase::Ready);
+    // The ticket is gone.
+    let error = run(&program, answer("000")).await.unwrap_err();
+    assert_eq!(error, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn i2_no_reply_and_no_file_holds_the_token() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    let token = mock.create_session(&user);
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    let mut events = program.sessions().subscribe();
+    create(&program).await;
+    let import = |token: &str| Command::ImportToken {
+        instance: mock.url(),
+        token: secret(token),
+    };
+    let error = run(&program, import("wrong")).await.unwrap_err();
+    assert_eq!(error, ErrorCode::InvalidCredentials);
+    let reply = run(&program, import(&token)).await.unwrap();
+    assert!(!serde_json::to_string(&reply).unwrap().contains(&token));
+    until(&mut events, |event| {
+        assert!(!serde_json::to_string(event).unwrap().contains(&token));
+        online(event)
+    })
+    .await;
+    let directory = base.path().join("profile-test");
+    for file in std::fs::read_dir(directory).unwrap() {
+        let content = std::fs::read(file.unwrap().path()).unwrap();
+        assert!(!content.windows(token.len()).any(|w| w == token.as_bytes()));
+    }
+}
+
+#[tokio::test]
+async fn unlock_reconnects_even_if_the_instance_answers_late() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    let mut events = program.sessions().subscribe();
+    create(&program).await;
+    run(&program, login(&mock, &user)).await.unwrap();
+    until(&mut events, online).await;
+
+    run(&program, Command::Lock).await.unwrap();
+    assert_eq!(phase(&program), Phase::Locked);
+    assert_eq!(
+        program.sessions().client().unwrap_err().code,
+        ErrorCode::Locked
+    );
+    // The lock also cuts the connection.
+    for _ in 0..100 {
+        if mock.connection_count() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(mock.connection_count(), 0);
+
+    let error = run(
+        &program,
+        Command::Unlock {
+            passphrase: secret("tambour-glacier-virgule-neuf"),
+        },
+    );
+    assert_eq!(error.await.unwrap_err(), ErrorCode::WrongPassphrase);
+
+    // The client tries again by itself, so one fault is not sufficient.
+    for _ in 0..6 {
+        mock.fail_next("GET /", Fault::LostRequest);
+    }
+    unlock(&program).await;
+    // The vault is usable before the instance answers.
+    assert_eq!(phase(&program), Phase::Ready);
+    let reply = run(&program, Command::Snapshot).await.unwrap();
+    assert!(matches!(reply, Reply::Snapshot(snapshot) if snapshot.me.as_str() == user.id));
+    until(&mut events, |event| {
+        matches!(event, Event::Connection(Connection::Offline { .. }))
+    })
+    .await;
+    until(&mut events, online).await;
+    assert!(program.sessions().client().is_ok());
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn a_session_revoked_elsewhere_signs_out() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    let mut events = program.sessions().subscribe();
+    create(&program).await;
+    run(&program, login(&mock, &user)).await.unwrap();
+    until(&mut events, online).await;
+    program
+        .sessions()
+        .client()
+        .unwrap()
+        .logout(&tss_stoat::HumanAction::from_click())
+        .await
+        .unwrap();
+    until(&mut events, |event| is_phase(event, Phase::LoggedOut)).await;
+    // The token is gone from the vault too.
+    run(&program, Command::Lock).await.unwrap();
+    unlock(&program).await;
+    assert_eq!(phase(&program), Phase::LoggedOut);
+}
+
+#[tokio::test]
+async fn a_profile_belongs_to_one_account() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    create(&program).await;
+    run(&program, login(&mock, &alice)).await.unwrap();
+    // The client is available as soon as the task runs.
+    while run(&program, Command::Logout).await.is_err() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let error = run(&program, login(&mock, &bob)).await.unwrap_err();
+    assert_eq!(error, ErrorCode::Conflict);
+    assert_eq!(phase(&program), Phase::LoggedOut);
+    run(&program, login(&mock, &alice)).await.unwrap();
+}
+
+#[tokio::test]
+async fn settings_are_checked_and_kept() {
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    create(&program).await;
+    let settings = |minutes| Settings {
+        auto_lock_minutes: minutes,
+        ..Settings::default()
+    };
+    for minutes in [0, 100_000] {
+        let error = run(&program, Command::SetSettings(settings(minutes)));
+        assert_eq!(error.await.unwrap_err(), ErrorCode::BadRequest);
+    }
+    run(&program, Command::SetSettings(settings(7)))
+        .await
+        .unwrap();
+    run(&program, Command::Lock).await.unwrap();
+    unlock(&program).await;
+    let reply = run(&program, Command::GetSettings).await.unwrap();
+    assert!(matches!(reply, Reply::Settings(kept) if kept == settings(7)));
+}
+
+#[tokio::test]
+async fn passphrase_commands() {
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    let reply = run(&program, Command::GeneratePassphrase).await.unwrap();
+    let Reply::Passphrase(phrase) = reply else {
+        panic!("another reply")
+    };
+    let estimate = |passphrase| run(&program, Command::EstimatePassphrase { passphrase });
+    let good = estimate(phrase).await.unwrap();
+    assert!(matches!(good, Reply::Strength(s) if s.acceptable && s.bits > 50));
+    let weak = estimate(secret("password")).await.unwrap();
+    assert!(matches!(weak, Reply::Strength(s) if !s.acceptable && s.bits < 20));
+
+    create(&program).await;
+    let new = secret("tambour-glacier-virgule-neuf");
+    let change = Command::ChangePassphrase {
+        current: secret(PASSPHRASE),
+        new: new.clone(),
+    };
+    run(&program, change).await.unwrap();
+    run(&program, Command::Lock).await.unwrap();
+    run(&program, Command::Unlock { passphrase: new })
+        .await
+        .unwrap();
+}

@@ -152,7 +152,7 @@ open_enum!(
     }
 );
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
 #[serde(tag = "type")]
 pub enum FileMetadata {
     File,
@@ -172,7 +172,7 @@ pub enum FileMetadata {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
 pub struct File {
     #[serde(rename = "_id")]
     pub id: FileId,

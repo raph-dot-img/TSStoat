@@ -338,6 +338,8 @@ async fn links_show_their_real_address() {
     let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
     let b = &mut browser;
     b.click("Alice").await;
+    // The end of the loading would draw the link again under the click.
+    b.wait_text("On y va samedi ?").await;
     let now = b.eval("Date.now()").await.as_f64().unwrap() as i64;
     // A Cyrillic letter in the host name.
     let text = "[ma banque](https://b\u{0430}nque.example/x)";

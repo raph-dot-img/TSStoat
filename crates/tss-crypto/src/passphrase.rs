@@ -63,6 +63,8 @@ const ESTIMATED_CHARS: usize = 100;
 pub struct Strength {
     /// From 0 (very weak) to 4 (strong).
     pub score: u8,
+    /// Logarithm in base 2 of the estimated number of guesses.
+    pub bits: u32,
     pub long_enough: bool,
 }
 
@@ -78,8 +80,11 @@ pub fn estimate(passphrase: &SecretString) -> Strength {
     let normal = normalize(passphrase);
     let text = normal.expose_secret();
     let start: Zeroizing<String> = Zeroizing::new(text.chars().take(ESTIMATED_CHARS).collect());
+    let entropy = zxcvbn::zxcvbn(&start, &[]);
     Strength {
-        score: zxcvbn::zxcvbn(&start, &[]).score().into(),
+        score: entropy.score().into(),
+        // The conversion of a float saturates: it cannot fail.
+        bits: (entropy.guesses_log10() * std::f64::consts::LOG2_10) as u32,
         long_enough: text.chars().count() >= MIN_CHARS,
     }
 }

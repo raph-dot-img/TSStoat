@@ -5064,6 +5064,7 @@ name = "tss-core"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "getrandom 0.4.4",
  "image",
  "proptest",
  "qrcode",
@@ -5073,7 +5074,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tokio",
+ "tracing",
  "tss-ipc",
  "tss-mock",
  "tss-stoat",
@@ -5239,14 +5242,21 @@ name = "tsstoat"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "futures-util",
  "open",
  "reqwest",
  "rustix",
+ "rustls",
  "serde_json",
  "tempfile",
  "tokio",
  "tokio-stream",
+ "tokio-tungstenite 0.29.0",
+ "tss-core",
  "tss-ipc",
+ "tss-mock",
+ "tss-stoat",
+ "tss-store",
  "tss-web",
 ]
 
@@ -5955,6 +5965,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

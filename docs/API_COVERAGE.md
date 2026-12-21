@@ -3,7 +3,7 @@
 Source : `docs/vendor/stoat/openapi.json`, version 0.16.6 (celle de la production), 131 points d'API. 97 sont dans le périmètre. 34 sont hors périmètre.
 
 - **Client** : fonction de `tss-stoat`. **État** : état dans `tss-stoat`.
-- **Interface** : phase qui branche la fonction dans l'interface.
+- **Interface** : phase qui branche la fonction dans l'interface, ou module du cœur qui exécute déjà l'ordre de l'interface.
 - **Test** : un test de `crates/tss-stoat/tests/it` qui appelle la fonction.
 - Un test compare ce tableau, la spec figée et le code du client.
 
@@ -11,20 +11,20 @@ Source : `docs/vendor/stoat/openapi.json`, version 0.16.6 (celle de la productio
 |---|---|---|---|---|---|
 | `GET /` | Découverte de l'instance et de ses limites | `Connector::discover` | fait | phase 6 | `hostile::i6_giant_answers_are_cut` |
 | `GET /users/@me` | Profil du compte connecté | `fetch_self` | fait | phase 6 | `account::login_without_second_factor` |
-| `GET /users/{target}` | Profils | `fetch_user` | fait | phase 6 | `media::avatars_are_relayed` |
-| `PATCH /users/{target}` | Statut, présence, nom affiché, avatar et profil | `edit_self` | fait | phase 6 | `gateway::first_state_and_live_changes` |
+| `GET /users/{target}` | Profils | `fetch_user` | fait | `tss_core::clear` | `media::avatars_are_relayed` |
+| `PATCH /users/{target}` | Statut, présence, nom affiché, avatar et profil | `edit_self` | fait | `tss_core::clear` | `gateway::first_state_and_live_changes` |
 | `GET /users/{target}/flags` | Profils : compte suspendu ou supprimé | `fetch_user_flags` | fait | phase 10 | `users::profile_is_edited` |
 | `PATCH /users/@me/username` | Réglages du compte | `change_username` | fait | phase 10 | `account::account_details_change` |
 | `GET /users/{target}/default_avatar` | Avatar par défaut, par le relais | `MediaClient::default_avatar` | fait | phase 6 | `media::avatars_are_relayed` |
-| `GET /users/{target}/profile` | Profils | `fetch_profile` | fait | phase 6 | `users::profile_is_edited` |
+| `GET /users/{target}/profile` | Profils | `fetch_profile` | fait | `tss_core::clear` | `users::profile_is_edited` |
 | `GET /users/dms` | Liste des messages privés | `fetch_dms` | fait | phase 6 | `users::conversations_and_groups` |
-| `GET /users/{target}/dm` | Ouvrir un message privé (crée le salon : écriture au sens de I9) | `open_dm` | fait | phase 6 | `requests::rate_limits_are_respected` |
-| `GET /users/{target}/mutual` | Profils : amis et serveurs communs | `fetch_mutual` | fait | phase 10 | `users::conversations_and_groups` |
-| `PUT /users/{target}/friend` | Amis : accepter ou demander | `accept_friend` | fait | phase 6 | `users::friendship_goes_through_its_states` |
-| `DELETE /users/{target}/friend` | Amis : retirer, refuser, annuler | `remove_friend` | fait | phase 6 | `users::friendship_goes_through_its_states` |
-| `PUT /users/{target}/block` | Blocage | `block_user` | fait | phase 6 | `users::friendship_goes_through_its_states` |
-| `DELETE /users/{target}/block` | Déblocage | `unblock_user` | fait | phase 6 | `users::friendship_goes_through_its_states` |
-| `POST /users/friend` | Amis : demande par nom#0000 | `send_friend_request` | fait | phase 6 | `users::friendship_goes_through_its_states` |
+| `GET /users/{target}/dm` | Ouvrir un message privé (crée le salon : écriture au sens de I9) | `open_dm` | fait | `tss_core::clear` | `requests::rate_limits_are_respected` |
+| `GET /users/{target}/mutual` | Profils : amis et serveurs communs | `fetch_mutual` | fait | `tss_core::clear` | `users::conversations_and_groups` |
+| `PUT /users/{target}/friend` | Amis : accepter ou demander | `accept_friend` | fait | `tss_core::clear` | `users::friendship_goes_through_its_states` |
+| `DELETE /users/{target}/friend` | Amis : retirer, refuser, annuler | `remove_friend` | fait | `tss_core::clear` | `users::friendship_goes_through_its_states` |
+| `PUT /users/{target}/block` | Blocage | `block_user` | fait | `tss_core::clear` | `users::friendship_goes_through_its_states` |
+| `DELETE /users/{target}/block` | Déblocage | `unblock_user` | fait | `tss_core::clear` | `users::friendship_goes_through_its_states` |
+| `POST /users/friend` | Amis : demande par nom#0000 | `send_friend_request` | fait | `tss_core::clear` | `users::friendship_goes_through_its_states` |
 | `POST /bots/create` | gestion de bots : hors de la section 10 de la spec | | hors périmètre | | |
 | `GET /bots/{target}/invite` | gestion de bots : hors de la section 10 de la spec | | hors périmètre | | |
 | `POST /bots/{target}/invite` | gestion de bots : hors de la section 10 de la spec | | hors périmètre | | |
@@ -35,12 +35,12 @@ Source : `docs/vendor/stoat/openapi.json`, version 0.16.6 (celle de la productio
 | `GET /bots/{bot_id}/discover` | annuaire public (Discover) : demande de publication, à faire dans le client officiel | | hors périmètre | | |
 | `PUT /bots/{bot_id}/discover` | annuaire public (Discover) : demande de publication, à faire dans le client officiel | | hors périmètre | | |
 | `DELETE /bots/{bot_id}/discover` | annuaire public (Discover) : demande de publication, à faire dans le client officiel | | hors périmètre | | |
-| `PUT /channels/{target}/ack/{message}` | Accusé de lecture | `ack_message` | fait | phase 6 | `messages::plain_message_arrives_at_the_other_side` |
+| `PUT /channels/{target}/ack/{message}` | Accusé de lecture | `ack_message` | fait | `tss_core::clear` | `messages::plain_message_arrives_at_the_other_side` |
 | `GET /channels/{target}` | Salons | `fetch_channel` | fait | phase 6 | `hostile::i6_an_added_member_is_visible` |
-| `DELETE /channels/{target}` | Fermer un MP, quitter un groupe, supprimer un salon | `delete_channel` | fait | phase 6 | `gateway::first_state_and_live_changes` |
-| `PATCH /channels/{target}` | Réglages d'un salon ou d'un groupe | `edit_channel` | fait | phase 10 | `servers::channels_are_managed` |
+| `DELETE /channels/{target}` | Fermer un MP, quitter un groupe, supprimer un salon | `delete_channel` | fait | `tss_core::clear` | `gateway::first_state_and_live_changes` |
+| `PATCH /channels/{target}` | Réglages d'un salon ou d'un groupe | `edit_channel` | fait | `tss_core::clear` | `servers::channels_are_managed` |
 | `GET /channels/{target}/members` | Membres d'un groupe | `fetch_group_members` | fait | phase 6 | `users::conversations_and_groups` |
-| `POST /channels/{target}/invites` | Invitations | `create_invite` | fait | phase 6 | `servers::server_is_edited_and_left` |
+| `POST /channels/{target}/invites` | Invitations | `create_invite` | fait | `tss_core::clear` | `servers::server_is_edited_and_left` |
 | `GET /channels/{target}/messages` | Historique et rattrapage | `fetch_messages` | fait | phase 6 | `gateway::i2_the_token_is_never_in_an_address` |
 | `POST /channels/{target}/messages` | Envoi, réponse, mention, pièces jointes | `send_message` | fait | phase 6 | `gateway::first_state_and_live_changes` |
 | `POST /channels/{target}/search` | Recherche, messages épinglés | `search_messages` | fait | phase 6 | `messages::search_finds_plain_text` |
@@ -50,48 +50,48 @@ Source : `docs/vendor/stoat/openapi.json`, version 0.16.6 (celle de la productio
 | `DELETE /channels/{target}/messages/{msg}` | Suppression | `delete_message` | fait | phase 6 | `messages::replies_mentions_edits_and_deletions` |
 | `PATCH /channels/{target}/messages/{msg}` | Édition | `edit_message` | fait | phase 6 | `messages::replies_mentions_edits_and_deletions` |
 | `DELETE /channels/{target}/messages/bulk` | Modération : suppression groupée | `bulk_delete_messages` | fait | phase 10 | `servers::members_are_moderated_with_a_reason` |
-| `POST /channels/create` | Groupes | `create_group` | fait | phase 6 | `gateway::first_state_and_live_changes` |
-| `PUT /channels/{group_id}/recipients/{member_id}` | Groupes | `add_group_member` | fait | phase 6 | `users::conversations_and_groups` |
-| `DELETE /channels/{group_id}/recipients/{member_id}` | Groupes | `remove_group_member` | fait | phase 6 | `users::conversations_and_groups` |
+| `POST /channels/create` | Groupes | `create_group` | fait | `tss_core::clear` | `gateway::first_state_and_live_changes` |
+| `PUT /channels/{group_id}/recipients/{member_id}` | Groupes | `add_group_member` | fait | `tss_core::clear` | `users::conversations_and_groups` |
+| `DELETE /channels/{group_id}/recipients/{member_id}` | Groupes | `remove_group_member` | fait | `tss_core::clear` | `users::conversations_and_groups` |
 | `POST /channels/{target}/join_call` | appels audio et vidéo hors de la v1 (LiveKit) | | hors périmètre | | |
 | `PUT /channels/{target}/end_ring/{target_user}` | appels audio et vidéo hors de la v1 (LiveKit) | | hors périmètre | | |
-| `PUT /channels/{target}/permissions/{role_id}` | Permissions d'un salon | `set_channel_role_permissions` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
-| `PUT /channels/{target}/permissions/default` | Permissions d'un salon ou d'un groupe | `set_channel_default_permissions` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
+| `PUT /channels/{target}/permissions/{role_id}` | Permissions d'un salon | `set_channel_role_permissions` | fait | `tss_core::clear` | `servers::roles_and_permissions_match_the_server` |
+| `PUT /channels/{target}/permissions/default` | Permissions d'un salon ou d'un groupe | `set_channel_default_permissions` | fait | `tss_core::clear` | `servers::roles_and_permissions_match_the_server` |
 | `PUT /channels/{target}/messages/{msg}/reactions/{emoji}` | Réactions | `add_reaction` | fait | phase 6 | `messages::reactions_and_pins` |
 | `DELETE /channels/{target}/messages/{msg}/reactions/{emoji}` | Réactions | `remove_reaction` | fait | phase 6 | `messages::reactions_and_pins` |
 | `DELETE /channels/{target}/messages/{msg}/reactions` | Modération des réactions | `clear_reactions` | fait | phase 10 | `servers::members_are_moderated_with_a_reason` |
 | `GET /channels/{channel_id}/webhooks` | Gestion de serveur : webhooks | `fetch_webhooks` | fait | phase 10 | `servers::emojis_and_webhooks` |
 | `POST /channels/{channel_id}/webhooks` | Gestion de serveur : webhooks | `create_webhook` | fait | phase 10 | `servers::emojis_and_webhooks` |
-| `POST /servers/create` | Serveurs | `create_server` | fait | phase 10 | `servers::server_is_edited_and_left` |
+| `POST /servers/create` | Serveurs | `create_server` | fait | `tss_core::clear` | `servers::server_is_edited_and_left` |
 | `GET /servers/{target}` | Serveurs | `fetch_server` | fait | phase 6 | `servers::server_is_edited_and_left` |
-| `DELETE /servers/{target}` | Quitter ou supprimer un serveur | `delete_or_leave_server` | fait | phase 6 | `servers::server_is_edited_and_left` |
-| `PATCH /servers/{target}` | Gestion de serveur : nom, icône, catégories | `edit_server` | fait | phase 10 | `servers::server_is_edited_and_left` |
+| `DELETE /servers/{target}` | Quitter ou supprimer un serveur | `delete_or_leave_server` | fait | `tss_core::clear` | `servers::server_is_edited_and_left` |
+| `PATCH /servers/{target}` | Gestion de serveur : nom, icône, catégories | `edit_server` | fait | `tss_core::clear` | `servers::server_is_edited_and_left` |
 | `PUT /servers/{target}/ack` | Marquer un serveur comme lu | `ack_server` | fait | phase 6 | `servers::channels_are_managed` |
-| `POST /servers/{server}/channels` | Gestion de serveur : salons | `create_server_channel` | fait | phase 10 | `servers::channels_are_managed` |
-| `GET /servers/{target}/members` | Liste des membres | `fetch_members` | fait | phase 6 | `servers::members_are_moderated_with_a_reason` |
-| `GET /servers/{server_id}/members/{member_id}` | Membres | `fetch_member` | fait | phase 6 | `servers::roles_and_permissions_match_the_server` |
-| `DELETE /servers/{server_id}/members/{member_id}` | Modération : expulser | `kick_member` | fait | phase 10 | `servers::members_are_moderated_with_a_reason` |
-| `PATCH /servers/{server_id}/members/{member_id}` | Surnom, rôles, exclusion temporaire | `edit_member` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
+| `POST /servers/{server}/channels` | Gestion de serveur : salons | `create_server_channel` | fait | `tss_core::clear` | `servers::channels_are_managed` |
+| `GET /servers/{target}/members` | Liste des membres | `fetch_members` | fait | `tss_core::clear` | `servers::members_are_moderated_with_a_reason` |
+| `GET /servers/{server_id}/members/{member_id}` | Membres | `fetch_member` | fait | `tss_core::clear` | `servers::roles_and_permissions_match_the_server` |
+| `DELETE /servers/{server_id}/members/{member_id}` | Modération : expulser | `kick_member` | fait | `tss_core::clear` | `servers::members_are_moderated_with_a_reason` |
+| `PATCH /servers/{server_id}/members/{member_id}` | Surnom, rôles, exclusion temporaire | `edit_member` | fait | `tss_core::clear` | `servers::roles_and_permissions_match_the_server` |
 | `GET /servers/{target}/members_experimental_query` | route marquée expérimentale par le serveur ; la recherche se fait sur la liste locale des membres | | hors périmètre | | |
-| `PUT /servers/{server}/bans/{target}` | Modération : bannir | `ban_member` | fait | phase 10 | `servers::members_are_moderated_with_a_reason` |
-| `DELETE /servers/{server}/bans/{target}` | Modération : lever un bannissement | `unban_member` | fait | phase 10 | `servers::members_are_moderated_with_a_reason` |
-| `GET /servers/{target}/bans` | Modération : liste des bannis | `fetch_bans` | fait | phase 10 | `servers::members_are_moderated_with_a_reason` |
-| `GET /servers/{target}/invites` | Gestion des invitations | `fetch_server_invites` | fait | phase 10 | `servers::server_is_edited_and_left` |
-| `POST /servers/{target}/roles` | Rôles | `create_role` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
+| `PUT /servers/{server}/bans/{target}` | Modération : bannir | `ban_member` | fait | `tss_core::clear` | `servers::members_are_moderated_with_a_reason` |
+| `DELETE /servers/{server}/bans/{target}` | Modération : lever un bannissement | `unban_member` | fait | `tss_core::clear` | `servers::members_are_moderated_with_a_reason` |
+| `GET /servers/{target}/bans` | Modération : liste des bannis | `fetch_bans` | fait | `tss_core::clear` | `servers::members_are_moderated_with_a_reason` |
+| `GET /servers/{target}/invites` | Gestion des invitations | `fetch_server_invites` | fait | `tss_core::clear` | `servers::server_is_edited_and_left` |
+| `POST /servers/{target}/roles` | Rôles | `create_role` | fait | `tss_core::clear` | `servers::roles_and_permissions_match_the_server` |
 | `GET /servers/{target}/roles/{role_id}` | Rôles | `fetch_role` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
-| `DELETE /servers/{target}/roles/{role_id}` | Rôles | `delete_role` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
-| `PATCH /servers/{target}/roles/{role_id}` | Rôles | `edit_role` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
-| `PUT /servers/{target}/permissions/{role_id}` | Permissions d'un rôle | `set_server_role_permissions` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
-| `PUT /servers/{target}/permissions/default` | Permissions par défaut | `set_server_default_permissions` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
+| `DELETE /servers/{target}/roles/{role_id}` | Rôles | `delete_role` | fait | `tss_core::clear` | `servers::roles_and_permissions_match_the_server` |
+| `PATCH /servers/{target}/roles/{role_id}` | Rôles | `edit_role` | fait | `tss_core::clear` | `servers::roles_and_permissions_match_the_server` |
+| `PUT /servers/{target}/permissions/{role_id}` | Permissions d'un rôle | `set_server_role_permissions` | fait | `tss_core::clear` | `servers::roles_and_permissions_match_the_server` |
+| `PUT /servers/{target}/permissions/default` | Permissions par défaut | `set_server_default_permissions` | fait | `tss_core::clear` | `servers::roles_and_permissions_match_the_server` |
 | `GET /servers/{target}/emojis` | Emojis | `fetch_server_emojis` | fait | phase 6 | `servers::emojis_and_webhooks` |
 | `PATCH /servers/{target}/roles/ranks` | Ordre des rôles | `edit_role_ranks` | fait | phase 10 | `servers::roles_and_permissions_match_the_server` |
 | `GET /servers/{target}/audit_logs` | Journal d'audit | `fetch_audit_logs` | fait | phase 10 | `servers::members_are_moderated_with_a_reason` |
 | `GET /servers/{server}/discover` | annuaire public (Discover) : demande de publication, à faire dans le client officiel | | hors périmètre | | |
 | `PUT /servers/{server}/discover` | annuaire public (Discover) : demande de publication, à faire dans le client officiel | | hors périmètre | | |
 | `DELETE /servers/{server}/discover` | annuaire public (Discover) : demande de publication, à faire dans le client officiel | | hors périmètre | | |
-| `GET /invites/{target}` | Invitations : aperçu | `fetch_invite` | fait | phase 6 | `servers::server_is_edited_and_left` |
-| `POST /invites/{target}` | Invitations : rejoindre | `join_invite` | fait | phase 6 | `servers::server_is_edited_and_left` |
-| `DELETE /invites/{target}` | Invitations : supprimer | `delete_invite` | fait | phase 10 | `servers::server_is_edited_and_left` |
+| `GET /invites/{target}` | Invitations : aperçu | `fetch_invite` | fait | `tss_core::clear` | `servers::server_is_edited_and_left` |
+| `POST /invites/{target}` | Invitations : rejoindre | `join_invite` | fait | `tss_core::clear` | `servers::server_is_edited_and_left` |
+| `DELETE /invites/{target}` | Invitations : supprimer | `delete_invite` | fait | `tss_core::clear` | `servers::server_is_edited_and_left` |
 | `GET /custom/emoji/{emoji_id}` | Emojis d'un autre serveur | `fetch_emoji` | fait | phase 6 | `servers::emojis_and_webhooks` |
 | `PUT /custom/emoji/{emoji_id}` | Gestion de serveur : emojis | `create_emoji` | fait | phase 10 | `servers::emojis_and_webhooks` |
 | `DELETE /custom/emoji/{emoji_id}` | Gestion de serveur : emojis | `delete_emoji` | fait | phase 10 | `servers::emojis_and_webhooks` |
@@ -110,11 +110,11 @@ Source : `docs/vendor/stoat/openapi.json`, version 0.16.6 (celle de la productio
 | `PATCH /auth/account/reset_password` | création et récupération de compte, CAPTCHA : client officiel | | hors périmètre | | |
 | `POST /auth/session/login` | Connexion, MFA | `Client::login, Client::login_mfa` | fait | phase 6 | `account::login_with_totp_and_with_a_recovery_code` |
 | `POST /auth/session/logout` | Déconnexion | `logout` | fait | phase 6 | `account::login_without_second_factor` |
-| `GET /auth/session/all` | Liste des sessions | `fetch_sessions` | fait | phase 6 | `account::login_without_second_factor` |
-| `DELETE /auth/session/all` | Révocation des autres sessions | `revoke_other_sessions` | fait | phase 6 | `account::sessions_are_managed_with_a_ticket` |
-| `DELETE /auth/session/{id}` | Révocation d'une session | `revoke_session` | fait | phase 6 | `account::sessions_are_managed_with_a_ticket` |
+| `GET /auth/session/all` | Liste des sessions | `fetch_sessions` | fait | `tss_core::clear` | `account::login_without_second_factor` |
+| `DELETE /auth/session/all` | Révocation des autres sessions | `revoke_other_sessions` | fait | `tss_core::clear` | `account::sessions_are_managed_with_a_ticket` |
+| `DELETE /auth/session/{id}` | Révocation d'une session | `revoke_session` | fait | `tss_core::clear` | `account::sessions_are_managed_with_a_ticket` |
 | `PATCH /auth/session/{id}` | Nom d'une session | `rename_session` | fait | phase 6 | `account::sessions_are_managed_with_a_ticket` |
-| `PUT /auth/mfa/ticket` | Confirmation d'identité avant une action sensible | `create_mfa_ticket` | fait | phase 6 | `account::sessions_are_managed_with_a_ticket` |
+| `PUT /auth/mfa/ticket` | Confirmation d'identité avant une action sensible | `create_mfa_ticket` | fait | `tss_core::clear` | `account::sessions_are_managed_with_a_ticket` |
 | `GET /auth/mfa/` | Réglages de sécurité | `fetch_mfa_status` | fait | phase 10 | `account::second_factor_is_managed_from_the_client` |
 | `POST /auth/mfa/recovery` | Codes de récupération | `fetch_recovery_codes` | fait | phase 10 | `account::second_factor_is_managed_from_the_client` |
 | `PATCH /auth/mfa/recovery` | Codes de récupération | `regenerate_recovery_codes` | fait | phase 10 | `account::second_factor_is_managed_from_the_client` |

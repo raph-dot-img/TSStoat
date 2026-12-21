@@ -16,20 +16,23 @@ bytes = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 qrcode = { version = "0.15", default-features = false }
 rqrr = { version = "0.11", default-features = false }
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+getrandom.workspace = true
+time = { version = "0.3", default-features = false, features = ["std"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing.workspace = true
 tss-ipc.workspace = true
 tss-stoat.workspace = true
 tss-store.workspace = true
 tss-wire.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["gif"] }
 proptest.workspace = true
-secrecy.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tss-mock.workspace = true
