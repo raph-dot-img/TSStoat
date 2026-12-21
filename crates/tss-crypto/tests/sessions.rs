@@ -363,6 +363,21 @@ fn a_direct_envelope_cannot_carry_an_acceptance() {
 }
 
 #[test]
+fn a_renewal_always_replaces_a_session_without_an_answer() {
+    // libsignal compares random session IDs, so one try proves nothing.
+    for _ in 0..10 {
+        let (mut alice, mut bob) = pair();
+        connect(&mut bob, &mut alice);
+        // Alice accepted, but Bob never wrote. Then he loses his sessions.
+        bob.store.retain(|(space, _), _| *space != "signal_session");
+        bob.restart();
+        connect(&mut alice, &mut bob);
+        let message = alice.send(&bob.user, "x");
+        assert_eq!(bob.read(&alice.user, &message).unwrap(), "x");
+    }
+}
+
+#[test]
 fn a_replayed_offer_does_not_break_the_session() {
     let (mut alice, mut bob) = (TestDevice::new("ALICE"), TestDevice::new("BOB"));
     let offer = alice.offer_to(&bob.user);

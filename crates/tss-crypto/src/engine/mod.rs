@@ -426,6 +426,21 @@ fn decrypt_from(
     Ok(content)
 }
 
+/// Stops the use of the active session with a device, if it is one of `sessions`. Late
+/// messages of that session are still readable.
+fn archive_session(tx: &Tx<'_>, address: Address, sessions: &[Vec<u8>]) -> Result<()> {
+    if active_base_key(tx, address)?.is_none_or(|key| !sessions.contains(&key)) {
+        return Ok(());
+    }
+    let address = address.to_signal()?;
+    let mut stores = Stores::new(tx);
+    if let Some(mut record) = block_on(stores.load_session(&address))? {
+        record.archive_current_state()?;
+        block_on(stores.store_session(&address, &record))?;
+    }
+    Ok(())
+}
+
 /// Identifies the active session with a device.
 fn active_base_key(tx: &Tx<'_>, address: Address) -> Result<Option<Vec<u8>>> {
     let record = block_on(Stores::new(tx).load_session(&address.to_signal()?))?;

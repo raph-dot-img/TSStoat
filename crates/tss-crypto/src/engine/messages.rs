@@ -377,6 +377,11 @@ fn receive_acceptance(
             .map_err(|_| CryptoError::Undecryptable)?
             .identity_key()
             .serialize();
+    // The peer answers our offer, so its new session replaces the one that we had when
+    // we made the offer. If that one had no answer yet, libsignal would choose between
+    // them by their IDs, and we could keep a session that the peer lost. A session that
+    // is newer than the offer means crossed offers: then libsignal must choose.
+    super::archive_session(tx, sender, &stored.older_sessions)?;
     let bytes = decrypt_from(tx, sender, ciphertext, Trust::CheckedByCaller, now)?;
     let content = open_content(&bytes, author, sender.device, channel)?;
     let (

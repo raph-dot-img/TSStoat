@@ -64,6 +64,9 @@ pub(super) struct StoredOffer {
     prekeys: Vec<u32>,
     #[prost(uint32, repeated, tag = "7")]
     kyber: Vec<u32>,
+    /// Sessions with the known devices of the recipient, older than this offer.
+    #[prost(bytes = "vec", repeated, tag = "8")]
+    pub older_sessions: Vec<Vec<u8>>,
 }
 
 fn offer_hash(offer: &SignedOffer) -> [u8; 32] {
@@ -187,7 +190,17 @@ pub(crate) fn make_offer(
         identity: signed_identity,
     };
     let last_resort_id = offer.last_resort.as_ref().map(|k| k.id);
+    let mut older_sessions = Vec::new();
+    if let Some(user) = &recipient {
+        for (_, device) in targets.iter().filter(|(target, _)| target == user) {
+            if let Some(device) = *device {
+                let account = peer_id(tx, user)?.address();
+                older_sessions.extend(super::active_base_key(tx, Address { account, device })?);
+            }
+        }
+    }
     let stored = StoredOffer {
+        older_sessions,
         expires_ms: offer.expires_ms,
         channel: channel.to_string(),
         recipient: recipient.map(|r| r.to_string()).unwrap_or_default(),
