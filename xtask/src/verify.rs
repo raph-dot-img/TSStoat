@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::process::Command;
 use std::time::Instant;
 
-use crate::{Result, root, scan};
+use crate::{Result, root, scan, tools};
 
 const PASS: &str = "TSSTOAT VERIFY: PASS";
 const FAIL: &str = "TSSTOAT VERIFY: FAIL";
@@ -70,7 +70,19 @@ const HEAVY: &[Step] = &[
     },
     Step {
         name: "tests",
-        run: || cargo(&["test", "--locked", "--workspace", "--quiet"]),
+        run: || {
+            if !tools::are_installed() {
+                return Err("run `cargo xtask tools` first".into());
+            }
+            // The interoperability tests then fail if a tool is missing.
+            cargo_with_env(
+                &["test", "--locked", "--workspace", "--quiet"],
+                &[
+                    ("TSS_TOOLS", tools::directory().as_os_str()),
+                    ("TSS_REQUIRE_TOOLS", OsStr::new("1")),
+                ],
+            )
+        },
     },
     Step {
         name: "interface build",
