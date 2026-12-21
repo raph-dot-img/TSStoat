@@ -86,8 +86,9 @@ impl fmt::Debug for ApiUrl {
 
 #[derive(Deserialize)]
 struct RawConfig {
-    #[serde(alias = "revolt")]
+    /// Recent servers send both names. Older ones send `revolt` only.
     stoat: Option<String>,
+    revolt: Option<String>,
     features: RawFeatures,
     ws: String,
 }
@@ -204,6 +205,7 @@ impl Instance {
             api,
             version: raw
                 .stoat
+                .or(raw.revolt)
                 .unwrap_or_default()
                 .chars()
                 .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))

@@ -483,3 +483,85 @@ impl StoatState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::SystemTime;
+
+    use proptest::prelude::*;
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::events::{Frame, parse};
+    use crate::permissions::Permissions;
+
+    fn id(number: u8) -> String {
+        format!("01ARZ3NDEKTSV4RRFFQ69G5F{number:02}")
+    }
+
+    /// Any event about a few objects, so that the events meet each other.
+    fn event() -> impl Strategy<Value = Value> {
+        (0u8..16, 0u8..4, 0u8..4, 0u8..4).prop_map(|(kind, a, b, c)| {
+            let (a, b, c) = (id(a), id(b), id(c));
+            let user = json!({
+                "_id": a, "username": "u", "discriminator": "0001", "relationship": "None", "online": true
+            });
+            let server = json!({
+                "_id": a, "owner": b, "name": "s", "channels": [c], "default_permissions": -1,
+                "roles": { &c: { "_id": c, "name": "r", "permissions": { "a": 1, "d": -1 }, "rank": -5 } }
+            });
+            let text = json!({ "channel_type": "TextChannel", "_id": a, "server": b, "name": "c" });
+            let member = json!({
+                "_id": { "server": a, "user": b }, "joined_at": "2026-01-01T00:00:00Z", "roles": [c]
+            });
+            let mut created = text.clone();
+            created["type"] = "ChannelCreate".into();
+            match kind {
+                0 => json!({ "type": "Ready", "users": [user], "servers": [server], "channels": [text], "members": [member] }),
+                1 => json!({ "type": "ServerCreate", "id": a, "server": server, "channels": [text], "emojis": [] }),
+                2 => json!({ "type": "ServerDelete", "id": a }),
+                3 => json!({ "type": "ServerMemberJoin", "id": a, "user": b, "member": member }),
+                4 => json!({ "type": "ServerMemberLeave", "id": a, "user": b }),
+                5 => json!({ "type": "ServerRoleDelete", "id": a, "role_id": c }),
+                6 => json!({ "type": "ServerRoleRanksUpdate", "id": a, "ranks": [c] }),
+                7 => created,
+                8 => json!({
+                    "type": "ChannelCreate", "channel_type": "Group", "_id": a, "name": "g", "owner": b, "recipients": [b, c]
+                }),
+                9 => json!({ "type": "ChannelDelete", "id": a }),
+                10 => json!({ "type": "ChannelGroupJoin", "id": a, "user": b }),
+                11 => json!({ "type": "ChannelGroupLeave", "id": a, "user": b }),
+                12 => json!({ "type": "Message", "_id": a, "channel": b, "author": c, "mentions": [id(0)] }),
+                13 => json!({ "type": "ChannelAck", "id": a, "user": id(0), "message_id": b }),
+                14 => json!({ "type": "UserPlatformWipe", "user_id": a, "flags": -1 }),
+                _ => json!({ "type": "UserRelationship", "id": b, "user": user }),
+            }
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn i6_any_order_of_events_keeps_the_state_consistent(events in prop::collection::vec(event(), 0..60)) {
+            let mut state = StoatState::new(Id::parse(id(0)).unwrap());
+            for event in events {
+                for frame in parse(&event.to_string()) {
+                    match frame {
+                        Frame::Ready(ready) => state.ready(*ready),
+                        Frame::Event(event) => state.apply(&event),
+                        other => prop_assert!(false, "{other:?}"),
+                    }
+                }
+                prop_assert!(state.members.keys().all(|server| state.servers.contains_key(server)));
+                for channel in state.channels() {
+                    let permissions = state.channel_permissions(channel.id(), SystemTime::now());
+                    let outsider = match channel.server() {
+                        Some(server) => state.server(server).is_none_or(|s| s.owner != *state.me())
+                            && state.member(server, state.me()).is_none(),
+                        None => !channel.recipients().contains(state.me()) && !matches!(channel, Channel::Group(g) if g.owner == *state.me()),
+                    };
+                    prop_assert!(!outsider || permissions == Permissions::NONE, "{channel:?}");
+                }
+            }
+        }
+    }
+}

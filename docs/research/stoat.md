@@ -87,6 +87,8 @@ Un appel refusé par la limite n'est jamais exécuté. Un nouvel essai est donc 
 13. **La limite de longueur dépend de l'âge du compte** (`new_user` pendant `new_user_hours`, puis `default`). TSStoat prend la limite du compte, calculée avec la date de son ULID.
 14. **Un champ `clear`** accompagne les événements de mise à jour. Le serveur applique `data`, puis efface les champs de `clear`. TSStoat garde cet ordre.
 15. **Un nouveau compte (moins de 12 h)** ne peut pas mentionner sur un serveur public.
+16. **La spec OpenAPI se trompe sur `GET /servers/{id}?include_channels=true`.** Elle annonce une liste d'ID. Le code envoie des objets `Channel` (`models/src/v0/servers.rs`). Le champ `channels` est même écrit deux fois dans le JSON : les ID, puis les objets. Le client garde le dernier. Le serveur simulé corrige la spec sur ce seul point.
+17. **`GET /` contient `stoat` et `revolt`**, avec la même version. Le client lit les deux noms.
 
 ## 6. Bibliothèques Rust communautaires
 
