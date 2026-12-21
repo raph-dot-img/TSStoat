@@ -11,4 +11,35 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Test builds only: accepts `http://` and `ws://`, for loopback hosts and nothing else.
+insecure-loopback = []
+
 [dependencies]
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom.workspace = true
+percent-encoding = "2.3"
+# `multipart` and `stream` serve file uploads. No system proxy, no cookies, no decompression:
+# a compressed answer could hide its real size.
+reqwest = { version = "0.13.5", default-features = false, features = ["http2", "json", "multipart", "query", "rustls-no-provider", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
+# `serde` only adds reading: a secret still cannot be written by accident.
+secrecy = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time = { version = "0.3", default-features = false, features = ["formatting", "parsing", "std"] }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots", "url"] }
+tracing.workspace = true
+url = "2.5"
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+tss-mock.workspace = true
+# The tests talk to the simulated server over plain HTTP on 127.0.0.1.
+tss-stoat = { path = ".", features = ["insecure-loopback"] }
