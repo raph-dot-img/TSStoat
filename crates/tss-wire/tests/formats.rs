@@ -1,8 +1,7 @@
 //! Fixed vectors, strict decoding and hostile input for every format.
-
-use std::path::Path;
 #![allow(clippy::unwrap_used)]
 
+use std::path::Path;
 
 use proptest::prelude::*;
 use tss_wire::*;
