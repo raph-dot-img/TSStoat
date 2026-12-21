@@ -85,7 +85,7 @@ Un appel refusé par la limite n'est jamais exécuté. Un nouvel essai est donc 
 7. **`GET /users/{id}/dm` crée le salon** s'il n'existe pas. C'est une écriture au sens de I9.
 8. **Un message privé demande d'être amis.** Sinon, le salon est en lecture seule (`calculate_user_permissions`).
 9. **Révoquer une session demande un ticket MFA** (`X-MFA-Ticket`), même sans MFA active. Le mot de passe sert alors de preuve.
-10. **Le propriétaire d'un serveur a besoin d'un ticket** pour le supprimer, si la MFA est active.
+10. **Supprimer un serveur ne demande pas de ticket** en 0.16.6. La prochaine version en demandera un au propriétaire, si la MFA est active.
 11. **Connexion** : un compte sans MFA reçoit `Success`. Avec MFA, il reçoit `MFA` et un ticket. Après 3 codes TOTP faux, le ticket est supprimé.
 12. **Les invitations peuvent contenir un code** qui est l'ID du serveur, pour un serveur public.
 13. **La limite de longueur dépend de l'âge du compte** (`new_user` pendant `new_user_hours`, puis `default`). TSStoat prend la limite du compte, calculée avec la date de son ULID.

@@ -1473,7 +1473,6 @@ impl World {
             }
             "DELETE /servers/{target}" => {
                 if self.servers[target]["owner"] == user {
-                    self.take_ticket_with_mfa(request)?;
                     self.publish_server(target, &json!({ "type": "ServerDelete", "id": target }));
                     for channel in self.visible_channels(target, user) {
                         self.drop_channel(text(&channel["_id"]));

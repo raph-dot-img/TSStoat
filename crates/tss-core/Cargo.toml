@@ -13,10 +13,13 @@ workspace = true
 
 [dependencies]
 bytes = "1"
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+time = { version = "0.3", default-features = false, features = ["std"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+tss-ipc.workspace = true
 tss-stoat.workspace = true
 tss-store.workspace = true
 tss-wire.workspace = true
@@ -25,7 +28,6 @@ zeroize.workspace = true
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 proptest.workspace = true
-secrecy.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tss-mock.workspace = true
