@@ -49,6 +49,7 @@ handles!(
     InviteCode,
     AccountSessionId,
     MediaRef,
+    PreviewRef,
 );
 
 #[expect(clippy::expect_used, reason = "the source has a stricter form")]

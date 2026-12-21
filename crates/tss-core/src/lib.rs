@@ -8,4 +8,5 @@ pub mod conversation;
 pub mod media;
 pub mod metadata;
 pub mod outbox;
+pub mod reports;
 pub mod views;

@@ -6,12 +6,13 @@ use std::time::{Duration, SystemTime};
 use secrecy::SecretString;
 use tss_core::clear::{Orders, Uploads};
 use tss_core::media::{MediaBook, MediaSource};
+use tss_core::reports::{Draft, Subject};
 use tss_core::views::Views;
 use tss_ipc::{
     Abilities, ApiError, CategoryId, CategoryView, Change, ChannelKind, ChannelView, Command,
-    Connection, ConversationSecurity, EncryptionState, ErrorCode, FriendAction, MfaMethod,
-    PermissionOverride, PermissionTarget, Presence, Relationship, Reply, ServerView, Snapshot,
-    UploadId, UserId, UserView,
+    Connection, ConversationSecurity, EncryptionState, ErrorCode, FriendAction, MessageId,
+    MfaMethod, PermissionOverride, PermissionTarget, Presence, Relationship, Reply, ServerView,
+    Snapshot, UploadId, UserId, UserView,
 };
 use tss_mock::{MockServer, Options, TestUser};
 use tss_stoat::gateway::{Gateway, GatewayConfig, GatewayEvent};
@@ -722,4 +723,56 @@ async fn an_order_of_another_module_is_refused() {
     };
     assert_eq!(alice.code(malformed).await, ErrorCode::BadRequest);
     assert_eq!(mock.records().len(), before, "nothing left the program");
+}
+
+#[tokio::test]
+async fn a_report_sends_what_the_preview_shows() {
+    let World {
+        mock,
+        mut alice,
+        bob_user,
+        ..
+    } = world(true).await;
+    let user = user_id(&bob_user);
+    let room = channel(alice.ok(Command::OpenDirect { user }).await).id;
+    let message = mock.post(room.as_str(), &bob_user.id, "ciphertext");
+    let draft = |text| {
+        Draft::new(Subject {
+            local: &MessageId::new(message.clone()).unwrap(),
+            message: &Id::parse(message.clone()).unwrap(),
+            encrypted: true,
+            text: Some(text),
+            files: &[],
+        })
+    };
+    let (seen, changed) = (draft("an insult"), draft("an edited insult"));
+    let action = HumanAction::from_click();
+    let submit = |draft: Draft, reason: &'static str| {
+        let (client, action) = (alice.client.clone(), &action);
+        let seen = seen.preview().preview.clone();
+        async move {
+            draft
+                .submit(&client, &seen, reason, "Please look", action)
+                .await
+        }
+    };
+    let code = |result: Result<(), ApiError>| result.unwrap_err().code;
+    assert_eq!(
+        code(submit(changed, "Harassment").await),
+        ErrorCode::Conflict
+    );
+    assert_eq!(
+        code(submit(seen.clone(), "Because").await),
+        ErrorCode::BadRequest
+    );
+    assert!(
+        !mock.has_received(b"insult"),
+        "nothing left before the report"
+    );
+    submit(seen.clone(), "Harassment").await.unwrap();
+    let sent = mock.records().pop().unwrap();
+    assert_eq!(sent.operation, "POST /safety/report");
+    let body = String::from_utf8(sent.body).unwrap();
+    assert!(body.contains("an insult") && body.contains("Please look"));
+    mock.assert_no_violation();
 }
