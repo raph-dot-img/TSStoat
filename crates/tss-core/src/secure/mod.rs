@@ -24,6 +24,7 @@ use zeroize::Zeroizing;
 use crate::conversation::{Event, NotAllowed, Privacy, Side, State};
 use crate::outbox::{self, Item, OutboxError, SharedDatabase};
 
+pub mod devices;
 mod group;
 mod history;
 mod private;
