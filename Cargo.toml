@@ -65,3 +65,11 @@ boring-sys = { git = "https://github.com/signalapp/boring", tag = "signal-v5.4.0
 overflow-checks = true
 lto = "thin"
 strip = "symbols"
+
+# WebAssembly interface: size matters more than speed.
+[profile.ui]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"

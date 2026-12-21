@@ -1,4 +1,4 @@
-# ADR 0103: media reach the page as blobs
+# ADR 0203: media reach the page as blobs
 
 Status: accepted, 2026-12-21
 

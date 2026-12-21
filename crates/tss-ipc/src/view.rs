@@ -317,6 +317,9 @@ pub struct ChannelView {
     pub unread: bool,
     pub mentions: u32,
     pub nsfw: bool,
+    /// Server channels only.
+    pub default_permissions: Option<PermissionOverride>,
+    pub role_permissions: Vec<RolePermissions>,
     pub abilities: Abilities,
     pub security: ConversationSecurity,
 }
@@ -332,6 +335,12 @@ pub struct CategoryView {
 pub struct PermissionOverride {
     pub allow: u64,
     pub deny: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RolePermissions {
+    pub role: RoleId,
+    pub permissions: PermissionOverride,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

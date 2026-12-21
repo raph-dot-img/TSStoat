@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install --yes clang libclang-dev cmake protobuf-compiler
+      - run: cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
+      - run: cargo xtask verify
+
+  # BoringSSL makes cross-compilation fragile, so each target builds natively.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            setup: sudo apt-get update && sudo apt-get install --yes clang libclang-dev cmake protobuf-compiler
+          - os: macos-15
+            setup: brew install protobuf
+          - os: macos-15-intel
+            setup: brew install protobuf
+          - os: windows-2025
+            setup: choco install protoc nasm --yes
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ${{ matrix.setup }}
+      - run: cargo test --locked
+      - run: cargo build --locked --release --package tsstoat
