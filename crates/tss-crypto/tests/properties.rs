@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use common::*;
 use proptest::prelude::*;
@@ -42,7 +42,7 @@ proptest! {
     fn i8_each_message_is_read_exactly_once(steps in prop::collection::vec(step(), 1..60)) {
         let (mut alice, mut bob) = pair();
         let mut sent: Vec<(bool, String, Vec<u8>)> = Vec::new();
-        let mut read: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut read = BTreeSet::new();
         let mut number = 0;
         for step in steps {
             match step {
@@ -73,11 +73,10 @@ proptest! {
                     let (by_alice, words, envelope) = &sent[i];
                     let (from, to) = if *by_alice { (&alice, &mut bob) } else { (&bob, &mut alice) };
                     let result = to.read(&from.user, envelope);
-                    if read.contains_key(&i) {
+                    if !read.insert(i) {
                         prop_assert!(matches!(result, Err(CryptoError::Duplicate)), "{result:?}");
                     } else {
                         prop_assert_eq!(&result.unwrap(), words);
-                        read.insert(i, 1);
                     }
                 }
                 Step::Deliver(_) => {}
@@ -86,7 +85,7 @@ proptest! {
             }
         }
         for (i, (by_alice, words, envelope)) in sent.iter().enumerate() {
-            if !read.contains_key(&i) {
+            if !read.contains(&i) {
                 let (from, to) = if *by_alice { (&alice, &mut bob) } else { (&bob, &mut alice) };
                 prop_assert_eq!(&to.read(&from.user, envelope).unwrap(), words);
             }
