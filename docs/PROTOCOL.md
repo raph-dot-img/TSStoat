@@ -64,8 +64,8 @@ Every signed byte string starts with a context and a zero byte. The verifier che
 | Context | Signer | Signed bytes after `context || 0x00` |
 |---|---|---|
 | `TSStoat/v1/identity` | minisign | `SignedIdentity.document` |
-| `TSStoat/v1/backup` | minisign | `Backup.payload` |
-| `TSStoat/v1/device-link` | minisign | `DeviceLink.payload` |
+| `TSStoat/v1/backup` | minisign | `SignedArchive.payload` of a backup |
+| `TSStoat/v1/device-link` | minisign | `SignedArchive.payload` of a link package |
 | `TSStoat/v1/minisign-key` | libsignal identity | `lp(instance) || lp(user_id) || minisign_key` |
 | `TSStoat/v1/offer` | libsignal identity | `SignedOffer.offer` |
 
@@ -269,11 +269,11 @@ A group is encrypted when **each** member has published a valid group offer. The
 
 A device makes a new Sender Key, at the next message that the user sends, if:
 
-- a member left, or a member's device was removed or replaced;
+- a member left, or the devices of a member changed;
 - an identity key changed;
 - the key is 7 days old, or has encrypted 500 messages.
 
-A new member or device gets the current key, at its current position. It cannot read earlier messages.
+A new member gets the current key, at its current position. It cannot read earlier messages.
 
 ### 6.2 Members
 
@@ -313,11 +313,11 @@ The first contact is trust on first use. An active server can put itself in the 
 
 ## 9. Devices and backups
 
-**Link.** The new device shows a temporary age recipient (post-quantum type). The old device builds an `AccountArchive`, signs it, and encrypts `DeviceLink` for that recipient. The user carries the file. It does not pass through Stoat. The archive holds the identity keys, the new identity document (which already lists the new device), and an offer of the old device reserved for the new one. Both devices show the same 60-digit account fingerprint: the user compares it, because anybody who sees the recipient can make a package.
+**Link.** The new device shows a temporary age recipient (post-quantum type). The old device builds an `AccountArchive`, signs it, and encrypts the `SignedArchive` for that recipient. The user carries the file. It does not pass through Stoat. The archive holds the identity keys, the new identity document (which already lists the new device), and an offer of the old device reserved for the new one. both devices show the same 30-digit account fingerprint: the user compares it, because anybody who sees the recipient can make a package.
 
 **Loss of a device.** A stolen device knows the identity key. Revocation therefore makes a new identity. The contacts see a key change.
 
-**Backup.** `Backup`, encrypted by age with a passphrase. It contains no session, prekey or Sender Key. The restored installation takes a new device ID that is not in the old document, a new registration ID and a new counter, and it exchanges keys again. The signature is checked after decryption. If the reader does not already know the key of the account, it MUST say that the signature proves only that the file is consistent.
+**Backup.** A `SignedArchive`, encrypted by age with a passphrase. It contains no session, prekey or Sender Key. The restored installation takes a new device ID that is not in the old document, a new registration ID and a new counter, and it exchanges keys again. The signature is checked after decryption. If the reader does not already know the key of the account, it MUST say that the signature proves only that the file is consistent.
 
 **Passphrase files.** The scrypt work factor is `2^N`. The writer aims for about one second, with `N` from 17 to 20 (128 MiB to 1 GiB of memory). The reader refuses `N > 20`.
 
