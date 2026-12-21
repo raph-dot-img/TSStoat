@@ -17,6 +17,7 @@ secrecy.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 qrcode = { version = "0.15", default-features = false }
 rqrr = { version = "0.11", default-features = false }
+prost = "0.14"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

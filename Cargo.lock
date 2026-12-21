@@ -5067,6 +5067,7 @@ dependencies = [
  "getrandom 0.4.4",
  "image",
  "proptest",
+ "prost",
  "qrcode",
  "rqrr",
  "secrecy",

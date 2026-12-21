@@ -20,8 +20,8 @@ mod stores;
 pub use actor::{CryptoHandle, EngineStopped};
 pub use archive::{BackupError, BackupTrust, LinkRequest, OpenedArchive, open_backup};
 pub use engine::{
-    DirectReceived, Draft, Engine, GroupMember, GroupReceived, IdentityStatus, OfferInfo,
-    OfferScope, Received, SealedOffer, SealedOutbound, Staged, TransactError,
+    DirectReceived, Draft, Engine, GroupMember, GroupReceived, IdentityStatus, KnownContact,
+    OfferInfo, OfferScope, Received, SealedOffer, SealedOutbound, Staged, TransactError,
 };
 pub use error::{CryptoError, Result};
 pub use identity::SafetyNumber;
