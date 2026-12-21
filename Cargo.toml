@@ -61,6 +61,10 @@ tempfile = "3.27"
 boring = { git = "https://github.com/signalapp/boring", tag = "signal-v5.4.0" }
 boring-sys = { git = "https://github.com/signalapp/boring", tag = "signal-v5.4.0" }
 
+# scrypt, SLH-DSA and BoringSSL are too slow for tests without optimisation.
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.release]
 overflow-checks = true
 lto = "thin"
