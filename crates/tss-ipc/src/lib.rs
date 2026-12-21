@@ -8,12 +8,14 @@
 mod command;
 mod event;
 mod id;
+mod notifications;
 mod secret;
 mod view;
 
 pub use command::*;
 pub use event::*;
 pub use id::*;
+pub use notifications::*;
 pub use secret::SecretInput;
 pub use view::*;
 

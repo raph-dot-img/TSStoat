@@ -436,4 +436,25 @@ mod tests {
             assert!(fr.matches("{}").count() <= 1, "{key}");
         }
     }
+
+    /// The user guide writes the texts of the interface in bold.
+    #[test]
+    fn the_guide_names_texts_that_exist() {
+        let guide = include_str!("../../../docs/USER_GUIDE.md");
+        let (french, english) = guide.split_once("\n# User guide\n").unwrap();
+        let known = |text: &str, english: bool| {
+            // Emphasis, not a text of the interface.
+            ["prochain", "next"].contains(&text)
+                || ALL
+                    .iter()
+                    .any(|(_, fr, en)| text == if english { *en } else { *fr })
+        };
+        for (part, is_english) in [(french, false), (english, true)] {
+            let bold: Vec<_> = part.split("**").skip(1).step_by(2).collect();
+            assert!(bold.len() > 30);
+            for text in bold {
+                assert!(known(text, is_english), "{text}");
+            }
+        }
+    }
 }
