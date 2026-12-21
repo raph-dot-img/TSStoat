@@ -1,4 +1,4 @@
-# ADR 0102: Leptos builder syntax only
+# ADR 0202: Leptos builder syntax only
 
 Status: accepted, 2026-12-21
 

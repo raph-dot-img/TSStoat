@@ -1,4 +1,4 @@
-# ADR 0101: build the interface without Trunk
+# ADR 0201: build the interface without Trunk
 
 Status: accepted, 2026-12-21
 

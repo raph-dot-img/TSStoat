@@ -18,7 +18,7 @@ Checked on 2026-12-21. "Measured" means that we ran it in this environment (Linu
 - Trunk writes an inline module script in `index.html` (read: `src/pipelines/rust/initializer.js`, `src/pipelines/html.rs`).
 - Trunk can add a nonce placeholder (`create_nonce`, `nonce_placeholder`), but the server must then replace it on each response. `script-src` would need a nonce in addition to `'self'`.
 - Trunk is also an external tool that the developer must install at the right version, and it can download `wasm-bindgen` by itself.
-- **Decision**: no Trunk. `cargo xtask ui` calls Cargo, then the library `wasm-bindgen-cli-support`, locked by `Cargo.lock`. The bootstrap script is a static file. See ADR 0101.
+- **Decision**: no Trunk. `cargo xtask ui` calls Cargo, then the library `wasm-bindgen-cli-support`, locked by `Cargo.lock`. The bootstrap script is a static file. See ADR 0201.
 - Measured: a Leptos page built this way loads with `script-src 'self' 'wasm-unsafe-eval'` and nothing else.
 
 ## Trusted Types
@@ -26,7 +26,7 @@ Checked on 2026-12-21. "Measured" means that we ran it in this environment (Linu
 - Baseline "newly available" since 2026-02-24: Chrome and Edge 83, Safari 26, Firefox 148 ([web-features](https://web-platform-dx.github.io/web-features-explorer/features/trusted-types)). Older browsers ignore the directives, so this is a second layer, not the only one.
 - **The Leptos `view!` macro is not compatible.** For a static subtree, `leptos_macro` emits `InertElement`, and `tachys` sets `innerHTML` on a `<template>` (read: `leptos_macro/src/view/mod.rs`, `is_inert_element`; `tachys/src/renderer/dom.rs`, `create_element_from_html`). Measured: with `require-trusted-types-for 'script'`, the page stays empty with "This document requires 'TrustedHTML' assignment".
 - **The Leptos builder syntax is compatible** (`section().class(..).child(..)`). It creates each node with DOM calls. Measured: the same page works with `trusted-types 'none'`, and the generated JavaScript no longer contains `innerHTML` at all. The optimised prototype is also smaller: 219 KB instead of 494 KB of WebAssembly (the `view!` version was a cdylib, the builder version a bin; same profile).
-- **Decision**: builder syntax only, `trusted-types 'none'`, and a build step that fails if the generated JavaScript contains `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval(` or `new Function`. See ADR 0102.
+- **Decision**: builder syntax only, `trusted-types 'none'`, and a build step that fails if the generated JavaScript contains `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval(` or `new Function`. See ADR 0202.
 
 ## `forbid(unsafe_code)` and WebAssembly
 
