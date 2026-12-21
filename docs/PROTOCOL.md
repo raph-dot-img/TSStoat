@@ -208,7 +208,12 @@ Each device publishes its own offer. A device in an identity document that has n
 | `NeedsRekey` | user sends a renewal offer | `NeedsRekey` |
 | `NeedsRekey` | valid acceptance received, or user accepts an offer | `Encrypted` |
 | any | identity key differs from the stored key | `KeyChanged` |
-| `KeyChanged` | user confirms the new key | `NeedsRekey` |
+| `KeyChanged` | user confirms the new key, or refuses it and keeps the old one | `NeedsRekey` |
+| `Plain`, `OfferSent`, `OfferReceived` | a genuine encrypted message arrives | `NeedsRekey` |
+
+The last line protects a device whose account uses encryption on another device. It does not apply to late messages after both sides ended the encryption, until a new offer is accepted. If the message came from the peer, there is a session, so the state then becomes `Encrypted`.
+
+A device can also see an encrypted message or an acceptance that has no part for it, while its own state sends clear text. Nothing proves that this message is genuine, so the state does not change. But the device blocks clear text until the user offers encryption, or chooses clear text with an explicit action. That choice is valid until a newer message of this type arrives.
 
 Every other pair is refused and changes nothing. In particular:
 

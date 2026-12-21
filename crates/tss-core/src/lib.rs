@@ -5,3 +5,4 @@
 
 pub mod conversation;
 pub mod outbox;
+pub mod secure;

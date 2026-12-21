@@ -157,6 +157,15 @@ impl Item {
         matches!(self.payload, Payload::Clear { .. })
     }
 
+    /// The sealed bytes, if the message is encrypted.
+    #[must_use]
+    pub fn envelope(&self) -> Option<&[u8]> {
+        match &self.payload {
+            Payload::Sealed { envelope, .. } => Some(envelope),
+            Payload::Clear { .. } => None,
+        }
+    }
+
     /// Adds the item to a batch, with the changes that must be saved with it.
     pub fn save(&self, batch: &mut Batch) -> Result<()> {
         let value = serde_json::to_vec(self)
