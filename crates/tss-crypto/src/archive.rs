@@ -17,7 +17,7 @@ use crate::engine::{Engine, LINK_CHANNEL, Staged, make_offer};
 use crate::error::{CryptoError, Result};
 use crate::identity::{self, Account, AccountKeys};
 use crate::minisign::{self, PublicKeyBytes};
-use crate::passphrase::{self, PassphraseError, WorkFactor};
+use crate::passphrase::{self, PassphraseError, WeakPassphrase, WorkFactor};
 use crate::records::{Change, Tx};
 
 /// What the signature of an archive proves.
@@ -130,6 +130,8 @@ pub fn open_backup(
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
+    #[error(transparent)]
+    Weak(#[from] WeakPassphrase),
     #[error(transparent)]
     Passphrase(#[from] PassphraseError),
     #[error(transparent)]

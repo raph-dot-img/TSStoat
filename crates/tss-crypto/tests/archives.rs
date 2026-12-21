@@ -418,10 +418,7 @@ fn the_backup_passphrase_is_strong_and_normalized() {
             .engine
             .export_backup(b"", &words, WorkFactor::MIN, NOW)
     };
-    assert!(matches!(
-        export("\u{e9}"),
-        Err(BackupError::Passphrase(PassphraseError::Weak))
-    ));
+    assert!(matches!(export("\u{e9}"), Err(BackupError::Weak(_))));
     let file = export("velours-cactus-\u{e9}toile-lundi").unwrap();
     // Another keyboard makes the same letter in two parts.
     let typed = SecretString::from("velours-cactus-e\u{301}toile-lundi");

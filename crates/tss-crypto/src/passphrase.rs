@@ -24,8 +24,6 @@ pub enum PassphraseError {
     /// The file asks for more work than we accept, so it may be hostile.
     #[error("the file asks for an excessive work factor")]
     ExcessiveWork,
-    #[error("the passphrase is too short or too easy to guess")]
-    Weak,
     #[error("the file is too large")]
     TooLarge,
     #[error("encryption failed")]
@@ -86,12 +84,16 @@ pub fn estimate(passphrase: &SecretString) -> Strength {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("the passphrase is too short or too easy to guess")]
+pub struct WeakPassphrase;
+
 /// Refuses a new passphrase that is too short or too easy to guess.
-pub fn require_strong(passphrase: &SecretString) -> Result<(), PassphraseError> {
+pub fn require_strong(passphrase: &SecretString) -> Result<(), WeakPassphrase> {
     if estimate(passphrase).is_accepted() {
         Ok(())
     } else {
-        Err(PassphraseError::Weak)
+        Err(WeakPassphrase)
     }
 }
 
@@ -236,7 +238,7 @@ mod tests {
     #[test]
     fn weak_passphrases_are_refused() {
         for weak in ["", "k7#Qz!m2xWp", "passwordpassword", "123456789012"] {
-            assert_eq!(require_strong(&phrase(weak)), Err(PassphraseError::Weak));
+            assert_eq!(require_strong(&phrase(weak)), Err(WeakPassphrase));
         }
         // 11 letters and an accent: 11 characters after normalization.
         assert!(!estimate(&phrase("k7#Qz!m2xWe\u{301}")).long_enough);
