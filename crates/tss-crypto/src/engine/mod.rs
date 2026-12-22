@@ -60,7 +60,18 @@ pub struct Engine {
     pending: Option<Changes>,
 }
 
+/// The stored key of a contact.
+#[derive(Clone, Debug)]
+pub struct KnownContact {
+    pub identity: SignedIdentity,
+    /// Highest counter that the contact announced. It can be newer than `identity`.
+    pub announced: u64,
+}
+
 impl Engine {
+    /// Names of the record groups in [`Change::space`] and [`Record::space`].
+    pub const SPACES: [&'static str; space::ALL.len()] = space::ALL;
+
     /// Makes the keys of an account that never used TSStoat. This takes a few
     /// hundred milliseconds.
     pub fn create(account: &AccountId, now: u64) -> Result<(Self, Vec<Change>)> {
@@ -194,6 +205,63 @@ impl Engine {
     /// The stored identity document of a contact.
     pub fn contact(&self, user: &StoatId) -> Result<Option<IdentityDocument>> {
         self.view(|tx| Ok(identity::pinned(tx, peer_id(tx, user)?.address())?.map(|p| p.1)))
+    }
+
+    /// Whether this device ever made an offer or a link package. This stays true after
+    /// their expiry.
+    pub fn has_made_offers(&self) -> Result<bool> {
+        self.view(|tx| Ok(Account::load(tx)?.last_prekey_id != 0))
+    }
+
+    /// The keys of all the contacts, for a backup or a new device.
+    pub fn contacts(&self) -> Result<Vec<KnownContact>> {
+        self.view(|tx| {
+            let mut contacts = Vec::new();
+            for key in tx.keys(space::PEER, b"") {
+                let peer = tx.get_message::<identity::Peer>(space::PEER, &key)?;
+                if let Some(peer) = peer.filter(|p| !p.signed_identity.is_empty()) {
+                    contacts.push(KnownContact {
+                        identity: SignedIdentity::decode(&peer.signed_identity)
+                            .map_err(|_| CryptoError::Corrupt("contact"))?,
+                        announced: peer.announced,
+                    });
+                }
+            }
+            Ok(contacts)
+        })
+    }
+
+    /// Stores the contacts of a backup, so that a key change is still visible after
+    /// a restoration (I5). There is no session with them.
+    pub fn import_contacts(&mut self, contacts: &[KnownContact], now: u64) -> Result<Staged<()>> {
+        self.stage(|tx| {
+            let me = own_id(tx)?;
+            for contact in contacts {
+                let owner = IdentityDocument::decode(&contact.identity.document)?.account;
+                if owner == me || owner.instance != me.instance {
+                    return Err(CryptoError::Context("contact"));
+                }
+                let document = identity::verify(&contact.identity, &owner, now)?;
+                identity::learn(tx, &contact.identity, &document)?;
+                let address = owner.address().0;
+                let mut peer: identity::Peer =
+                    tx.get_message(space::PEER, &address)?.unwrap_or_default();
+                peer.announced = peer.announced.max(contact.announced);
+                tx.put_message(space::PEER, &address, &peer);
+            }
+            Ok(())
+        })
+    }
+
+    /// The devices of a contact that can receive an encrypted message now.
+    pub fn ready_devices(&self, user: &StoatId, now: u64) -> Result<Vec<DeviceId>> {
+        let Some(document) = self.contact(user)? else {
+            return Ok(Vec::new());
+        };
+        self.view(|tx| {
+            let (ready, _) = messages::split_devices(tx, &document, now)?;
+            Ok(ready.into_iter().map(|address| address.device).collect())
+        })
     }
 
     pub fn safety_number(&self, user: &StoatId) -> Result<SafetyNumber> {
@@ -410,6 +478,21 @@ fn decrypt_from(
         groups::resend_key_to(tx, from)?;
     }
     Ok(content)
+}
+
+/// Stops the use of the active session with a device, if it is one of `sessions`. Late
+/// messages of that session are still readable.
+fn archive_session(tx: &Tx<'_>, address: Address, sessions: &[Vec<u8>]) -> Result<()> {
+    if active_base_key(tx, address)?.is_none_or(|key| !sessions.contains(&key)) {
+        return Ok(());
+    }
+    let address = address.to_signal()?;
+    let mut stores = Stores::new(tx);
+    if let Some(mut record) = block_on(stores.load_session(&address))? {
+        record.archive_current_state()?;
+        block_on(stores.store_session(&address, &record))?;
+    }
+    Ok(())
 }
 
 /// Identifies the active session with a device.

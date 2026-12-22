@@ -394,6 +394,7 @@ fn bare_url(text: &str) -> Option<(Inline, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     fn text(value: &str) -> Inline {
         Inline::Text(value.to_owned())
@@ -521,6 +522,97 @@ mod tests {
             let blocks = parse(&source);
             assert!(depth(&blocks) <= MAX_DEPTH + 1);
             assert!(format!("{blocks:?}").contains("deep"));
+        }
+    }
+
+    /// The rules that hold for any message.
+    fn check(blocks: &[Block]) {
+        assert!(depth(blocks) <= MAX_DEPTH + 1);
+        for block in blocks {
+            match block {
+                Block::Paragraph(inlines) | Block::Heading(_, inlines) => {
+                    check_inlines(inlines, false, 0);
+                }
+                Block::Quote(inner) => check(inner),
+                Block::List { items, .. } => items.iter().for_each(|item| check(item)),
+                Block::Code(_) | Block::Rule => {}
+            }
+        }
+    }
+
+    fn check_inlines(inlines: &[Inline], in_link: bool, level: usize) {
+        assert!(level <= 2 * MAX_DEPTH);
+        for inline in inlines {
+            match inline {
+                Inline::Link(url, label) => {
+                    assert!(!in_link, "a link in a link");
+                    assert!(!label.is_empty(), "nobody can see this link");
+                    assert_eq!(SafeUrl::new(url.as_str()).as_ref(), Some(url));
+                    check_inlines(label, true, level + 1);
+                }
+                Inline::Emphasis(inner) | Inline::Strong(inner) | Inline::Strike(inner) => {
+                    check_inlines(inner, in_link, level + 1);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Pieces that mean something, mixed with any text.
+    fn piece() -> impl Strategy<Value = String> {
+        prop_oneof![
+            prop::sample::select(vec![
+                "> ",
+                "- ",
+                "1. ",
+                "    ",
+                "\n",
+                "\n\n",
+                "# ",
+                "```",
+                "`",
+                "*",
+                "**",
+                "_",
+                "~~",
+                "[",
+                "](",
+                ")",
+                "![",
+                "<",
+                ">",
+                "\\",
+                "&lt;",
+                "&#0;",
+                "---",
+                "|",
+                ":",
+                "<@",
+                "<#",
+                "01HZX2N8R7Q8Z3V8T0WJ2M4K5P",
+                "http://",
+                "https://a.example",
+                "mailto:a@b",
+                "javascript:alert(1)",
+                "[a]: ",
+                "<b>",
+                "<!--",
+                "\u{202E}",
+                "\u{0}",
+                "é",
+                "🦦",
+            ])
+            .prop_map(str::to_owned),
+            ".{0,8}",
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(4_000))]
+
+        #[test]
+        fn any_message_gives_safe_nodes(pieces in prop::collection::vec(piece(), 0..60)) {
+            check(&parse(&pieces.concat()));
         }
     }
 

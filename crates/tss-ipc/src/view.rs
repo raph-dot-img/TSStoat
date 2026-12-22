@@ -273,6 +273,9 @@ pub enum SendBlock {
         list: MembersRef,
     },
     NeedsRekey,
+    /// Encrypted messages for other devices arrive in this conversation, which is
+    /// in clear text here. The user offers encryption, or allows clear text.
+    EncryptedElsewhere,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,6 +291,14 @@ pub struct ConversationSecurity {
     /// the user of this program.
     pub end_requested_by: Option<UserId>,
     pub timer_seconds: Option<u32>,
+    /// The other person offers to renew the session, or adds a device. The user
+    /// answers with `AcceptOffer` or `DropOffer`.
+    pub renewal_offered: bool,
+    /// The user did the same, and waits for the answer.
+    pub renewal_sent: bool,
+    /// A member of the group sees another list of members than this program. The
+    /// instance can be the cause.
+    pub members_differ: bool,
 }
 
 impl ConversationSecurity {
@@ -306,6 +317,9 @@ impl Default for ConversationSecurity {
             offer_expires_at: None,
             end_requested_by: None,
             timer_seconds: None,
+            renewal_offered: false,
+            renewal_sent: false,
+            members_differ: false,
         }
     }
 }
@@ -667,7 +681,6 @@ pub enum QrComparison {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceView {
     pub id: DeviceId,
-    pub name: String,
     pub current: bool,
     pub added_at: TimestampMs,
 }

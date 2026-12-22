@@ -35,6 +35,8 @@ const MARKERS: &[(&str, &str)] = &[
 /// Only `tss-crypto` may name these crates (SPEC.md, section 6).
 const CRYPTO_ONLY: &[&str] = &["libsignal-protocol", "age", "minisign", "minisign-verify"];
 
+const PROOFS: &str = "docs/INVARIANTS.md";
+
 pub fn run() -> Result<String> {
     let listing = Command::new("git")
         .args([
@@ -52,6 +54,7 @@ pub fn run() -> Result<String> {
 
     let mut problems = Vec::new();
     let mut count = 0_usize;
+    let mut code = String::new();
     for name in String::from_utf8(listing.stdout)?
         .split('\0')
         .filter(|name| !name.is_empty())
@@ -61,17 +64,44 @@ pub fn run() -> Result<String> {
             continue; // Deleted in the working tree.
         }
         count += 1;
-        problems.extend(check(
-            name,
-            &String::from_utf8_lossy(&std::fs::read(&path)?),
-        ));
+        let bytes = std::fs::read(&path)?;
+        let text = String::from_utf8_lossy(&bytes);
+        problems.extend(check(name, &text));
+        if Path::new(name).extension().is_some_and(|ext| ext == "rs") {
+            code.push_str(&text);
+        }
     }
+    let proofs = std::fs::read_to_string(root().join(PROOFS))?;
+    problems.extend(check_proofs(&proofs, &code));
 
     if problems.is_empty() {
         Ok(format!("{count} files scanned, no problem"))
     } else {
         Err(problems.join("\n").into())
     }
+}
+
+/// Each invariant has a section with a test that has its number, and each test that
+/// the document names exists (SPEC.md, sections 4 and 15).
+fn check_proofs(proofs: &str, code: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for number in 1..=12 {
+        let title = format!("I{number}. ");
+        let section = proofs
+            .split("\n## ")
+            .find(|section| section.starts_with(&title));
+        let prefix = format!("`i{number}_");
+        if !section.is_some_and(|section| section.contains(&prefix)) {
+            problems.push(format!("{PROOFS}: I{number} names no test"));
+        }
+    }
+    for name in proofs.split('`').skip(1).step_by(2) {
+        let is_test = name.starts_with('i') && name[1..].starts_with(|c: char| c.is_ascii_digit());
+        if is_test && !code.contains(&format!("fn {name}(")) {
+            problems.push(format!("{PROOFS}: the test `{name}` does not exist"));
+        }
+    }
+    problems
 }
 
 fn check(name: &str, text: &str) -> Vec<String> {
@@ -196,5 +226,21 @@ mod tests {
         ] {
             assert_eq!(check("Cargo.toml", text).len(), problems, "{text}");
         }
+    }
+
+    #[test]
+    fn a_missing_proof_is_reported() {
+        let section = |n: usize| format!("\n## I{n}. Title\n`i{n}_a_test`\n");
+        let code: String = (1..=12).map(|n| format!("fn i{n}_a_test() {{}}")).collect();
+        let proofs: String = (1..=12).map(section).collect();
+        assert!(check_proofs(&proofs, &code).is_empty());
+        assert_eq!(
+            check_proofs(&proofs, &code.replace("i4_a", "i4_b")).len(),
+            1
+        );
+        assert_eq!(
+            check_proofs(&proofs.replace("`i7_a_test`", ""), &code).len(),
+            1
+        );
     }
 }

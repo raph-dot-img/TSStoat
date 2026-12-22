@@ -190,7 +190,7 @@ fn an_offer_works_once_and_not_after_its_cancellation() {
     let first = bob.accept(&alice.user, &offer).unwrap();
     // The state of Bob goes back, and he accepts again with another session.
     bob.store
-        .retain(|(space, _), _| !["session", "used_offer"].contains(space));
+        .retain(|(space, _), _| !["signal_session", "signal_used_offer"].contains(space));
     bob.restart();
     let second = bob.accept(&alice.user, &offer).unwrap();
     alice.receive(&bob.user, &first).unwrap();
@@ -363,6 +363,21 @@ fn a_direct_envelope_cannot_carry_an_acceptance() {
 }
 
 #[test]
+fn a_renewal_always_replaces_a_session_without_an_answer() {
+    // libsignal compares random session IDs, so one try proves nothing.
+    for _ in 0..10 {
+        let (mut alice, mut bob) = pair();
+        connect(&mut bob, &mut alice);
+        // Alice accepted, but Bob never wrote. Then he loses his sessions.
+        bob.store.retain(|(space, _), _| *space != "signal_session");
+        bob.restart();
+        connect(&mut alice, &mut bob);
+        let message = alice.send(&bob.user, "x");
+        assert_eq!(bob.read(&alice.user, &message).unwrap(), "x");
+    }
+}
+
+#[test]
 fn a_replayed_offer_does_not_break_the_session() {
     let (mut alice, mut bob) = (TestDevice::new("ALICE"), TestDevice::new("BOB"));
     let offer = alice.offer_to(&bob.user);
@@ -382,7 +397,11 @@ fn a_replayed_offer_does_not_break_the_session() {
     assert_eq!(alice.read(&bob.user, &message).unwrap(), "still here");
     // The memory of the offer does not stay for ever.
     bob.run(|e| e.purge(NOW + 45 * DAY)).unwrap();
-    assert!(bob.store.keys().all(|(space, _)| *space != "used_offer"));
+    assert!(
+        bob.store
+            .keys()
+            .all(|(space, _)| *space != "signal_used_offer")
+    );
 }
 
 #[test]
@@ -545,7 +564,7 @@ fn a_session_without_post_quantum_protection_is_refused() {
     for (path, change) in [no_ratchet, no_pqxdh] {
         let (mut alice, bob) = pair();
         for ((space, _), value) in &mut alice.store {
-            if *space == "session" {
+            if *space == "signal_session" {
                 let changed = change_field(value, path, change);
                 assert_ne!(changed, **value);
                 *value = changed.into();

@@ -21,6 +21,13 @@ pub enum MediaSource {
         message: tss_ipc::MessageId,
         index: usize,
     },
+    /// Backup or link package that the program made, by its number.
+    Made(u64),
+    /// File of a sealed message, on Stoat or not. The keys stay in the message.
+    Sealed {
+        channel: tss_stoat::Id,
+        remote_name: String,
+    },
 }
 
 #[derive(Debug, Default)]

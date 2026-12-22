@@ -606,11 +606,35 @@ impl Sessions {
         link.instance = ApiUrl::parse(instance)
             .map(|url| url.authority().to_owned())
             .unwrap_or_default();
+        // Before anything else: it says which conversations are encrypted (I3).
+        let secure =
+            match crate::exchange::open(&open.database, &link.instance, link.state.me()).await {
+                Ok(Some((secure, overviews))) => {
+                    link.sealed.update(0, overviews);
+                    Some(secure)
+                }
+                Ok(None) => None,
+                Err(error) => {
+                    link.sealed.broken = true;
+                    tracing::error!(%error, "the encrypted conversations cannot be read");
+                    None
+                }
+            };
         match with_database(&open.database, |database| crate::outbox::load_all(database)).await {
-            Ok(items) => link.timeline.restore(items),
+            Ok(items) => {
+                let items = items.into_iter().map(|item| {
+                    let kind = secure.as_ref().filter(|_| !item.is_clear());
+                    let kind = kind.and_then(|secure| secure.sealed_kind(&item.nonce).ok()?);
+                    (item, kind)
+                });
+                // Without its line in the history, a sealed item means nothing here.
+                let items = items.filter(|(item, kind)| item.is_clear() || kind.is_some());
+                link.timeline.restore(items.collect());
+            }
             // The account stays usable. The messages stay on the disk.
             Err(error) => tracing::error!(%error, "the outbox cannot be read"),
         }
+        let broken = link.sealed.broken;
         let link = Arc::new(Mutex::new(link));
         let task = tokio::spawn(run_connection(
             Arc::downgrade(self),
@@ -619,6 +643,14 @@ impl Sessions {
             start,
             self.config.clone(),
         ));
+        if !broken {
+            let live = Live {
+                sessions: Arc::clone(self),
+                open: Arc::clone(open),
+                link: Arc::clone(&link),
+            };
+            open.spawn(live.start_encryption(secure));
+        }
         *lock(&open.online) = Some(Online { link, task });
     }
 }

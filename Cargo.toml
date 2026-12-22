@@ -60,6 +60,8 @@ tempfile = "3.27"
 # Too slow for tests without optimisation. A wildcard here would also optimise
 # Leptos and the build tools, which adds many minutes to a first build.
 [profile.dev.package]
+image = { opt-level = 3 }
+rqrr = { opt-level = 3 }
 chacha20 = { opt-level = 3 }
 chacha20poly1305 = { opt-level = 3 }
 curve25519-dalek = { opt-level = 3 }

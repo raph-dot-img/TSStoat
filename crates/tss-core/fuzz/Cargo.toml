@@ -1,0 +1,23 @@
+[package]
+name = "tss-core-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tss-core = { path = ".." }
+
+[[bin]]
+name = "archive_data"
+path = "fuzz_targets/archive_data.rs"
+test = false
+doc = false
+bench = false
+
+# This crate needs a nightly compiler, so it is not in the main workspace.
+[workspace]

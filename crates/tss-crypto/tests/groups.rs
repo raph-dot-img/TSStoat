@@ -353,7 +353,9 @@ fn a_last_resort_key_refuses_a_second_use_of_the_same_message() {
     let message = bob.send(&alice.user, "x");
     assert_eq!(alice.read(&bob.user, &message).unwrap(), "x");
     // Even without the session, the first message cannot make a new one.
-    alice.store.retain(|(space, _), _| *space != "session");
+    alice
+        .store
+        .retain(|(space, _), _| *space != "signal_session");
     alice.restart();
     assert!(matches!(
         alice.read(&bob.user, &message),

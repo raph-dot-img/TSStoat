@@ -14,7 +14,9 @@ use tss_stoat::{Id, Nonce};
 
 use crate::media::MediaSource;
 use crate::outbox::{Item, Status};
+use crate::secure::SealedKind;
 use crate::views::{Views, handle, id};
+use tss_crypto::wire::LogicalId;
 
 /// Messages kept in memory. Older ones are read from the instance again.
 const MAX_SEEN: usize = 10_000;
@@ -25,6 +27,8 @@ pub(crate) struct Outgoing {
     /// Same order as the files of the item. Empty after a restart: files stay
     /// only in memory (I7).
     pub files: Vec<Upload>,
+    /// What a sealed item is. `None` for a clear message.
+    pub sealed: Option<SealedKind>,
     pub error: Option<ErrorCode>,
     /// Bytes of the files that left, for the message in progress.
     pub progress: Option<u64>,
@@ -40,7 +44,7 @@ impl Outgoing {
         self.files.is_empty() && self.item.files().iter().any(|file| file.stoat.is_none())
     }
 
-    fn delivery(&self) -> Delivery {
+    pub fn delivery(&self) -> Delivery {
         if self.held || self.item.status == Status::Refused {
             let lost = self.lost_a_file();
             return Delivery::Failed {
@@ -87,11 +91,12 @@ fn millis(time: Duration) -> ipc::TimestampMs {
 
 impl Timeline {
     /// Takes the messages that the outbox still has at the opening of the vault.
-    pub fn restore(&mut self, items: Vec<Item>) {
-        for item in items {
+    pub fn restore(&mut self, items: Vec<(Item, Option<SealedKind>)>) {
+        for (item, sealed) in items {
             let outgoing = Outgoing {
                 item,
                 files: Vec::new(),
+                sealed,
                 error: None,
                 progress: None,
                 sending: false,
@@ -131,18 +136,17 @@ impl Timeline {
 
     /// Keeps a message of the instance. If it is one that the user sent, gives
     /// its nonce: it is delivered, whatever the result of the send says.
-    pub fn see(&mut self, message: Message, me: &Id) -> Option<Nonce> {
+    pub fn see(&mut self, message: Message, me: &Id) -> Option<(Nonce, Option<SealedKind>)> {
         let delivered = message
             .nonce
             .as_ref()
             .filter(|_| message.author == *me)
             .and_then(|nonce| MessageId::new(nonce.as_str()))
-            .and_then(|name| Some((self.outgoing.get(&name)?.item.nonce.clone(), name)));
-        let nonce = delivered.map(|(nonce, name)| {
-            self.outgoing.remove(&name);
+            .and_then(|name| Some((self.outgoing.remove(&name)?, name)));
+        let nonce = delivered.map(|(outgoing, name)| {
             self.names.insert(message.id.clone(), name.clone());
             self.sent.insert(name, message.id.clone());
-            nonce
+            (outgoing.item.nonce, outgoing.sealed)
         });
         if self
             .seen
@@ -169,9 +173,11 @@ impl Timeline {
         self.requests.get(request)
     }
 
-    pub fn queue(&mut self, request: RequestId, outgoing: Outgoing) -> MessageId {
+    pub fn queue(&mut self, request: Option<RequestId>, outgoing: Outgoing) -> MessageId {
         let name = name_of(&outgoing.item.nonce);
-        self.requests.insert(request, name.clone());
+        if let Some(request) = request {
+            self.requests.insert(request, name.clone());
+        }
         self.outgoing.insert(name.clone(), outgoing);
         name
     }
@@ -189,6 +195,14 @@ impl Timeline {
 
     pub fn outgoing_mut(&mut self, name: &MessageId) -> Option<&mut Outgoing> {
         self.outgoing.get_mut(name)
+    }
+
+    /// The item that carries one of our sealed messages.
+    pub fn carrier(&self, channel: &Id, message: LogicalId) -> Option<&Outgoing> {
+        self.outgoing.values().find(|outgoing| {
+            outgoing.sealed == Some(SealedKind::Message(message))
+                && outgoing.item.channel == *channel
+        })
     }
 
     pub fn discard(&mut self, name: &MessageId) {

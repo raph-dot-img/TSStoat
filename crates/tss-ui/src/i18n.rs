@@ -170,6 +170,8 @@ texts! {
     new_members_body: "La liste vient du serveur. Confirme seulement si tu attendais ces personnes :", "The list comes from the server. Confirm only if you expected these people:";
     new_members_accept: "Confirmer ces membres", "Confirm these members";
     needs_rekey: "La session ne marche plus. Aucun message ne part avant son renouvellement.", "The session no longer works. No message is sent until it is renewed.";
+    encrypted_elsewhere: "Des messages chiffrés pour un autre appareil arrivent ici. Rien ne part en clair sans ton accord. Active le chiffrement, ou choisis le clair.", "Encrypted messages for another device arrive here. Nothing leaves in clear text without your consent. Enable encryption, or choose clear text.";
+    allow_clear: "Écrire en clair ici", "Write in clear text here";
     renew_session: "Renouveler la session", "Renew the session";
     safety_number: "Numéro de sécurité", "Safety number";
     safety_intro: "Compare ces 60 chiffres avec {}, de vive voix ou par un autre moyen que Stoat. S'ils sont identiques, personne ne s'interpose.", "Compare these 60 digits with {}, in person or by another channel than Stoat. If they are the same, nobody is in between.";
@@ -329,10 +331,12 @@ texts! {
     owner: "propriétaire", "owner";
     // Reports.
     report_title: "Signaler ce message", "Report this message";
-    report_clear: "L'équipe de l'instance reçoit une référence vers ce message.", "The team of the instance receives a reference to this message.";
-    report_encrypted: "Ce message est chiffré. Le signalement révèle à l'équipe de l'instance exactement ceci :", "This message is encrypted. The report reveals exactly this to the team of the instance:";
-    report_nothing: "Aucun contenu déchiffré n'est envoyé.", "No decrypted content is sent.";
+    report_clear: "L'équipe de l'instance reçoit une copie de ce message et de ses voisins : jusqu'à 15 messages avant et 15 après.", "The team of the instance receives a copy of this message and of its neighbours: up to 15 messages before and 15 after.";
+    report_encrypted: "Ce message est chiffré. Le signalement révèle en clair à l'équipe de l'instance :", "This message is encrypted. The report reveals this in clear to the team of the instance:";
+    report_neighbours: "L'équipe reçoit aussi la version chiffrée de ce message et de ses voisins : jusqu'à 15 messages avant et 15 après. Elle ne peut pas les lire. Mais elle peut lire un voisin envoyé en clair, par exemple avant le chiffrement.", "The team also receives the encrypted version of this message and of its neighbours: up to 15 messages before and 15 after. It cannot read them. But it can read a neighbour sent in clear, for example before encryption.";
+    report_nothing: "Aucun contenu déchiffré.", "No decrypted content.";
     report_comment: "Précisions", "Details";
+    characters_left: "Caractères restants : {}", "Characters left: {}";
     report_send: "Envoyer le signalement", "Send the report";
     report_done: "Signalement envoyé", "Report sent";
     reason_none: "Autre raison", "Other reason";
@@ -432,6 +436,27 @@ mod tests {
             assert!(!fr.is_empty() && !en.is_empty(), "{key}");
             assert_eq!(fr.matches("{}").count(), en.matches("{}").count(), "{key}");
             assert!(fr.matches("{}").count() <= 1, "{key}");
+        }
+    }
+
+    /// The user guide writes the texts of the interface in bold.
+    #[test]
+    fn the_guide_names_texts_that_exist() {
+        let guide = include_str!("../../../docs/USER_GUIDE.md");
+        let (french, english) = guide.split_once("\n# User guide\n").unwrap();
+        let known = |text: &str, english: bool| {
+            // Emphasis, not a text of the interface.
+            ["prochain", "next"].contains(&text)
+                || ALL
+                    .iter()
+                    .any(|(_, fr, en)| text == if english { *en } else { *fr })
+        };
+        for (part, is_english) in [(french, false), (english, true)] {
+            let bold: Vec<_> = part.split("**").skip(1).step_by(2).collect();
+            assert!(bold.len() > 30);
+            for text in bold {
+                assert!(known(text, is_english), "{text}");
+            }
         }
     }
 }

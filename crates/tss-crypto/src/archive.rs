@@ -144,6 +144,11 @@ impl OpenedArchive {
         &self.document.account
     }
 
+    /// The public key that signed the archive.
+    pub fn minisign_key(&self) -> PublicKeyBytes {
+        self.document.minisign_key
+    }
+
     pub fn created_ms(&self) -> u64 {
         self.archive.created_ms
     }
@@ -248,8 +253,8 @@ impl LinkRequest {
 }
 
 impl Engine {
-    /// Makes a backup file. A weak passphrase is an error. The file has the account keys and `app_data`, but no session,
-    /// prekey or Sender Key.
+    /// Makes a backup file. A weak passphrase is an error. The file has the account keys
+    /// and `app_data`, but no session, prekey or Sender Key.
     pub fn export_backup(
         &self,
         app_data: &[u8],

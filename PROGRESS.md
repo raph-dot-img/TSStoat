@@ -2,8 +2,8 @@
 
 Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
-- **Current phase: 7.** Phases 0 to 6 are finished.
-- **Next action:** merge `tss-core::secure`, and connect it to `tss-core::live` (offers, encrypted messages, key changes).
+- **Current phase: 9.** Phases 0 to 8 are finished, except the independent review of phase 7.
+- **Next action:** the independent review of `tss-core::{secure,sealed,exchange,live,devices}`, then its corrections. In parallel: reports, notifications for each channel, release commands.
 
 | Phase | State | Evidence |
 |---|---|---|
@@ -14,8 +14,10 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 | 4 | done | `cargo test -p tss-stoat`: MFA login, synchronisation and clear sending against `tss-mock` |
 | 5 | done | `cargo test -p tss-web`: 21 attack tests. The review and its corrections are merged (ADR 0204) |
 | 6 | done for clear text | `cargo test -p tss-core`: session, messages, orders and views against `tss-mock`. `cargo test -p tsstoat --test daily`: a day in Chromium with the real program, from the creation of the vault to the return after a lock. `cargo test -p tss-web`: 25 scenarios on the demonstration backend |
-| 7, 8 | the encryption layer is written in another branch, not merged yet | |
-| 9 to 11 | not started | |
+| 7 | done, review missing | `cargo test -p tss-core --test encrypted`: two whole programs, no marker on the server (`i3_i4_two_people_write_and_the_server_reads_nothing`), key change, lost answers, timers, messages missed while closed. `cargo test -p tsstoat --test daily i2_`: the same in two Chromium windows |
+| 8 | done | `three_people_encrypt_a_group` in the same file, and `cargo test -p tss-core --test secure` |
+| 9 | connected | `a_second_device_reads_and_writes_after_the_link`, `a_backup_gives_the_history_back`, `cargo test -p tss-core --test devices` |
+| 10, 11 | started | user guide and README in two languages, accessibility checks with axe-core |
 
 ## What verify does not cover yet
 
