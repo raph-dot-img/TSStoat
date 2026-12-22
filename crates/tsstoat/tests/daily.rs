@@ -686,3 +686,55 @@ async fn notifications_follow_the_rules() {
     assert_eq!(b.eval("shown.length").await, 1);
     finish(&day.mock, &[&day.browser]);
 }
+#[tokio::test(flavor = "multi_thread")]
+async fn i3_an_encrypted_edit_that_fails_changes_nothing() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    mock.befriend(&alice, &bob);
+    let ((mut a, _a), (mut b, _b)) = tokio::join!(person(&mock, &alice), person(&mock, &bob));
+    encrypt(&mut a, &mut b).await;
+    write(&mut a, "rendez-vous à midi").await;
+    read(&mut b, "rendez-vous à midi").await;
+
+    mock.fail_next(
+        "PATCH /channels/{target}/messages/{msg}",
+        tss_mock::Fault::Status(403),
+    );
+    a.tool("Modifier").await;
+    a.eval("document.querySelector('#composer').select()").await;
+    a.insert("rendez-vous à treize heures").await;
+    a.key("Enter").await;
+    a.wait_text("Non envoyé").await;
+    a.screenshot("real-edit-failed").await;
+    a.click("Ne pas envoyer").await;
+    a.wait("!document.body.innerText.includes('Non envoyé')")
+        .await;
+    read(&mut a, "rendez-vous à midi").await;
+
+    // The next one goes through.
+    a.tool("Modifier").await;
+    a.eval("document.querySelector('#composer').select()").await;
+    a.insert("rendez-vous à quinze heures").await;
+    a.key("Enter").await;
+    read(&mut b, "rendez-vous à quinze heures").await;
+    a.tool("Réagir").await;
+    a.click("🦦").await;
+    b.wait("document.querySelector('.reaction')?.innerText.includes('🦦')")
+        .await;
+    assert!(!mock.has_received("rendez-vous".as_bytes()));
+    mock.assert_no_violation();
+}
+
+/// Two people go to their conversation and encrypt it.
+async fn encrypt(a: &mut Browser, b: &mut Browser) {
+    a.click("Écrire un message").await;
+    a.click("Activer le chiffrement").await;
+    a.wait_text("Offre de chiffrement envoyée").await;
+    b.wait("document.querySelector('.panel')?.textContent.includes('alice')")
+        .await;
+    b.click("Écrire un message").await;
+    b.click("Accepter").await;
+    for page in [a, b] {
+        page.wait_text("Le prochain message part chiffré").await;
+    }
+}

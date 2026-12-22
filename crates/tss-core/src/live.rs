@@ -25,7 +25,9 @@ use crate::exchange::Delivered;
 use crate::media::{MediaBook, MediaSource, sniff};
 use crate::notifications;
 use crate::outbox::{self, Item, OutboxError, Outcome, Status};
+use crate::reports::{self, Subject};
 use crate::sealed::{Book, Work};
+use crate::secure::LineBody;
 use crate::secure::{SealedKind, note_delivery};
 use crate::session::{Open, Sessions, lock};
 use crate::timeline::{Outgoing, Timeline, name_of};
@@ -142,6 +144,29 @@ impl Link {
         }
         let message = self.timeline.seen(&self.timeline.stoat_id(name)?)?;
         self.message_view(message)
+    }
+
+    /// What a report of this message tells to the moderators.
+    fn report(&self, name: &MessageId) -> Result<reports::Draft> {
+        let stoat = self.timeline.stoat_id(name);
+        let message = stoat.and_then(|stoat| self.timeline.seen(&stoat));
+        let message = message.ok_or(ErrorCode::NotFound)?;
+        let line = self.sealed.line_on(&message.channel, &message.id);
+        let files: Vec<String> = line
+            .iter()
+            .flat_map(|line| &line.attachments)
+            .map(|file| file.name.clone())
+            .collect();
+        Ok(reports::Draft::new(Subject {
+            local: name,
+            message: &message.id,
+            encrypted: line.is_some() || crate::sealed::form(message).is_some(),
+            text: match line.as_ref().map(|line| &line.body) {
+                Some(LineBody::Text(text)) => Some(text),
+                _ => None,
+            },
+            files: &files,
+        }))
     }
 
     /// Refuses a clear order if the page showed something else (I3, I4).
@@ -753,6 +778,26 @@ impl Live {
                 expected_privacy,
             } => self.react(&message, &emoji, on, expected_privacy).await,
             Command::SetPinned { message, pinned } => self.pin(&message, pinned).await,
+            Command::PrepareReport { message } => {
+                let draft = self.lock()?.report(&message)?;
+                Ok(Reply::Report(draft.preview().clone()))
+            }
+            Command::SubmitReport {
+                message,
+                preview,
+                reason,
+                comment,
+            } => {
+                let (client, draft) = {
+                    let link = self.lock()?;
+                    (link.client()?, link.report(&message)?)
+                };
+                let action = HumanAction::from_click();
+                draft
+                    .submit(&client, &preview, &reason, &comment, &action)
+                    .await?;
+                Ok(Reply::Done)
+            }
             Command::FetchPinned { channel } => {
                 let query = SearchQuery {
                     query: None,

@@ -655,3 +655,52 @@ async fn an_edit_that_the_instance_refuses_is_visible_and_can_be_given_up() {
         .await;
     alice.reads(&channel, "midi").await;
 }
+
+/// The user sees what the report reveals, and nothing else leaves.
+#[tokio::test]
+async fn a_report_reveals_only_what_the_user_saw() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    alice.send(&channel, "MARQUEUR-insulte").await;
+    alice.send(&channel, "MARQUEUR-secret").await;
+    bob.reads(&channel, "MARQUEUR-secret").await;
+    let message = bob.reads(&channel, "MARQUEUR-insulte").await.id;
+    let prepare = Command::PrepareReport {
+        message: message.clone(),
+    };
+    let Reply::Report(preview) = bob.ok(prepare).await else {
+        panic!("another reply")
+    };
+    assert_eq!(preview.revealed_text.as_deref(), Some("MARQUEUR-insulte"));
+    assert!(!mock.has_received(b"MARQUEUR"));
+    let submit = |preview: &tss_ipc::ReportPreview| Command::SubmitReport {
+        message: message.clone(),
+        preview: preview.preview.clone(),
+        reason: "Harassment".into(),
+        comment: String::new(),
+    };
+
+    // The message changes after the preview: the user has to look again.
+    alice
+        .ok(Command::EditMessage {
+            message: alice.reads(&channel, "MARQUEUR-insulte").await.id,
+            content: "MARQUEUR-pardon".into(),
+            expected_privacy: Privacy::Encrypted,
+        })
+        .await;
+    bob.reads(&channel, "MARQUEUR-pardon").await;
+    let sent = bob.run(submit(&preview)).await;
+    assert_eq!(sent.unwrap_err(), ErrorCode::Conflict);
+    assert!(!mock.has_received(b"MARQUEUR"));
+
+    let prepare = Command::PrepareReport {
+        message: message.clone(),
+    };
+    let Reply::Report(preview) = bob.ok(prepare).await else {
+        panic!("another reply")
+    };
+    bob.ok(submit(&preview)).await;
+    assert!(mock.has_received(b"MARQUEUR-pardon"));
+    assert!(!mock.has_received(b"MARQUEUR-insulte"));
+    assert!(!mock.has_received(b"MARQUEUR-secret"));
+}

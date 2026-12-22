@@ -16,6 +16,7 @@ const FEATURES: &[Feature] = &[
     Feature::Devices,
     Feature::Backups,
     Feature::Notifications,
+    Feature::Reports,
 ];
 
 pub struct RealBackend(Program);

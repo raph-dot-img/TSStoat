@@ -17,7 +17,7 @@ pub struct Person {
     pub program: Program,
     pub events: Receiver<Event>,
     pub user: TestUser,
-    pub _base: tempfile::TempDir,
+    base: tempfile::TempDir,
 }
 
 impl Person {
@@ -32,8 +32,13 @@ impl Person {
             program,
             events,
             user: user.clone(),
-            _base: base,
+            base,
         }
+    }
+
+    /// The directory of the profile.
+    pub fn base(&self) -> &std::path::Path {
+        self.base.path()
     }
 
     pub fn id(&self) -> UserId {
