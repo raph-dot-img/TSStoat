@@ -337,6 +337,45 @@ async fn i4_each_reason_to_block_is_shown_with_its_way_out() {
     }
 }
 
+#[tokio::test]
+async fn new_terms_and_the_audit_log() {
+    let (demo, launcher) = start().await;
+    demo.state().policies = vec![PolicyChangeView {
+        description: "Nouvelles règles".into(),
+        url: "javascript:window.pwned=1".into(),
+        effective_at: 1_800_000_000_000,
+    }];
+    let mut browser = sign_in(&launcher, 1280, 800).await;
+    let b = &mut browser;
+    b.wait_text("Nouvelles règles").await;
+    // The address comes from the instance: the page does not trust it.
+    b.click("Lire").await;
+    b.wait("document.querySelector('dialog [role=alert]')")
+        .await;
+    assert_eq!(
+        b.eval("!!document.querySelector('dialog a') || !!window.pwned")
+            .await,
+        false
+    );
+    b.key("Escape").await;
+    b.click("J'ai lu et j'accepte").await;
+    b.wait("!document.body.innerText.includes('Nouvelles règles')")
+        .await;
+
+    b.click("Club des Galets").await;
+    b.click("Réglages du serveur").await;
+    b.click("Journal").await;
+    b.wait_text("Action non gérée par cette version").await;
+    b.click("Entrées plus anciennes").await;
+    b.wait("document.querySelectorAll('dialog .results li').length === 6")
+        .await;
+    b.wait("!document.querySelector('dialog').innerText.includes('Entrées plus anciennes')")
+        .await;
+    b.wait_text("raison 5").await;
+    b.screenshot("audit-log").await;
+    no_problem(b);
+}
+
 fn message_id(number: i64) -> MessageId {
     message(&format!("n{number:04}"), "salon000", "bob", 0, "").id
 }
@@ -1074,7 +1113,8 @@ async fn a_session_is_revoked_with_a_proof() {
     b.wait_text("Vieux téléphone").await;
     b.click("Révoquer").await;
     b.wait_text("Stoat demande une preuve").await;
-    b.eval("(() => { const s = document.querySelector('dialog select'); s.value = 'totp'; s.dispatchEvent(new Event('change')); })()").await;
+    // Only what the instance accepts for this account.
+    b.wait("[...document.querySelectorAll('dialog select option')].map(o => o.value).join() === 'totp,recovery'").await;
     b.fill("Code de l'application", "000000").await;
     b.click("Confirmer").await;
     b.wait_text("Code incorrect.").await;

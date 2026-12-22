@@ -7,30 +7,35 @@ use leptos::ev;
 use leptos::html::*;
 use leptos::prelude::*;
 
-pub fn rich_text(source: &str) -> AnyView {
+/// `private` is for the text of an encrypted message: showing it asks the
+/// instance for nothing that the page does not know already.
+pub fn rich_text(source: &str, private: bool) -> AnyView {
     let ui = ui();
     (
         is_suspicious(source).then(|| {
             p().class("note warn")
                 .child((icon(Icon::Warning), ui.t(|t| t.suspicious_text)))
         }),
-        blocks(ui, parse(source)),
+        blocks(ui, parse(source), private),
     )
         .into_any()
 }
 
-fn blocks(ui: Ui, nodes: Vec<Block>) -> AnyView {
+fn blocks(ui: Ui, nodes: Vec<Block>, private: bool) -> AnyView {
     nodes
         .into_iter()
         .map(|node| match node {
-            Block::Paragraph(content) => p().dir("auto").child(inlines(ui, content)).into_any(),
+            Block::Paragraph(content) => p()
+                .dir("auto")
+                .child(inlines(ui, content, private))
+                .into_any(),
             // Real headings would break the outline of the page.
             Block::Heading(level, content) => p()
                 .dir("auto")
                 .class(if level <= 2 { "md-h big" } else { "md-h" })
-                .child(inlines(ui, content))
+                .child(inlines(ui, content, private))
                 .into_any(),
-            Block::Quote(content) => blockquote().child(blocks(ui, content)).into_any(),
+            Block::Quote(content) => blockquote().child(blocks(ui, content, private)).into_any(),
             Block::Code(text) => pre()
                 .attr("tabindex", "0")
                 .child(code().child(text))
@@ -39,7 +44,7 @@ fn blocks(ui: Ui, nodes: Vec<Block>) -> AnyView {
             Block::List { start, items } => {
                 let items = items
                     .into_iter()
-                    .map(|item| li().child(blocks(ui, item)))
+                    .map(|item| li().child(blocks(ui, item, private)))
                     .collect_view();
                 match start {
                     Some(start) => ol().start(start.to_string()).child(items).into_any(),
@@ -51,15 +56,15 @@ fn blocks(ui: Ui, nodes: Vec<Block>) -> AnyView {
         .into_any()
 }
 
-fn inlines(ui: Ui, nodes: Vec<Inline>) -> AnyView {
+fn inlines(ui: Ui, nodes: Vec<Inline>, private: bool) -> AnyView {
     nodes
         .into_iter()
         .map(|node| match node {
             Inline::Text(text) => text.into_any(),
             Inline::Code(text) => code().child(text).into_any(),
-            Inline::Emphasis(content) => em().child(inlines(ui, content)).into_any(),
-            Inline::Strong(content) => strong().child(inlines(ui, content)).into_any(),
-            Inline::Strike(content) => s().child(inlines(ui, content)).into_any(),
+            Inline::Emphasis(content) => em().child(inlines(ui, content, private)).into_any(),
+            Inline::Strong(content) => strong().child(inlines(ui, content, private)).into_any(),
+            Inline::Strike(content) => s().child(inlines(ui, content, private)).into_any(),
             Inline::Break => br().into_any(),
             Inline::Link(url, label) => {
                 let mut text = String::new();
@@ -91,14 +96,17 @@ fn inlines(ui: Ui, nodes: Vec<Inline>) -> AnyView {
                     format!("#{}", name.as_deref().unwrap_or("?"))
                 })
                 .into_any(),
-            Inline::Emoji(id) => custom_emoji(ui, id),
+            Inline::Emoji(id) => custom_emoji(ui, id, private),
         })
         .collect_view()
         .into_any()
 }
 
-pub fn custom_emoji(ui: Ui, id: tss_ipc::EmojiId) -> AnyView {
-    let known = Memo::new(move |_| ui.emojis.with(|all| all.get(&id).cloned()));
+pub fn custom_emoji(ui: Ui, id: tss_ipc::EmojiId, private: bool) -> AnyView {
+    let known = Memo::new({
+        let id = id.clone();
+        move |_| ui.emojis.with(|all| all.get(&id).cloned())
+    });
     (move || match known.get() {
         Some(emoji) => {
             let url = ui.picture(&emoji.media).get();
@@ -113,7 +121,12 @@ pub fn custom_emoji(ui: Ui, id: tss_ipc::EmojiId) -> AnyView {
                 None => name.into_any(),
             }
         }
-        None => ":?:".into_any(),
+        None => {
+            if !private {
+                ui.find_emoji(&id);
+            }
+            ":?:".into_any()
+        }
     })
     .into_any()
 }

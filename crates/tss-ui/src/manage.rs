@@ -458,11 +458,17 @@ pub fn server_dialog(id: ServerId) -> AnyView {
     if abilities.manage_roles || abilities.manage_permissions {
         list.push((|t| t.roles, roles));
     }
+    if abilities.manage_emojis {
+        list.push((|t| t.emojis, emojis));
+    }
     if abilities.manage_server {
         list.push((|t| t.invites, invites));
     }
     if abilities.ban {
         list.push((|t| t.bans, bans));
+    }
+    if abilities.view_audit_log {
+        list.push((|t| t.audit_log, audit_log));
     }
     (h2().child(ui.t(|t| t.server_settings)), tabs(ui, list)).into_any()
 }
@@ -518,7 +524,7 @@ fn overview() -> AnyView {
         server
             .description
             .as_ref()
-            .map(|text| crate::rich::rich_text(text)),
+            .map(|text| crate::rich::rich_text(text, false)),
         edit,
         crate::notify::rule_editor(rules),
         text_button(
@@ -676,9 +682,17 @@ fn roles() -> AnyView {
                 .with(|s| s.as_ref().map(|s| s.roles.clone()))
                 .unwrap_or_default();
             roles.sort_by_key(|role| role.rank);
+            let order: Vec<_> = roles.iter().map(|role| role.id.clone()).collect();
+            let movable = view.with(|s| s.as_ref().is_some_and(|s| s.abilities.manage_roles));
             roles
                 .into_iter()
-                .map(|role| role_editor(ui, &id, role))
+                .enumerate()
+                .map(|(place, role)| {
+                    (
+                        movable.then(|| role_place(ui, &id, &order, place)),
+                        role_editor(ui, &id, role),
+                    )
+                })
                 .collect_view()
         },
         div().class("row end").child((
@@ -698,6 +712,35 @@ fn roles() -> AnyView {
             }),
         )),
     )
+        .into_any()
+}
+
+/// Moves a role by one place. A higher role wins, and gives orders to the others.
+fn role_place(ui: Ui, server: &ServerId, order: &[RoleId], place: usize) -> AnyView {
+    let swap = |other: Option<usize>| {
+        let other = other.filter(|other| *other < order.len())?;
+        let mut roles = order.to_vec();
+        roles.swap(place, other);
+        Some(Command::OrderRoles {
+            server: server.clone(),
+            roles,
+        })
+    };
+    let (up, down) = (swap(place.checked_sub(1)), swap(Some(place + 1)));
+    div()
+        .class("row role-place")
+        .child((
+            up.map(|command| {
+                icon_button(Icon::Up, ui.t(|t| t.role_up), move || {
+                    ui.act(command.clone());
+                })
+            }),
+            down.map(|command| {
+                icon_button(Icon::Down, ui.t(|t| t.role_down), move || {
+                    ui.act(command.clone());
+                })
+            }),
+        ))
         .into_any()
 }
 
@@ -757,6 +800,221 @@ fn role_editor(ui: Ui, server: &ServerId, role: RoleView) -> AnyView {
             ),
         ))
         .into_any()
+}
+
+/// The rule of Stoat for the name of an emoji.
+fn emoji_name(ui: Ui, raw: &str) -> Option<String> {
+    let name = raw.trim().trim_matches(':').to_lowercase();
+    let good = (1..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'));
+    if !good {
+        ui.toast(ui.texts().emoji_name_rule, true);
+    }
+    good.then_some(name)
+}
+
+fn emojis() -> AnyView {
+    let (ui, id, _) = subject();
+    let name = RwSignal::new(String::new());
+    let mine = id.clone();
+    let list = Memo::new(move |_| {
+        let mut found: Vec<_> = ui.emojis.with(|all| {
+            all.values()
+                .filter(|e| e.server.as_ref() == Some(&mine))
+                .cloned()
+                .collect()
+        });
+        found.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+        found
+    });
+    (
+        div().class("row end").child((
+            field(ui.t(|t| t.emoji_name), "text", name),
+            file_button(ui.t(|t| t.emoji_add), IMAGES, move |file| {
+                let Some(chosen) = emoji_name(ui, &name.get_untracked()) else {
+                    return;
+                };
+                let server = id.clone();
+                change_icon(ui, file, move |image| {
+                    name.try_set(String::new());
+                    Command::CreateEmoji {
+                        server,
+                        name: chosen,
+                        image,
+                    }
+                });
+            }),
+        )),
+        p().class("hint").child(ui.t(|t| t.emoji_name_rule)),
+        move || {
+            let found = list.get();
+            if found.is_empty() {
+                return p().class("hint").child(ui.t(|t| t.none)).into_any();
+            }
+            ul().class("lines")
+                .child(
+                    found
+                        .into_iter()
+                        .map(|emoji| emoji_line(ui, emoji))
+                        .collect_view(),
+                )
+                .into_any()
+        },
+    )
+        .into_any()
+}
+
+fn emoji_line(ui: Ui, emoji: EmojiView) -> AnyView {
+    let name = RwSignal::new(emoji.name.clone());
+    let busy = RwSignal::new(false);
+    let (id, delete) = (emoji.id.clone(), emoji.id.clone());
+    li().child((
+        crate::rich::custom_emoji(ui, emoji.id, false),
+        form_view(
+            move || {
+                if let Some(name) = emoji_name(ui, &name.get_untracked()) {
+                    let emoji = id.clone();
+                    ui.ask(Command::RenameEmoji { emoji, name }, move |_| {
+                        ui.toast(ui.texts().done, false);
+                    });
+                }
+            },
+            div().class("row end").child((
+                field(ui.t(|t| t.name), "text", name),
+                submit(ui.t(|t| t.save), busy),
+                text_button(Tone::Danger, ui.t(|t| t.delete), move || {
+                    let command = Command::DeleteEmoji {
+                        emoji: delete.clone(),
+                    };
+                    ui.confirm(ui.texts().irreversible, command);
+                }),
+            )),
+        ),
+    ))
+    .into_any()
+}
+
+fn audit_text(t: &'static Texts, kind: AuditKind) -> &'static str {
+    match kind {
+        AuditKind::MessageDelete => t.audit_message_delete,
+        AuditKind::MessageBulkDelete => t.audit_message_bulk_delete,
+        AuditKind::MessagePin => t.audit_message_pin,
+        AuditKind::MessageUnpin => t.audit_message_unpin,
+        AuditKind::BanCreate => t.audit_ban_create,
+        AuditKind::BanDelete => t.audit_ban_delete,
+        AuditKind::ChannelCreate => t.audit_channel_create,
+        AuditKind::ChannelEdit => t.audit_channel_edit,
+        AuditKind::ChannelRolePermissionsEdit => t.audit_channel_permissions,
+        AuditKind::ChannelDelete => t.audit_channel_delete,
+        AuditKind::MemberEdit => t.audit_member_edit,
+        AuditKind::MemberKick => t.audit_member_kick,
+        AuditKind::ServerEdit => t.audit_server_edit,
+        AuditKind::RoleEdit => t.audit_role_edit,
+        AuditKind::RoleCreate => t.audit_role_create,
+        AuditKind::RoleDelete => t.audit_role_delete,
+        AuditKind::RolesReorder => t.audit_roles_reorder,
+        AuditKind::InviteCreate => t.audit_invite_create,
+        AuditKind::InviteDelete => t.audit_invite_delete,
+        AuditKind::WebhookCreate => t.audit_webhook_create,
+        AuditKind::WebhookDelete => t.audit_webhook_delete,
+        AuditKind::EmojiCreate => t.audit_emoji_create,
+        AuditKind::EmojiUpdate => t.audit_emoji_update,
+        AuditKind::EmojiDelete => t.audit_emoji_delete,
+        AuditKind::Unknown => t.audit_unknown,
+    }
+}
+
+fn audit_log() -> AnyView {
+    let (ui, id, view) = subject();
+    let page = RwSignal::new(None::<AuditLogPage>);
+    let command = Command::FetchAuditLog {
+        server: id.clone(),
+        before: None,
+    };
+    ui.ask_for_dialog(command, page, move |reply| {
+        let Reply::AuditLog(found) = reply else {
+            return None;
+        };
+        ui.learn(found.users.clone());
+        Some(found)
+    });
+    (move || {
+        let Some(found) = page.get() else {
+            return p().class("hint").child(ui.t(|t| t.loading)).into_any();
+        };
+        if found.entries.is_empty() {
+            return p().class("hint").child(ui.t(|t| t.none)).into_any();
+        }
+        let older = found.has_older.then(|| {
+            let command = Command::FetchAuditLog {
+                server: id.clone(),
+                before: found.entries.last().map(|entry| entry.id.clone()),
+            };
+            text_button(Tone::Plain, ui.t(|t| t.audit_older), move || {
+                ui.ask(command.clone(), move |reply| {
+                    if let Reply::AuditLog(mut next) = reply {
+                        ui.learn(std::mem::take(&mut next.users));
+                        page.try_update(|page| {
+                            if let Some(page) = page {
+                                // A second click can bring the same entries again.
+                                next.entries.retain(|e| !page.entries.contains(e));
+                                page.entries.append(&mut next.entries);
+                                page.has_older = next.has_older;
+                            }
+                        });
+                    }
+                });
+            })
+        });
+        let roles = view
+            .with(|s| s.as_ref().map(|s| s.roles.clone()))
+            .unwrap_or_default();
+        (
+            ul().class("results").child(
+                found
+                    .entries
+                    .into_iter()
+                    .map(|entry| audit_line(ui, &id, &roles, entry))
+                    .collect_view(),
+            ),
+            older,
+        )
+            .into_any()
+    })
+    .into_any()
+}
+
+fn audit_line(ui: Ui, server: &ServerId, roles: &[RoleView], entry: AuditEntryView) -> AnyView {
+    let channel = entry.channel.and_then(|id| ui.channel(&id)).map(|c| c.name);
+    let role = entry
+        .role
+        .and_then(|id| roles.iter().find(|r| r.id == id))
+        .map(|r| r.name.clone());
+    // The name of that time, else the name of today.
+    let name = entry
+        .name
+        .or(role)
+        .filter(|name| channel.as_ref() != Some(name));
+    let server = Some(server.clone());
+    li().child((
+        div().class("message-head").child((
+            strong().child(user_name(entry.by, server.clone())),
+            span().child(move || audit_text(ui.texts(), entry.kind)),
+            entry
+                .count
+                .map(|count| span().class("tag").child(count.to_string())),
+            entry.target.map(|user| user_name(user, server)),
+            channel.map(|name| span().child(("#", name_view(&name)))),
+            name.map(|name| name_view(&name)),
+            span().class("hint").child(move || date_time(ui, entry.at)),
+        )),
+        entry
+            .reason
+            .map(|text| p().class("hint").child(crate::text::safe_name(&text).text)),
+    ))
+    .into_any()
 }
 
 fn invites() -> AnyView {

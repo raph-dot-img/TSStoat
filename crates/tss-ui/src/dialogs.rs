@@ -88,6 +88,7 @@ fn frame(open: Open) -> AnyView {
                 move || ui.dialog.set(None),
             )),
             div().class("dialog-body").child(content),
+            crate::shell::toasts(),
         ))
         .into_any()
 }
@@ -193,9 +194,9 @@ fn profile(user: UserId) -> AnyView {
                     p.trust.map(|trust| {
                         p_line(ui.t(|t| t.safety_number), security::trust_text(ui, trust))
                     }),
-                    p.bio
-                        .filter(|b| !b.is_empty())
-                        .map(|bio| section().child((h3().child(ui.t(|t| t.bio)), rich_text(&bio)))),
+                    p.bio.filter(|b| !b.is_empty()).map(|bio| {
+                        section().child((h3().child(ui.t(|t| t.bio)), rich_text(&bio, false)))
+                    }),
                     (!friends.is_empty()).then(|| p_line(ui.t(|t| t.mutual_friends), friends)),
                     (!servers.is_empty()).then(|| p_line(ui.t(|t| t.mutual_servers), servers)),
                 )

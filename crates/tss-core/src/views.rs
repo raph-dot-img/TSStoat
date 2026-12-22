@@ -172,6 +172,8 @@ fn abilities(held: Permissions) -> ipc::Abilities {
         manage_nicknames: can(Permissions::MANAGE_NICKNAMES),
         change_own_nickname: can(Permissions::CHANGE_NICKNAME),
         invite: can(Permissions::INVITE_OTHERS),
+        manage_emojis: can(Permissions::MANAGE_CUSTOMISATION),
+        view_audit_log: can(Permissions::VIEW_AUDIT_LOGS),
     }
 }
 

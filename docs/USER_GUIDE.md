@@ -148,7 +148,31 @@ Les notifications sont désactivées au départ. Active-les dans **Réglages**, 
 
 Chaque salon et chaque serveur a aussi ses règles, dans ses réglages : **Me prévenir pour** et **Silence**. Au départ, tu reçois tout dans une conversation, et seulement les mentions dans un serveur. Stoat garde ces règles et peut les lire.
 
-## 14. Plusieurs comptes
+## 14. S'occuper d'un serveur
+
+Ouvre **Réglages du serveur**. Tu vois seulement ce que tes permissions autorisent.
+
+- **Rôles** : change un rôle et ses permissions. **Monter ce rôle** et **Descendre ce rôle** changent l'ordre. Un rôle plus haut l'emporte sur les autres.
+- **Émojis** : écris un nom, puis clique sur **Choisir l'image et ajouter**.
+- **Journal** : regarde qui a fait quoi sur le serveur.
+
+Pour supprimer plusieurs messages :
+
+1. Place la souris sur un message. Clique sur **Sélectionner**.
+2. Coche les autres messages.
+3. Clique sur **Supprimer la sélection**.
+
+Stoat accepte 100 messages à la fois, et refuse ceux de plus de 7 jours.
+
+**Retirer toutes les réactions** efface les réactions d'un message. **Marquer tout le serveur comme lu** apparaît quand un salon a un message non lu.
+
+## 15. Ton compte Stoat
+
+- **Réglages**, puis **Sessions Stoat** montre où ton compte est ouvert. Stoat demande une preuve avant de fermer une session.
+- Si l'instance change ses conditions, un avis s'affiche. Lis-les, puis clique sur **J'ai lu et j'accepte**. TSStoat n'accepte rien à ta place.
+- Pour changer ton e-mail, ton mot de passe, ton nom d'utilisateur ou la vérification en deux étapes, utilise le client officiel.
+
+## 16. Plusieurs comptes
 
 Chaque profil a son coffre, sa phrase secrète et son compte.
 
@@ -156,7 +180,7 @@ Chaque profil a son coffre, sa phrase secrète et son compte.
 tsstoat --profile travail
 ```
 
-## 15. Problèmes
+## 17. Problèmes
 
 | Problème | Solution |
 |---|---|
@@ -325,7 +349,31 @@ Notifications are off at first. Turn them on in **Settings**, then **General**. 
 
 Each channel and each server also has its rules, in its settings: **Notify me about** and **Silence**. At first, you get everything in a conversation, and only the mentions in a server. Stoat keeps these rules and can read them.
 
-## 14. Several accounts
+## 14. Look after a server
+
+Open **Server settings**. You see only what your permissions allow.
+
+- **Roles**: change a role and its permissions. **Move this role up** and **Move this role down** change the order. A higher role wins over the others.
+- **Emojis**: write a name, then click **Choose the image and add**.
+- **Audit log**: see who did what on the server.
+
+To delete several messages:
+
+1. Put the mouse on a message. Click **Select**.
+2. Check the other messages.
+3. Click **Delete the selection**.
+
+Stoat accepts 100 messages at a time, and refuses those older than 7 days.
+
+**Remove all reactions** erases the reactions of a message. **Mark the whole server as read** shows when a channel has an unread message.
+
+## 15. Your Stoat account
+
+- **Settings**, then **Stoat sessions** shows where your account is open. Stoat asks for a proof before it closes a session.
+- If the instance changes its terms, a notice shows. Read them, then click **I have read and I accept**. TSStoat accepts nothing for you.
+- To change your e-mail, your password, your username or the two-step verification, use the official client.
+
+## 16. Several accounts
 
 Each profile has its own vault, passphrase and account.
 
@@ -333,7 +381,7 @@ Each profile has its own vault, passphrase and account.
 tsstoat --profile work
 ```
 
-## 15. Problems
+## 17. Problems
 
 | Problem | Solution |
 |---|---|

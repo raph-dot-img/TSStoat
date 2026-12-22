@@ -59,6 +59,7 @@ pub fn conversation(id: ChannelId) -> AnyView {
                             security::notices(id.clone(), security),
                             timeline(id.clone()),
                             typing_line(id.clone()),
+                            chosen_bar(),
                             composer::composer(id.clone(), view, security),
                         )),
                         move || {
@@ -69,6 +70,63 @@ pub fn conversation(id: ChannelId) -> AnyView {
             },
         ))
         .into_any()
+}
+
+/// Orders for the messages that a moderator chose.
+fn chosen_bar() -> AnyView {
+    let ui = ui();
+    (move || {
+        let count = ui.chosen.with(Vec::len);
+        (count > 0).then(|| {
+            div()
+                .class("chosen-bar row")
+                .role("group")
+                .aria_label(ui.t(|t| t.select))
+                .child((
+                    span()
+                        .class("grow")
+                        .role("status")
+                        .child(move || fill(ui.texts().chosen_count, count)),
+                    text_button(Tone::Plain, ui.t(|t| t.cancel), move || {
+                        ui.chosen.set(Vec::new());
+                    }),
+                    text_button(Tone::Danger, ui.t(|t| t.delete_chosen), move || {
+                        let command = Command::DeleteMessages {
+                            messages: ui.chosen.get_untracked(),
+                        };
+                        ui.confirm(fill(ui.texts().delete_chosen_confirm, count), command);
+                    }),
+                ))
+        })
+    })
+    .into_any()
+}
+
+/// Stoat deletes several messages in one request only in these limits.
+const CHOSEN_MAX: usize = 100;
+const CHOSEN_AGE_MS: i64 = 7 * 24 * 3600 * 1000;
+
+fn can_choose(ui: Ui, m: &MessageView) -> bool {
+    m.delivery == Delivery::Sent
+        && js_sys::Date::now() as i64 - m.created_at < CHOSEN_AGE_MS
+        && ui.channels.with_untracked(|all| {
+            all.get(&m.channel)
+                .is_some_and(|c| c.server.is_some() && c.abilities.manage_messages)
+        })
+}
+
+fn choose(ui: Ui, id: &MessageId) {
+    ui.chosen.update(|all| {
+        let before = all.len();
+        all.retain(|other| other != id);
+        if all.len() == before {
+            all.push(id.clone());
+        }
+    });
+    if ui.chosen.with_untracked(Vec::len) > CHOSEN_MAX {
+        ui.chosen.update(|all| drop(all.pop()));
+        ui.toast(fill(ui.texts().chosen_limit, CHOSEN_MAX), true);
+    }
 }
 
 fn top_bar(
@@ -369,6 +427,24 @@ fn message_row(placed: Placed) -> AnyView {
         Memo::new(move |_| message.with(|m| m.system.clone()))
     };
     let first = placed.first;
+    let chosen = Memo::new({
+        let id = id.clone();
+        move |_| ui.chosen.with(|all| all.contains(&id))
+    });
+    let choosing = Memo::new(move |_| ui.chosen.with(|all| !all.is_empty()));
+    let (pick, picked) = (id.clone(), message.clone());
+    let check_box = move || {
+        let may = choosing.get() && picked.with_untracked(|m| can_choose(ui, m));
+        let id = pick.clone();
+        may.then(|| {
+            input()
+                .r#type("checkbox")
+                .class("choose")
+                .aria_label(ui.t(|t| t.select))
+                .prop("checked", move || chosen.get())
+                .on(ev::change, move |_| choose(ui, &id))
+        })
+    };
     (
         placed.new_day.then(|| {
             div()
@@ -379,9 +455,10 @@ fn message_row(placed: Placed) -> AnyView {
         article()
             .class(if first { "message first" } else { "message" })
             .class(("mentioned", move || is_mention.get()))
+            .class(("chosen", move || chosen.get()))
             .id(format!("m-{id}"))
             .tabindex("-1")
-            .child(move || match notice.get() {
+            .child((check_box, move || match notice.get() {
                 Some(notice) => system_line(ui, &notice, at),
                 None => (
                     div().class("gutter").child(if first {
@@ -396,7 +473,7 @@ fn message_row(placed: Placed) -> AnyView {
                     },
                 )
                     .into_any(),
-            }),
+            })),
     )
         .into_any()
 }
@@ -525,6 +602,11 @@ pub fn message_body(ui: Ui, m: &MessageView) -> AnyView {
         .into_any()
 }
 
+/// The instance must learn nothing about the content of this message.
+fn is_private(m: &MessageView) -> bool {
+    m.protection != Protection::Clear
+}
+
 fn body_top(ui: Ui, m: &MessageView) -> AnyView {
     (
         (m.protection == Protection::ClearInEncrypted).then(|| {
@@ -536,7 +618,11 @@ fn body_top(ui: Ui, m: &MessageView) -> AnyView {
             .iter()
             .map(|id| quoted(ui, id.clone(), m.channel.clone()))
             .collect_view(),
-        (!m.content.is_empty()).then(|| div().class("text").child(rich_text(&m.content))),
+        (!m.content.is_empty()).then(|| {
+            div()
+                .class("text")
+                .child(rich_text(&m.content, is_private(m)))
+        }),
         m.edited_at
             .is_some()
             .then(|| span().class("hint edited").child(ui.t(|t| t.edited))),
@@ -737,7 +823,7 @@ fn reactions(ui: Ui, m: &MessageView, server: Option<ServerId>) -> AnyView {
                 .child((
                     match &reaction.emoji {
                         ReactionEmoji::Unicode(text) => safe_name(text).text.into_any(),
-                        ReactionEmoji::Custom(id) => custom_emoji(ui, id.clone()),
+                        ReactionEmoji::Custom(id) => custom_emoji(ui, id.clone(), is_private(m)),
                     },
                     span().child(reaction.users.len()),
                 ))
@@ -830,6 +916,7 @@ fn message_actions(ui: Ui, m: &MessageView) -> AnyView {
     let (reply_to, reply_update) = (id.clone(), update.clone());
     let edited = m.clone();
     let (react_id, pin_id, delete_id, report_id) = (id.clone(), id.clone(), id.clone(), id.clone());
+    let (choose_id, clear_id) = (id.clone(), id.clone());
     let copied = m.content.clone();
     let pinned = m.pinned;
     div()
@@ -880,6 +967,19 @@ fn message_actions(ui: Ui, m: &MessageView) -> AnyView {
             (!mine && ui.has(Feature::Reports)).then(|| {
                 icon_button(Icon::Flag, ui.t(|t| t.report), move || {
                     ui.dialog.set(Some(Dialog::Report(report_id.clone())));
+                })
+            }),
+            (abilities.manage_messages && !m.reactions.is_empty() && !is_private(m)).then(|| {
+                icon_button(Icon::Clear, ui.t(|t| t.clear_reactions), move || {
+                    let command = Command::ClearReactions {
+                        message: clear_id.clone(),
+                    };
+                    ui.confirm(ui.texts().clear_reactions_confirm, command);
+                })
+            }),
+            can_choose(ui, m).then(|| {
+                icon_button(Icon::Select, ui.t(|t| t.select), move || {
+                    choose(ui, &choose_id);
                 })
             }),
             (mine || abilities.manage_messages).then(|| {

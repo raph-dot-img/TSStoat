@@ -37,6 +37,11 @@ pub enum Icon {
     Copy,
     Home,
     File,
+    Up,
+    Down,
+    Check,
+    Select,
+    Clear,
 }
 
 impl Icon {
@@ -71,6 +76,11 @@ impl Icon {
             Self::Flag => "M6 21V4h12l-3 4 3 4H6",
             Self::Copy => "M9 9h11v11H9zM5 15H4V4h11v1",
             Self::Home => "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+            Self::Up => "M12 19V5M6 11l6-6 6 6",
+            Self::Down => "M12 5v14M6 13l6 6 6-6",
+            Self::Check => "M4 12.5l5 5L20 6.5",
+            Self::Select => "M5 5h14v14H5zM8.5 12l2.5 2.5 4.5-5",
+            Self::Clear => "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9 9l6 6M15 9l-6 6",
             Self::File => "M6 3h8l4 4v14H6zM14 3v4h4",
         }
     }

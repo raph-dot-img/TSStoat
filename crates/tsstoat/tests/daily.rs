@@ -387,6 +387,140 @@ async fn a_server_from_its_creation_to_a_ban() {
     finish(&mock, &[&a, &b]);
 }
 
+/// One pixel. Each byte is ASCII, so a text of the page can hold it.
+const GIF: &str = "GIF89a\u{1}\0\u{1}\0\0\0\0,\0\0\0\0\u{1}\0\u{1}\0\0\u{2}\u{2}D\u{1}\0;";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_looks_after_a_server() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    mock.change_policy(&alice);
+    let (mut browser, _base) = person(&mock, &alice).await;
+    let b = &mut browser;
+
+    // The new terms wait for a click.
+    b.wait_text("L'instance change ses conditions.").await;
+    b.screenshot("real-policy").await;
+    assert_eq!(calls(&mock, "POST /policy/acknowledge"), 0);
+    b.click("J'ai lu et j'accepte").await;
+    b.wait("!document.body.innerText.includes(\"L'instance change ses conditions.\")")
+        .await;
+    assert_eq!(calls(&mock, "POST /policy/acknowledge"), 1);
+
+    b.click("Ajouter un serveur").await;
+    b.fill("Nom", "Club des Galets").await;
+    b.click("Créer").await;
+    b.wait("!document.querySelector('dialog')").await;
+    b.click_css(GALETS).await;
+    for name in ["sorties", "bricolage"] {
+        b.click("Nouveau salon").await;
+        b.fill("Nom", name).await;
+        b.click("Créer").await;
+        b.wait(&format!(
+            "document.querySelector('h1').innerText.includes('{name}')"
+        ))
+        .await;
+    }
+
+    // Three messages: two leave together.
+    for text in ["un", "deux", "trois"] {
+        b.click_css("#composer").await;
+        b.insert(text).await;
+        b.key("Enter").await;
+        b.wait(&format!("{TEXTS}.includes('{text}')")).await;
+        b.wait("!document.querySelector('.delivery')").await;
+    }
+    let channel = mock
+        .records()
+        .iter()
+        .rfind(|record| record.operation == "POST /channels/{target}/messages")
+        .map(|record| record.path.split('/').nth(2).unwrap().to_owned())
+        .unwrap();
+    b.tool("Sélectionner").await;
+    b.wait_text("Messages sélectionnés : 1").await;
+    b.eval("document.querySelectorAll('.message .choose')[1].click()")
+        .await;
+    b.wait_text("Messages sélectionnés : 2").await;
+    b.screenshot("real-selection").await;
+    b.click("Supprimer la sélection").await;
+    b.wait_text("Supprimer ces messages pour tout le monde ? Nombre : 2")
+        .await;
+    b.click("Confirmer").await;
+    b.wait(&format!("{TEXTS}.join() === 'un'")).await;
+    b.wait("!document.querySelector('.chosen-bar, .choose')")
+        .await;
+
+    b.tool("Réagir").await;
+    b.click("🦦").await;
+    b.wait("document.querySelector('.reaction')").await;
+    b.tool("Retirer toutes les réactions").await;
+    b.click("Confirmer").await;
+    b.wait("!document.querySelector('.reaction')").await;
+
+    // Messages in a channel that is not on the screen.
+    b.click("sorties").await;
+    b.wait("document.querySelector('h1').innerText.includes('sorties')")
+        .await;
+    mock.post(&channel, &bob.id, "un marteau ?");
+    b.click("Marquer tout le serveur comme lu").await;
+    b.wait("!document.querySelector('.side .dot')").await;
+
+    b.click("Réglages du serveur").await;
+    b.click("Émojis").await;
+    b.fill("Nom du nouvel émoji", "Loutre!").await;
+    b.choose_file("dialog input[type=file]", "loutre.gif", GIF)
+        .await;
+    // The error is above the dialog, not behind it.
+    b.wait("(() => { const r = document.querySelector('.toast.error')?.getBoundingClientRect(); return r && !!document.elementFromPoint(r.x + 20, r.y + r.height / 2)?.closest('.toast'); })()")
+        .await;
+    b.fill("Nom du nouvel émoji", "loutre").await;
+    b.choose_file("dialog input[type=file]", "loutre.gif", GIF)
+        .await;
+    b.wait("document.querySelector('dialog .lines img.emoji')?.alt === ':loutre:'")
+        .await;
+    b.screenshot("real-emojis").await;
+    b.fill("Nom", "castor").await;
+    b.click("Enregistrer").await;
+    b.wait("document.querySelector('dialog .lines img.emoji')?.alt === ':castor:'")
+        .await;
+
+    b.click("Rôles").await;
+    for name in ["Guide", "Capitaine"] {
+        b.fill("Nouveau rôle", name).await;
+        b.click("Créer").await;
+        b.wait_text(&format!("Permissions · {name}")).await;
+    }
+    let roles = "[...document.querySelectorAll('dialog .role summary')].map(e => e.innerText.split(' · ')[1]).join()";
+    let before = b.eval(roles).await;
+    b.click("Descendre ce rôle").await;
+    b.wait(&format!("{roles} !== {before}")).await;
+    let after = b.eval(roles).await;
+    b.click("Monter ce rôle").await;
+    b.wait(&format!("{roles} === {before}")).await;
+    assert_ne!(before, after);
+
+    b.click("Journal").await;
+    b.wait_text("Rôle créé").await;
+    b.wait_text("Messages supprimés ensemble").await;
+    b.wait_text("Émoji ajouté").await;
+    b.screenshot("real-audit-log").await;
+
+    b.click("Émojis").await;
+    b.click("Supprimer").await;
+    b.click("Confirmer").await;
+    b.click("Réglages du serveur").await;
+    b.click("Émojis").await;
+    b.wait("!document.querySelector('dialog img.emoji')").await;
+    finish(&mock, &[b]);
+}
+
+const TEXTS: &str = "[...document.querySelectorAll('.message .text')].map(e => e.innerText.trim())";
+
+fn calls(mock: &MockServer, operation: &str) -> usize {
+    let records = mock.records();
+    records.iter().filter(|r| r.operation == operation).count()
+}
+
 /// Opens the tools of a member of the server.
 async fn member(b: &mut Browser, name: &str) {
     let find = format!(

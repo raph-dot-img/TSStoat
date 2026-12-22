@@ -113,6 +113,10 @@ pub struct Ui {
     pub loading: RwSignal<bool>,
     /// Changes when a picture gets its size and moves the rows.
     pub layout: RwSignal<u32>,
+    /// Messages that a moderator chose, to delete them together.
+    pub chosen: RwSignal<Vec<MessageId>>,
+    /// Unknown emojis that the page already asked for.
+    asked_emojis: StoredValue<HashSet<EmojiId>>,
     media: StoredValue<MediaCache>,
     /// Work that must stop when the page empties itself.
     tasks: StoredValue<HashMap<u64, AbortHandle>>,
@@ -168,6 +172,8 @@ impl Ui {
             rules: RwSignal::new(NotificationRules::default()),
             loading: RwSignal::new(false),
             layout: RwSignal::new(0),
+            chosen: RwSignal::default(),
+            asked_emojis: StoredValue::default(),
             media: StoredValue::default(),
             tasks: StoredValue::default(),
             crossing: StoredValue::default(),
@@ -378,6 +384,22 @@ impl Ui {
         }
     }
 
+    pub fn mark_server_read(self, server: ServerId) {
+        let command = Command::MarkServerRead {
+            server: server.clone(),
+        };
+        self.ask(command, move |_| {
+            self.channels.update(|all| {
+                for channel in all.values_mut() {
+                    if channel.server.as_ref() == Some(&server) {
+                        channel.unread = false;
+                        channel.mentions = 0;
+                    }
+                }
+            });
+        });
+    }
+
     // Lookups.
 
     pub fn user(self, id: &UserId) -> Option<UserView> {
@@ -458,6 +480,25 @@ impl Ui {
         signal
     }
 
+    /// Asks once for an emoji of a server that the user is not in.
+    pub fn find_emoji(self, id: &EmojiId) {
+        // A message full of invented emojis must not use all the rate limit.
+        const MAX: usize = 100;
+        let new = self
+            .asked_emojis
+            .try_update_value(|all| all.len() < MAX && all.insert(id.clone()));
+        if new != Some(true) {
+            return;
+        }
+        let command = Command::FetchEmoji { emoji: id.clone() };
+        self.spawn(async move {
+            // It can be deleted: the message then keeps its mark.
+            if let Ok(Reply::Emoji(emoji)) = api::send(self, command).await {
+                self.store(Event::Emoji(emoji));
+            }
+        });
+    }
+
     // Conversation.
 
     /// Privacy that the user sees for this channel now.
@@ -502,6 +543,7 @@ impl Ui {
     pub fn load(self, channel: ChannelId, anchor: PageAnchor) {
         self.timeline.update_value(|n| *n += 1);
         self.rows.set(Vec::new());
+        self.chosen.set(Vec::new());
         self.quoted.set(HashMap::new());
         self.has_older.set(false);
         self.has_newer.set(false);
@@ -669,6 +711,8 @@ impl Ui {
         self.me.set(None);
         self.limits.set(None);
         self.rows.set(Vec::new());
+        self.chosen.set(Vec::new());
+        self.asked_emojis.set_value(HashSet::new());
         self.quoted.set(HashMap::new());
         self.users.set(HashMap::new());
         self.servers.set(Vec::new());
@@ -694,6 +738,7 @@ impl Ui {
             self.connection.set(snapshot.connection);
             self.learn(snapshot.users);
             self.servers.set(snapshot.servers);
+            self.asked_emojis.set_value(HashSet::new());
             self.emojis.set(
                 snapshot
                     .emojis
@@ -843,6 +888,7 @@ impl Ui {
             Event::MessageRemoved { channel, message } => {
                 if self.is_open(&channel) {
                     self.rows.update(|rows| rows.retain(|r| r.id != message));
+                    self.chosen.update(|all| all.retain(|id| *id != message));
                     self.quoted.update(|all| drop(all.remove(&message)));
                 }
             }

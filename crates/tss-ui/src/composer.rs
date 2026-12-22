@@ -504,6 +504,13 @@ pub fn emoji_grid(ui: Ui, pick: impl Fn(ReactionEmoji) + Clone + 'static) -> Any
     let custom = ui
         .emojis
         .with_untracked(|all| all.values().cloned().collect::<Vec<_>>());
+    // A message can also show the emoji of a server that the user is not in.
+    let custom = ui.servers.with_untracked(|servers| {
+        custom
+            .into_iter()
+            .filter(|e| servers.iter().any(|s| e.server.as_ref() == Some(&s.id)))
+            .collect::<Vec<_>>()
+    });
     let pick_custom = pick.clone();
     div()
         .class("emoji-grid")
@@ -531,7 +538,7 @@ pub fn emoji_grid(ui: Ui, pick: impl Fn(ReactionEmoji) + Clone + 'static) -> Any
                         .r#type("button")
                         .aria_label(safe_name(&emoji.name).text)
                         .on(ev::click, move |_| pick(ReactionEmoji::Custom(id.clone())))
-                        .child(custom_emoji(ui, emoji.id))
+                        .child(custom_emoji(ui, emoji.id, false))
                 })
                 .collect_view(),
         ))
