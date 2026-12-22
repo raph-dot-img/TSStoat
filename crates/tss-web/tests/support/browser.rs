@@ -125,6 +125,12 @@ impl Browser {
     }
 
     async fn call(&mut self, method: &str, params: Value) -> Value {
+        let answer = self.try_call(method, params).await;
+        answer.unwrap_or_else(|error| panic!("{method}: {error}"))
+    }
+
+    /// Gives the error of the browser, for example when the page changes meanwhile.
+    async fn try_call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
         self.next_id += 1;
         let id = self.next_id;
         let mut request = json!({"id": id, "method": method, "params": params});
@@ -146,8 +152,11 @@ impl Browser {
                 continue;
             };
             if value["id"] == id {
-                assert!(value["error"].is_null(), "{method}: {}", value["error"]);
-                return value["result"].take();
+                let error = value["error"].take();
+                return match error {
+                    Value::Null => Ok(value["result"].take()),
+                    error => Err(error),
+                };
             }
             self.watch(&value);
         }
@@ -191,25 +200,33 @@ impl Browser {
     }
 
     pub async fn eval(&mut self, script: &str) -> Value {
-        let answer = self
-            .call(
-                "Runtime.evaluate",
-                json!({"expression": script, "returnByValue": true, "awaitPromise": true}),
-            )
-            .await;
+        let answer = self.try_eval(script).await;
+        answer.unwrap_or_else(|error| panic!("{script}: {error}"))
+    }
+
+    async fn try_eval(&mut self, script: &str) -> Result<Value, Value> {
+        let request = json!({"expression": script, "returnByValue": true, "awaitPromise": true});
+        let mut answer = self.try_call("Runtime.evaluate", request).await?;
         assert!(
             answer["exceptionDetails"].is_null(),
             "{script}: {}",
             answer["exceptionDetails"]
         );
-        answer["result"]["value"].clone()
+        Ok(answer["result"]["value"].take())
     }
 
     /// Waits until the script gives a true value, and returns it.
     pub async fn wait(&mut self, script: &str) -> Value {
         let start = Instant::now();
         loop {
-            let value = self.eval(script).await;
+            let value = match self.try_eval(script).await {
+                Ok(value) => value,
+                // The page is on its way to another address.
+                Err(error) if error["message"] == "Inspected target navigated or closed" => {
+                    Value::Null
+                }
+                Err(error) => panic!("{script}: {error}"),
+            };
             if !matches!(value, Value::Null | Value::Bool(false)) && value != "" {
                 return value;
             }
