@@ -7,12 +7,16 @@ use std::sync::Arc;
 use tss_store::Profile;
 use tsstoat::backend::RealBackend;
 use tsstoat::cli::{self, Action, Options};
-use tsstoat::{doctor, hardening, paths, release, run, update};
+use tsstoat::{backup, doctor, hardening, paths, release, run, update};
+
+fn open(profile: &str) -> Result<Profile, Box<dyn std::error::Error>> {
+    let base = paths::base_directory().ok_or("the system gives no directory for the data")?;
+    Ok(Profile::open(&base, profile)?)
+}
 
 #[tokio::main]
 async fn start(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
-    let base = paths::base_directory().ok_or("the system gives no directory for the data")?;
-    let profile = Profile::open(&base, &options.profile)?;
+    let profile = open(&options.profile)?;
     let directory = profile.directory().to_owned();
     let backend = RealBackend::new(profile, &options.profile);
     run::run(Arc::new(backend), &directory, options).await?;
@@ -40,6 +44,17 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some(Action::Run(options)) => report(start(&options)),
+        Some(Action::BackupExport { profile, file }) => report(
+            open(&profile).and_then(|profile| Ok(backup::export(&profile, Path::new(&file))?)),
+        ),
+        Some(Action::BackupImport {
+            profile,
+            file,
+            keep_devices,
+        }) => report(
+            open(&profile)
+                .and_then(|profile| Ok(backup::import(&profile, Path::new(&file), keep_devices)?)),
+        ),
         Some(Action::VerifyRelease(file)) => report(verify_release(Path::new(&file))),
         Some(Action::UpdateCheck) => report(update_check()),
         Some(Action::Doctor) => {

@@ -138,6 +138,14 @@ La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et
 
 La restauration retire les appareils de la sauvegarde. Si tes autres appareils marchent encore, coche **Mes autres appareils marchent encore : les garder**.
 
+Tu peux aussi faire ce travail dans un terminal, sans réseau. Arrête d'abord TSStoat.
+
+1. Pour exporter, lance `tsstoat backup export sauvegarde.age`.
+2. Pour restaurer, connecte-toi une fois avec la nouvelle installation, puis arrête-la.
+3. Lance `tsstoat backup import sauvegarde.age`. Ajoute `--keep-devices` si tes autres appareils marchent encore.
+
+Le programme demande les phrases secrètes et ne les affiche pas. Ne les écris jamais dans la commande.
+
 ## 12. Signaler un message
 
 L'équipe de l'instance reçoit une copie du message et de ses voisins : jusqu'à 15 messages avant et 15 après. Dans une conversation chiffrée, l'interface montre d'abord le texte que le signalement révèle en clair.
@@ -314,6 +322,14 @@ A stolen device knows your identity key. Click **Stolen or lost** from another d
 The backup holds your identities, your verified contacts, your settings and your history. It holds no session. After a restore, your key exchanges start again.
 
 The restore removes the devices of the backup. If your other devices still work, check **My other devices still work: keep them**.
+
+You can also do this work in a terminal, without the network. Stop TSStoat first.
+
+1. To export, run `tsstoat backup export backup.age`.
+2. To restore, sign in once with the new installation, then stop it.
+3. Run `tsstoat backup import backup.age`. Add `--keep-devices` if your other devices still work.
+
+The program asks for the passphrases and does not show them. Never write them in the command.
 
 ## 12. Report a message
 

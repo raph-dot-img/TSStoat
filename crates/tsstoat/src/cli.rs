@@ -3,17 +3,25 @@
 
 pub const USAGE: &str = "\
 usage: tsstoat [--no-open] [--profile <name>]
+       tsstoat backup export [--profile <name>] <file>
+       tsstoat backup import [--profile <name>] [--keep-devices] <file>
        tsstoat verify-release <file>
        tsstoat update check
        tsstoat doctor
        tsstoat version
 
+  backup export      write an encrypted backup in a new file
+  backup import      restore a backup in a new profile that already signed in
   verify-release     check a published file, or all the files of SHA256SUMS
   update check       look for a new version, and ask before it replaces anything
   doctor             check this system; changes nothing and stays offline
 
   --no-open          show the address of the interface, do not open a browser
-  --profile <name>   use another profile (a-z, 0-9, - and _; default: default)";
+  --keep-devices     the devices of the backup still work: keep them
+  --profile <name>   use another profile (a-z, 0-9, - and _; default: default)
+
+The backup commands ask for the passphrases, or read them on the standard input,
+one on each line: first the one of the vault, then the one of the backup.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
@@ -33,6 +41,15 @@ impl Default for Options {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Run(Options),
+    BackupExport {
+        profile: String,
+        file: String,
+    },
+    BackupImport {
+        profile: String,
+        file: String,
+        keep_devices: bool,
+    },
     /// Path of the file.
     VerifyRelease(String),
     UpdateCheck,
@@ -46,6 +63,9 @@ pub enum Action {
 /// mistake, and a terminal can be recorded.
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
     let mut arguments = arguments.into_iter().peekable();
+    if arguments.next_if(|word| word == "backup").is_some() {
+        return parse_backup(arguments);
+    }
     let single = match arguments.peek().map(String::as_str) {
         Some("version" | "--version") => Some(Action::Version),
         Some("help" | "--help" | "-h") => Some(Action::Help),
@@ -89,6 +109,43 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
     Some(Action::Run(options))
 }
 
+fn parse_backup(mut arguments: impl Iterator<Item = String>) -> Option<Action> {
+    let import = match arguments.next()?.as_str() {
+        "export" => false,
+        "import" => true,
+        _ => return None,
+    };
+    let (mut profile, mut file, mut keep_devices) = (None, None, false);
+    while let Some(argument) = arguments.next() {
+        let (place, value) = match argument.as_str() {
+            "--keep-devices" if import && !keep_devices => {
+                keep_devices = true;
+                continue;
+            }
+            "--profile" => (&mut profile, arguments.next()?),
+            other => match other.strip_prefix("--profile=") {
+                Some(name) => (&mut profile, name.to_owned()),
+                None if other.starts_with('-') => return None,
+                None => (&mut file, argument),
+            },
+        };
+        if place.replace(value).is_some() {
+            return None;
+        }
+    }
+    let profile = profile.unwrap_or_else(|| Options::default().profile);
+    let file = file?;
+    Some(if import {
+        Action::BackupImport {
+            profile,
+            file,
+            keep_devices,
+        }
+    } else {
+        Action::BackupExport { profile, file }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +177,28 @@ mod tests {
     }
 
     #[test]
+    fn backup_commands_are_read() {
+        let export = |profile: &str| {
+            Some(Action::BackupExport {
+                profile: profile.to_owned(),
+                file: "a.age".to_owned(),
+            })
+        };
+        assert_eq!(read("backup export a.age"), export("default"));
+        assert_eq!(read("backup export --profile work a.age"), export("work"));
+        assert_eq!(read("backup export a.age --profile=work"), export("work"));
+        let import = |keep_devices| {
+            Some(Action::BackupImport {
+                profile: "default".to_owned(),
+                file: "a.age".to_owned(),
+                keep_devices,
+            })
+        };
+        assert_eq!(read("backup import a.age"), import(false));
+        assert_eq!(read("backup import --keep-devices a.age"), import(true));
+    }
+
+    #[test]
     fn wrong_lines_are_refused() {
         for line in [
             "--profile",
@@ -134,6 +213,13 @@ mod tests {
             "verify-release",
             "verify-release a b",
             "run",
+            "backup",
+            "backup export",
+            "backup a.age",
+            "backup export a b",
+            "backup export --keep-devices a",
+            "backup export --passphrase a",
+            "backup import --profile a --profile b c",
         ] {
             assert_eq!(read(line), None, "{line}");
         }

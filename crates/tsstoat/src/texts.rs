@@ -20,6 +20,18 @@ pub struct Texts {
     pub unchanged: &'static str,
     /// Before the path of the previous program.
     pub installed: &'static str,
+    pub vault_passphrase: &'static str,
+    pub backup_passphrase: &'static str,
+    pub again: &'static str,
+    /// Before the path of the backup.
+    pub backup_made: &'static str,
+    /// Before the instance and the user.
+    pub backup_account: &'static str,
+    /// Before the number of messages.
+    pub backup_messages: &'static str,
+    pub backup_unknown_key: &'static str,
+    pub type_yes_import: &'static str,
+    pub backup_restored: &'static str,
 }
 
 const FRENCH: Texts = Texts {
@@ -38,6 +50,15 @@ const FRENCH: Texts = Texts {
     no_terminal: "Lance cette commande dans un terminal pour installer la nouvelle version.",
     unchanged: "Rien n'a changé.",
     installed: "La nouvelle version est installée. L'ancien programme est ici :",
+    vault_passphrase: "Phrase secrète du coffre : ",
+    backup_passphrase: "Phrase secrète de la sauvegarde : ",
+    again: "Écris-la de nouveau : ",
+    backup_made: "La sauvegarde est ici :",
+    backup_account: "Compte de la sauvegarde :",
+    backup_messages: "Messages dans la sauvegarde :",
+    backup_unknown_key: "Attention : rien ne prouve qui a créé ce fichier. Continue seulement si tu l'as créé toi-même.",
+    type_yes_import: "Écris « oui » pour restaurer cette sauvegarde : ",
+    backup_restored: "La sauvegarde est restaurée. Tes échanges de clés recommencent.",
 };
 
 const ENGLISH: Texts = Texts {
@@ -56,6 +77,15 @@ const ENGLISH: Texts = Texts {
     no_terminal: "Run this command in a terminal to install the new version.",
     unchanged: "Nothing changed.",
     installed: "The new version is installed. The previous program is here:",
+    vault_passphrase: "Passphrase of the vault: ",
+    backup_passphrase: "Passphrase of the backup: ",
+    again: "Type it again: ",
+    backup_made: "The backup is here:",
+    backup_account: "Account of the backup:",
+    backup_messages: "Messages in the backup:",
+    backup_unknown_key: "Warning: nothing proves who made this file. Continue only if you made it yourself.",
+    type_yes_import: "Type \"yes\" to restore this backup: ",
+    backup_restored: "The backup is restored. Your key exchanges start again.",
 };
 
 /// Language of the terminal. The interface has its own setting.

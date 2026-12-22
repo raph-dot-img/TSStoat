@@ -26,12 +26,12 @@ use crate::outbox::{SharedDatabase, with_database};
 use crate::uploads::Uploads;
 use crate::views::error as api_error;
 
-const SPACE: Space = Space::new("program");
-const SETTINGS: &[u8] = b"settings";
+pub(crate) const SPACE: Space = Space::new("program");
+pub(crate) const SETTINGS: &[u8] = b"settings";
 const ACCOUNT: &[u8] = b"account";
 /// Account that this profile belongs to. It stays after a sign-out, because the
 /// history and the keys of the profile are those of this account.
-const OWNER: &[u8] = b"owner";
+pub(crate) const OWNER: &[u8] = b"owner";
 /// Name in the list of sessions of the Stoat account.
 const SESSION_NAME: &str = "TSStoat";
 const MAX_TICKETS: usize = 8;
@@ -96,9 +96,9 @@ struct Activity {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Owner {
-    instance: String,
-    user: Id,
+pub(crate) struct Owner {
+    pub instance: String,
+    pub user: Id,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -121,6 +121,13 @@ fn internal<E>(_: E) -> ApiError {
     ErrorCode::Internal.into()
 }
 
+/// Name of the instance in the keys of the account: its host.
+pub(crate) fn host_of(instance: &str) -> String {
+    ApiUrl::parse(instance)
+        .map(|url| url.authority().to_owned())
+        .unwrap_or_default()
+}
+
 impl Activity {
     fn now() -> Self {
         Self {
@@ -135,7 +142,7 @@ impl Activity {
     }
 }
 
-fn read<T: serde::de::DeserializeOwned>(
+pub(crate) fn read<T: serde::de::DeserializeOwned>(
     database: &Database,
     key: &[u8],
 ) -> std::result::Result<Option<T>, crate::outbox::OutboxError> {
@@ -609,9 +616,7 @@ impl Sessions {
         };
         let mut link = Link::new(user);
         link.session = session;
-        link.instance = ApiUrl::parse(instance)
-            .map(|url| url.authority().to_owned())
-            .unwrap_or_default();
+        link.instance = host_of(instance);
         // Before anything else: it says which conversations are encrypted (I3).
         let secure =
             match crate::exchange::open(&open.database, &link.instance, link.state.me()).await {
