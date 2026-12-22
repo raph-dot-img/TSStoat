@@ -4,8 +4,6 @@
 
 Dans ce guide, un texte en gras est un texte de l'interface.
 
-TSStoat est en développement. Si un bouton de ce guide n'est pas dans ton interface, ta version ne gère pas encore cette fonction.
-
 ## 1. Avant de commencer
 
 TSStoat est un client non officiel, sans lien avec Stoat ni avec Signal. Il n'a pas eu d'audit externe.
@@ -20,7 +18,7 @@ Conseil : utilise un profil de navigateur sans extension.
 
 1. Lance `tsstoat`. L'interface s'ouvre dans ton navigateur.
 2. Lis les limites. Clique sur **J'ai lu ces limites**.
-3. Choisis une phrase secrète de 12 caractères au minimum. Le bouton **Proposer une phrase** en crée une bonne.
+3. Choisis une phrase secrète de 12 caractères au minimum. TSStoat refuse une phrase trop facile à deviner. Le bouton **Proposer une phrase** en crée une bonne.
 4. Écris cette phrase dans un endroit sûr. Personne ne peut la retrouver. Si tu la perds, tes données locales sont perdues.
 5. Clique sur **Créer le coffre**.
 6. Entre ton e-mail et ton mot de passe Stoat. Clique sur **Se connecter**.
@@ -47,7 +45,7 @@ Au verrouillage, le programme efface les clés de sa mémoire, coupe la connexio
 - Place la souris sur un message pour voir ses actions.
 - Au clavier, la touche Tab atteint chaque bouton.
 
-**Rechercher** cherche dans les messages de ton ordinateur. Stoat ne voit pas cette recherche. **Chercher aussi sur l'instance (elle voit ta recherche)** envoie tes mots à Stoat.
+**Rechercher** cherche dans ton historique chiffré et dans les messages en clair déjà chargés. Stoat ne voit pas cette recherche. **Chercher aussi sur l'instance (elle voit ta recherche)** envoie tes mots à Stoat.
 
 TSStoat retire les métadonnées des images avant l'envoi : lieu, date et appareil. Si le format n'est pas géré, un avertissement s'affiche avant l'envoi. Pour les garder, coche **Garder les métadonnées des images (lieu, appareil)**.
 
@@ -76,9 +74,14 @@ Les deux personnes doivent utiliser TSStoat.
 
 L'offre expire après 7 jours. Tu peux cliquer sur **Annuler l'offre** avant.
 
-Pour un groupe, chaque membre doit accepter. Le groupe reste en clair tant qu'une personne manque. L'interface montre qui manque.
+Pour un groupe :
 
-Pour arrêter, clique sur **Arrêter le chiffrement** dans les réglages de la conversation. L'autre personne doit donner son accord.
+1. Chaque membre clique sur **Activer le chiffrement**. Le groupe reste en clair tant qu'une personne manque. L'interface montre qui manque.
+2. Quand tout le monde est prêt, contrôle la liste des membres. Clique sur **Confirmer ces membres**.
+
+Dans un groupe, l'offre expire après 30 jours. Un groupe chiffré ne peut pas revenir en clair. Pour parler en clair, crée un autre groupe.
+
+Pour arrêter dans une conversation à deux, clique sur **Arrêter le chiffrement** dans les réglages de la conversation. L'autre personne doit donner son accord.
 
 Les anciens messages en clair restent lisibles par Stoat. Le chiffrement ne protège que les messages suivants.
 
@@ -108,15 +111,17 @@ TSStoat bloque l'envoi et affiche une alerte. Causes possibles :
 
 Dans un groupe, un nouveau membre bloque aussi l'envoi. La liste des membres vient de Stoat, et Stoat peut mentir. Confirme seulement les personnes que tu attends.
 
+Si Stoat montre soudain une autre personne dans une conversation chiffrée, l'envoi est bloqué aussi. Préviens ton contact par un autre moyen.
+
 ## 9. Messages illisibles et messages éphémères
 
-- **Message illisible : session inconnue.** Clique sur **Renouveler la session**. TSStoat n'envoie rien avant ton clic.
+- **Message illisible : session inconnue.** Clique sur **Renouveler la session**. TSStoat n'envoie rien avant ton clic. L'autre personne doit ensuite cliquer sur **Accepter**.
 - Un message arrivé en clair dans une conversation chiffrée porte une alerte rouge. Ne crois pas son contenu : l'instance peut l'avoir écrit.
 - **Messages éphémères** efface les copies locales après la durée choisie. La copie chiffrée reste sur le serveur. Ton correspondant peut aussi garder une copie.
 
 ## 10. Appareils
 
-Tu peux avoir 5 appareils. Pour en ajouter un :
+Tu peux avoir 5 appareils. Le nouvel appareil doit être une nouvelle installation, connectée au même compte Stoat, sans conversation chiffrée. Pour l'ajouter :
 
 1. Sur le nouvel appareil, ouvre **Réglages**, puis **Appareils**. Clique sur **Lier cet appareil à un compte existant**. Copie le texte affiché.
 2. Sur l'ancien appareil, colle ce texte. Clique sur **Créer le paquet de liaison**.
@@ -124,7 +129,7 @@ Tu peux avoir 5 appareils. Pour en ajouter un :
 4. Sur le nouvel appareil, importe le fichier.
 5. Compare les chiffres des deux appareils. S'ils sont différents, annule.
 
-Pour enlever un appareil que tu n'utilises plus, clique sur **Retirer**.
+Pour enlever un appareil que tu n'utilises plus, clique sur **Retirer**. Chaque contact l'apprend avec ton prochain message chiffré. Jusque-là, l'appareil retiré peut encore lire ses nouveaux messages.
 
 Un appareil volé connaît ta clé d'identité. Clique sur **Volé ou perdu** depuis un autre appareil. TSStoat crée alors une nouvelle identité, et tes contacts reçoivent une alerte.
 
@@ -134,7 +139,13 @@ Un appareil volé connaît ta clé d'identité. Clique sur **Volé ou perdu** de
 2. Choisis une phrase secrète pour la sauvegarde. Clique sur **Exporter une sauvegarde**.
 3. Garde le fichier et la phrase dans deux endroits différents.
 
-La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et ton historique. Elle ne contient pas de session. Après une restauration, tes échanges de clés recommencent.
+La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et ton historique chiffré. Elle ne contient pas de session. Après une restauration, tes échanges de clés recommencent.
+
+Pour restaurer, utilise une nouvelle installation, connectée au même compte Stoat, sans conversation chiffrée :
+
+1. Clique sur **Fichier de sauvegarde** et choisis le fichier.
+2. Écris la phrase secrète de la sauvegarde. Clique sur **Contrôler le fichier**.
+3. Contrôle le compte et la date. Clique sur **Restaurer une sauvegarde**.
 
 La restauration retire les appareils de la sauvegarde. Si tes autres appareils marchent encore, coche **Mes autres appareils marchent encore : les garder**.
 
@@ -213,8 +224,6 @@ Les données sont dans ces dossiers. Un profil est un sous-dossier `profile-<nom
 
 In this guide, a text in bold is a text of the interface.
 
-TSStoat is in development. If a button of this guide is not in your interface, your version does not support this function yet.
-
 ## 1. Before you start
 
 TSStoat is an unofficial client, not affiliated with Stoat or Signal. It has had no external audit.
@@ -229,7 +238,7 @@ Advice: use a browser profile without extensions.
 
 1. Start `tsstoat`. The interface opens in your browser.
 2. Read the limits. Click **I have read these limits**.
-3. Choose a passphrase of 12 characters or more. The button **Suggest a passphrase** makes a good one.
+3. Choose a passphrase of 12 characters or more. TSStoat refuses a passphrase that is too easy to guess. The button **Suggest a passphrase** makes a good one.
 4. Write this passphrase in a safe place. Nobody can recover it. If you lose it, your local data is lost.
 5. Click **Create the vault**.
 6. Enter your Stoat e-mail and password. Click **Log in**.
@@ -256,7 +265,7 @@ When it locks, the program erases the keys from its memory, closes the connectio
 - Put the mouse on a message to see its actions.
 - With the keyboard, the Tab key reaches each button.
 
-**Search** looks in the messages of your computer. Stoat does not see this search. **Also search on the instance (it sees your search)** sends your words to Stoat.
+**Search** looks in your encrypted history and in the clear messages that are already loaded. Stoat does not see this search. **Also search on the instance (it sees your search)** sends your words to Stoat.
 
 TSStoat removes the metadata of images before it sends them: place, date and device. If the format is not supported, a warning shows before you send. To keep the metadata, check **Keep image metadata (place, device)**.
 
@@ -285,9 +294,14 @@ Both people must use TSStoat.
 
 The offer expires after 7 days. You can click **Cancel the offer** before.
 
-For a group, each member must accept. The group stays in clear while a person is missing. The interface shows who is missing.
+For a group:
 
-To stop, click **End encryption** in the settings of the conversation. The other person must agree.
+1. Each member clicks **Enable encryption**. The group stays in clear while a person is missing. The interface shows who is missing.
+2. When everybody is ready, check the list of members. Click **Confirm these members**.
+
+In a group, the offer expires after 30 days. An encrypted group cannot go back to clear. To talk in clear, create another group.
+
+To stop in a conversation of two people, click **End encryption** in the settings of the conversation. The other person must agree.
 
 Stoat can still read the old clear messages. The encryption protects only the messages that follow.
 
@@ -317,15 +331,17 @@ TSStoat blocks sending and shows an alert. Possible causes:
 
 In a group, a new member also blocks sending. The list of members comes from Stoat, and Stoat can lie. Confirm only the people that you expect.
 
+If Stoat suddenly shows another person in an encrypted conversation, sending is also blocked. Tell your contact by another channel.
+
 ## 9. Unreadable messages and disappearing messages
 
-- **Unreadable message: unknown session.** Click **Renew the session**. TSStoat sends nothing before your click.
+- **Unreadable message: unknown session.** Click **Renew the session**. TSStoat sends nothing before your click. The other person must then click **Accept**.
 - A message that arrived in clear in an encrypted conversation has a red alert. Do not trust its content: the instance can have written it.
 - **Disappearing messages** erases the local copies after the time that you choose. The encrypted copy stays on the server. Your contact can also keep a copy.
 
 ## 10. Devices
 
-You can have 5 devices. To add one:
+You can have 5 devices. The new device must be a new installation, connected to the same Stoat account, without an encrypted conversation. To add it:
 
 1. On the new device, open **Settings**, then **Devices**. Click **Link this device to an existing account**. Copy the text that it shows.
 2. On the old device, paste this text. Click **Create the link package**.
@@ -333,7 +349,7 @@ You can have 5 devices. To add one:
 4. On the new device, import the file.
 5. Compare the digits of the two devices. If they are different, cancel.
 
-To take away a device that you no longer use, click **Remove**.
+To take away a device that you no longer use, click **Remove**. Each contact learns it with your next encrypted message. Until then, the removed device can still read their new messages.
 
 A stolen device knows your identity key. Click **Stolen or lost** from another device. TSStoat then creates a new identity, and your contacts get an alert.
 
@@ -343,7 +359,13 @@ A stolen device knows your identity key. Click **Stolen or lost** from another d
 2. Choose a passphrase for the backup. Click **Export a backup**.
 3. Keep the file and the passphrase in two different places.
 
-The backup holds your identities, your verified contacts, your settings and your history. It holds no session. After a restore, your key exchanges start again.
+The backup holds your identities, your verified contacts, your settings and your encrypted history. It holds no session. After a restore, your key exchanges start again.
+
+To restore, use a new installation, connected to the same Stoat account, without an encrypted conversation:
+
+1. Click **Backup file** and choose the file.
+2. Write the passphrase of the backup. Click **Check the file**.
+3. Check the account and the date. Click **Restore a backup**.
 
 The restore removes the devices of the backup. If your other devices still work, check **My other devices still work: keep them**.
 

@@ -544,14 +544,17 @@ pub fn link_this_device() -> AnyView {
     let received = RwSignal::new(None::<(UploadId, String)>);
     div()
         .child(move || match recipient.get() {
-            None => text_button(Tone::Plain, ui.t(|t| t.device_link_new), move || {
-                ui.ask(Command::BeginDeviceLink, move |reply| {
-                    if let Reply::LinkRecipient(text) = reply {
-                        recipient.try_set(Some(text));
-                    }
-                });
-            })
-            .into_any(),
+            None => (
+                p().class("hint").child(ui.t(|t| t.new_install_only)),
+                text_button(Tone::Plain, ui.t(|t| t.device_link_new), move || {
+                    ui.ask(Command::BeginDeviceLink, move |reply| {
+                        if let Reply::LinkRecipient(text) = reply {
+                            recipient.try_set(Some(text));
+                        }
+                    });
+                }),
+            )
+                .into_any(),
             Some(text) => {
                 let copied = text.clone();
                 (
@@ -636,6 +639,7 @@ fn backup() -> AnyView {
             ),
         ),
         h3().child(ui.t(|t| t.backup_import)),
+        p().class("hint").child(ui.t(|t| t.new_install_only)),
         form_view(
             move || {
                 let Some((id, _)) = file.get_untracked() else {

@@ -356,6 +356,31 @@ async fn i4_each_reason_to_block_is_shown_with_its_way_out() {
 }
 
 #[tokio::test]
+async fn only_a_conversation_of_two_can_end_its_encryption() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    demo.change_channel("groupe", |c| {
+        c.security.state = EncryptionState::Encrypted;
+        c.security.missing_members.clear();
+    });
+    for (name, expected) in [("Bob Marin", true), ("Sortie kayak", false)] {
+        b.click(name).await;
+        b.wait_text("Le prochain message part chiffré").await;
+        b.click("Réglages du salon").await;
+        b.wait("document.querySelector('dialog .button.danger')")
+            .await;
+        assert_eq!(
+            b.eval("document.querySelector('dialog').innerText.includes('Arrêter le chiffrement')")
+                .await,
+            expected,
+            "{name}"
+        );
+        b.key("Escape").await;
+        b.wait("!document.querySelector('dialog')").await;
+    }
+}
+
+#[tokio::test]
 async fn new_terms_and_the_audit_log() {
     let (demo, launcher) = start().await;
     demo.state().policies = vec![PolicyChangeView {

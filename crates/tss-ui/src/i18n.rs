@@ -159,7 +159,7 @@ texts! {
     encrypt_enable: "Activer le chiffrement", "Enable encryption";
     encrypt_offer_sent: "Offre de chiffrement envoyée. La conversation reste en clair jusqu'à l'acceptation.", "Encryption offer sent. The conversation stays in clear until it is accepted.";
     encrypt_offer_received: "{} propose de chiffrer cette conversation. Elle reste en clair jusqu'à ton accord.", "{} offers to encrypt this conversation. It stays in clear until you accept.";
-    encrypt_missing: "Le groupe reste en clair. Ces membres n'ont pas encore activé TSStoat :", "The group stays in clear. These members have not enabled TSStoat yet:";
+    encrypt_missing: "Le groupe reste en clair. Ces membres n'ont pas encore activé le chiffrement :", "The group stays in clear. These members have not enabled encryption yet:";
     offer_expires: "L'offre expire le {}.", "The offer expires on {}.";
     accept: "Accepter", "Accept";
     refuse: "Refuser", "Refuse";
@@ -255,7 +255,7 @@ texts! {
     webhook: "nom choisi par un robot", "name chosen by a bot";
     bot: "robot", "bot";
     // Search.
-    search_local: "Recherche dans les messages de cet ordinateur", "Search the messages of this computer";
+    search_local: "Recherche dans ton historique chiffré et dans les messages en clair déjà chargés", "Search your encrypted history and the clear messages that are already loaded";
     search_instance: "Chercher aussi sur l'instance (elle voit ta recherche)", "Also search on the instance (it sees your search)";
     search_empty: "Aucun résultat.", "No result.";
     // System notices.
@@ -445,21 +445,22 @@ texts! {
     passphrase_new: "Nouvelle phrase secrète", "New passphrase";
     device_current: "cet appareil", "this device";
     device_retire: "Retirer", "Remove";
-    device_retire_confirm: "Seulement pour un appareil que tu as encore, ou que personne ne peut ouvrir. Il ne pourra plus lire les nouveaux messages. Continuer ?", "Only for a device that you still have, or that nobody can open. It will not be able to read new messages. Continue?";
+    device_retire_confirm: "Seulement pour un appareil que tu as encore, ou que personne ne peut ouvrir. Chaque contact l'apprend avec ton prochain message chiffré. Ensuite, cet appareil ne peut plus lire les nouveaux messages chiffrés. Continuer ?", "Only for a device that you still have, or that nobody can open. Each contact learns it with your next encrypted message. After that, this device cannot read new encrypted messages. Continue?";
     device_stolen: "Volé ou perdu", "Stolen or lost";
     device_revoke_confirm: "Un appareil volé connaît ta clé d'identité. La révocation crée une nouvelle identité et tes contacts seront prévenus. Continuer ?", "A stolen device knows your identity key. Revocation creates a new identity and your contacts will be warned. Continue?";
     device_link_new: "Lier cet appareil à un compte existant", "Link this device to an existing account";
     device_link_step1: "1. Copie ce texte sur l'ancien appareil :", "1. Copy this text to the old device:";
     device_link_step2: "2. Importe le paquet de liaison créé par l'ancien appareil :", "2. Import the link package that the old device created:";
+    new_install_only: "Possible seulement sur une nouvelle installation, connectée au même compte Stoat, avant la première conversation chiffrée. Sinon, TSStoat refuse.", "Only possible on a new installation, connected to the same Stoat account, before the first encrypted conversation. If not, TSStoat refuses.";
     device_link_old: "Autoriser un nouvel appareil", "Allow a new device";
     device_link_recipient: "Texte affiché par le nouvel appareil", "Text shown by the new device";
     device_link_make: "Créer le paquet de liaison", "Create the link package";
-    device_link_warn: "Transporte ce paquet toi-même. Ne l'envoie pas par Stoat.", "Carry this package yourself. Do not send it through Stoat.";
+    device_link_warn: "Transporte ce paquet toi-même. Ne l'envoie pas par Stoat. Un compte a 5 appareils au maximum.", "Carry this package yourself. Do not send it through Stoat. An account has 5 devices at most.";
     device_link_show: "Le nouvel appareil doit afficher exactement ces chiffres :", "The new device must show exactly these digits:";
     device_link_compare: "Compare ces chiffres avec ceux de l'ancien appareil. S'ils sont différents, quelqu'un a fabriqué ce paquet : annule.", "Compare these digits with those of the old device. If they are different, someone else made this package: cancel.";
     device_link_finish: "Les chiffres sont identiques, lier", "The digits are the same, link";
     backup_export: "Exporter une sauvegarde", "Export a backup";
-    backup_contents: "La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et ton historique. Elle ne contient pas de session : après une restauration, tes échanges de clés recommencent.", "The backup holds your identities, your verified contacts, your settings and your history. It holds no session: after a restore, your key exchanges start again.";
+    backup_contents: "La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et ton historique chiffré. Elle ne contient pas de session : après une restauration, tes échanges de clés recommencent.", "The backup holds your identities, your verified contacts, your settings and your encrypted history. It holds no session: after a restore, your key exchanges start again.";
     backup_passphrase: "Phrase secrète de la sauvegarde", "Passphrase of the backup";
     backup_import: "Restaurer une sauvegarde", "Restore a backup";
     backup_file: "Fichier de sauvegarde", "Backup file";
