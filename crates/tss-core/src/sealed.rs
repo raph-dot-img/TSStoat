@@ -3,12 +3,14 @@
 //! Stoat became. The page sees encrypted messages only through this module.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use bytes::Bytes;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::oneshot;
-use tss_crypto::CryptoHandle;
 use tss_crypto::wire::{Attachment, LogicalId, WireError};
+use tss_crypto::{CryptoHandle, LinkRequest};
 use tss_ipc::{
     self as ipc, Delivery, Event, MessageId, Protection, ReactionEmoji, RequestId, SystemNotice,
     UndecryptableReason,
@@ -77,6 +79,8 @@ impl Chat {
 pub(crate) struct Book {
     /// Absent while the keys of a new account are made.
     pub engine: Option<CryptoHandle<Secure>>,
+    /// Wakes the orders that wait for these keys.
+    pub ready: Arc<tokio::sync::Notify>,
     /// The stored conversations cannot be read. Nothing leaves in clear text in a
     /// private conversation, because it could be an encrypted one (I3).
     pub broken: bool,
@@ -98,6 +102,11 @@ pub(crate) struct Book {
     /// Channels where a message could not be fetched. The position in the history
     /// waits for the next connection.
     pub gaps: HashSet<Id>,
+    /// Key of the package that links this installation to another device.
+    pub link_request: Option<Arc<LinkRequest>>,
+    /// The last encrypted file for the user to save, and its number.
+    pub made: Option<Bytes>,
+    pub made_count: u64,
     /// Sends that are not in the outbox yet.
     pub preparing: HashSet<RequestId>,
 }
@@ -140,6 +149,21 @@ pub(crate) fn form(message: &Message) -> Option<Form> {
 }
 
 impl Book {
+    /// The engine has other keys and another history: nothing known before is true.
+    /// The work in progress stays, and the answers of the engine keep their order.
+    pub fn renew(&mut self) {
+        let old = std::mem::take(self);
+        *self = Self {
+            engine: old.engine,
+            turns: old.turns,
+            inbox: old.inbox,
+            busy: old.busy,
+            gaps: old.gaps,
+            preparing: old.preparing,
+            ..Self::default()
+        };
+    }
+
     pub fn overview(&self, channel: &Id) -> Option<&Overview> {
         self.overviews.get(channel)
     }

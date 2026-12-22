@@ -5,6 +5,7 @@
 
 pub mod clear;
 pub mod conversation;
+mod devices;
 mod error;
 mod exchange;
 mod live;

@@ -4,6 +4,7 @@
 //! holds what the rest of the program needs to know.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -35,6 +36,7 @@ use crate::views;
 /// Newest message of each channel that the program has read, with all the ones
 /// before it.
 const CURSORS: Space = Space::new("sealed_cursor");
+const KEYS_WAIT: Duration = Duration::from_secs(20);
 const TICK: Duration = Duration::from_secs(5);
 const HOUR_MS: u64 = 3_600_000;
 
@@ -42,7 +44,23 @@ const HOUR_MS: u64 = 3_600_000;
 static TURN: AtomicU64 = AtomicU64::new(1);
 
 /// What a job on the engine gives: its result, and the state after it.
-type Answer<T> = (secure::Result<T>, u64, BTreeMap<Id, Overview>);
+type Answer<T, E> = (Result<T, E>, u64, BTreeMap<Id, Overview>);
+
+/// A refusal of the engine, for the page and for the log.
+pub(crate) trait Refusal: std::fmt::Display + From<SecureError> + Send + 'static {
+    fn code(&self) -> ErrorCode;
+}
+
+impl Refusal for SecureError {
+    fn code(&self) -> ErrorCode {
+        error(self)
+    }
+}
+
+fn refuse(failure: &impl Refusal) -> tss_ipc::ApiError {
+    tracing::warn!(error = %failure, "the encryption refused an operation");
+    failure.code().into()
+}
 
 pub(crate) fn error(error: &SecureError) -> ErrorCode {
     match error {
@@ -66,7 +84,7 @@ pub(crate) fn error(error: &SecureError) -> ErrorCode {
 
 /// Which conversations a job can change.
 #[derive(Clone)]
-enum Scope {
+pub(crate) enum Scope {
     One(Id),
     /// A key belongs to a person, not to a conversation.
     All,
@@ -141,6 +159,7 @@ impl Live {
         };
         if let Ok(mut link) = self.lock() {
             link.sealed.engine = Some(engine);
+            link.sealed.ready.notify_waiters();
         }
         if let Ok(all) = self.engine(|secure| secure.all_messages()).await
             && let Ok(mut link) = self.lock()
@@ -192,30 +211,38 @@ impl Live {
 
     // The engine.
 
-    async fn engine<T: Send + 'static>(
-        &self,
-        job: impl FnOnce(&mut Secure) -> secure::Result<T> + Send + 'static,
-    ) -> Result<T> {
+    /// Waits for the keys of a new account, which take about a second.
+    async fn ready_engine(&self) -> Result<CryptoHandle<Secure>> {
+        let ready = Arc::clone(&self.lock()?.sealed.ready);
+        let ready = ready.notified();
+        tokio::pin!(ready);
+        ready.as_mut().enable();
+        if let Some(engine) = self.lock()?.sealed.engine.clone() {
+            return Ok(engine);
+        }
+        let _ = tokio::time::timeout(KEYS_WAIT, ready).await;
         let engine = self.lock()?.sealed.engine.clone();
-        // The keys of a new account are not ready yet.
-        let engine = engine.ok_or(ErrorCode::EncryptionFailed)?;
+        engine.ok_or_else(|| ErrorCode::EncryptionFailed.into())
+    }
+
+    pub async fn engine<T: Send + 'static, E: Refusal>(
+        &self,
+        job: impl FnOnce(&mut Secure) -> Result<T, E> + Send + 'static,
+    ) -> Result<T> {
+        let engine = self.ready_engine().await?;
         let result = engine.call(job).await.map_err(|_| ErrorCode::Internal)?;
-        result.map_err(|failure| {
-            tracing::warn!(error = %failure, "the encryption refused an operation");
-            error(&failure).into()
-        })
+        result.map_err(|failure| refuse(&failure))
     }
 
     /// Runs a job that can change the state of conversations, and shows the new
     /// state, also after an error.
-    async fn change<T: Send + 'static>(
+    pub async fn change<T: Send + 'static, E: Refusal>(
         &self,
         scope: Scope,
-        job: impl FnOnce(&mut Secure) -> secure::Result<T> + Send + 'static,
+        job: impl FnOnce(&mut Secure) -> Result<T, E> + Send + 'static,
     ) -> Result<T> {
-        let engine = self.lock()?.sealed.engine.clone();
-        let engine = engine.ok_or(ErrorCode::EncryptionFailed)?;
-        let (result, turn, overviews): Answer<T> = engine
+        let engine = self.ready_engine().await?;
+        let (result, turn, overviews): Answer<T, E> = engine
             .call(move |secure| {
                 let result = job(secure);
                 let turn = TURN.fetch_add(1, Ordering::Relaxed);
@@ -230,7 +257,7 @@ impl Live {
                 };
                 match overviews {
                     Ok(overviews) => (result, turn, overviews),
-                    Err(error) => (result.and(Err(error)), turn, BTreeMap::new()),
+                    Err(error) => (result.and(Err(error.into())), turn, BTreeMap::new()),
                 }
             })
             .await
@@ -250,10 +277,7 @@ impl Live {
             .map(|(channel, _)| link.channel_event(channel))
             .collect();
         self.emit(&link, events);
-        result.map_err(|failure| {
-            tracing::warn!(error = %failure, "the encryption refused an operation");
-            error(&failure).into()
-        })
+        result.map_err(|failure| refuse(&failure))
     }
 
     // Receiving.
@@ -541,7 +565,8 @@ impl Live {
         let (keys_changed, readable) = self.file_incoming(message, incoming, exchange)?;
         if keys_changed {
             // The key belongs to the person, in all the conversations.
-            self.change(Scope::All, |_| Ok(())).await?;
+            self.change(Scope::All, |_| Ok::<_, SecureError>(()))
+                .await?;
         }
         if readable {
             self.read_again();
@@ -1131,7 +1156,7 @@ impl Live {
         self.engine(move |secure| {
             let number = secure.shown_safety_number(&user, now())?;
             let key = secure.key_ref(&user)?.ok_or(CryptoError::UnknownContact)?;
-            Ok((number, key, secure.trust(&user)?))
+            Ok::<_, SecureError>((number, key, secure.trust(&user)?))
         })
         .await
         .map_err(|error| match error.code {

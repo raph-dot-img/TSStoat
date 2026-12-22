@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
 
 use secrecy::SecretString;
 use tss_core::conversation::{Privacy, State};
@@ -48,7 +47,7 @@ fn empty_database() -> (tempfile::TempDir, SharedDatabase) {
     let directory = tempfile::tempdir().unwrap();
     let profile = Profile::open(directory.path(), "a").unwrap();
     let database = profile.create(&words()).unwrap();
-    (directory, Arc::new(Mutex::new(database)))
+    (directory, SharedDatabase::new(database))
 }
 
 struct Device {
@@ -116,6 +115,7 @@ impl Device {
         let click = Click {
             channel: &channel,
             after: None,
+            replaces: None,
             action: &action,
             now,
         };
@@ -142,10 +142,13 @@ impl Device {
 
     /// The records of the engine, by the name of their space.
     fn engine_records(&self) -> Vec<(&'static str, Vec<u8>)> {
-        let database = self.database.lock().unwrap();
         let mut records = Vec::new();
         for name in Engine::SPACES {
-            for entry in database.scan(Space::new(name)).unwrap() {
+            for entry in self
+                .database
+                .run(|db| Ok(db.scan(Space::new(name))?))
+                .unwrap()
+            {
                 records.push((name, entry.unwrap().value.to_vec()));
             }
         }

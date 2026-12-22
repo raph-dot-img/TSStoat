@@ -524,3 +524,86 @@ async fn a_conversation_with_the_keyboard_alone_on_a_small_screen() {
         .await;
     finish(&mock, &[&browser]);
 }
+
+async fn write(b: &mut Browser, text: &str) {
+    b.wait("document.querySelector('#composer')").await;
+    b.click_css("#composer").await;
+    b.insert(text).await;
+    b.key("Enter").await;
+    b.wait("document.querySelector('#composer').value === ''")
+        .await;
+}
+
+/// A line of the conversation contains this text, and it is on Stoat.
+async fn read(b: &mut Browser, text: &str) {
+    b.wait(&format!(
+        "[...document.querySelectorAll('.message')].some(e => e.innerText.includes('{text}'))"
+    ))
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i2_two_people_encrypt_their_conversation_with_clicks() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    mock.befriend(&alice, &bob);
+    let ((mut a, base_a), (mut b, base_b)) =
+        tokio::join!(person(&mock, &alice), person(&mock, &bob));
+    a.click("Écrire un message").await;
+    a.wait_text("Le prochain message part en clair").await;
+    a.click("Activer le chiffrement").await;
+    a.wait_text("Offre de chiffrement envoyée").await;
+
+    b.wait("document.querySelector('.panel')?.textContent.includes('alice')")
+        .await;
+    b.click("Écrire un message").await;
+    b.wait_text("alice propose de chiffrer cette conversation")
+        .await;
+    b.screenshot("real-offer").await;
+    b.click("Accepter").await;
+    for page in [&mut a, &mut b] {
+        page.wait_text("Le prochain message part chiffré").await;
+        page.wait_text("Chiffré, non vérifié").await;
+    }
+
+    write(&mut a, "Rendez-vous LOUTRE-9001 *au ponton*").await;
+    read(&mut b, "LOUTRE-9001").await;
+    write(&mut b, "Parfait, LOUTRE-9002").await;
+    read(&mut a, "LOUTRE-9002").await;
+    a.choose_file(
+        ".composer input[type=file]",
+        "LOUTRE-plan.txt",
+        "LOUTRE-9003",
+    )
+    .await;
+    a.wait("!document.querySelector('.send').disabled").await;
+    a.click("Envoyer").await;
+    read(&mut b, "LOUTRE-plan.txt").await;
+    b.screenshot("real-encrypted").await;
+
+    // Both see the same number, and mark it.
+    let mut digits = Vec::new();
+    for page in [&mut a, &mut b] {
+        page.click("Numéro de sécurité").await;
+        page.wait("document.querySelector('dialog .safety-digits')")
+            .await;
+        digits.push(
+            page.eval(
+                "document.querySelector('dialog .safety-digits').innerText.replace(/\\D/g, '')",
+            )
+            .await,
+        );
+    }
+    assert_eq!(digits[0].as_str().unwrap().len(), 60);
+    assert_eq!(digits[0], digits[1]);
+    a.screenshot("real-safety").await;
+    a.click("Marquer comme vérifié").await;
+    a.wait_text("Chiffré et vérifié").await;
+
+    // Neither the server nor the disks have any text.
+    assert!(!mock.has_received(b"LOUTRE"));
+    for base in [&base_a, &base_b] {
+        assert!(!files_contain(base, b"LOUTRE"));
+    }
+    finish(&mock, &[&a, &b]);
+}

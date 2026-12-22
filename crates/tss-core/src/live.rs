@@ -725,6 +725,15 @@ impl Live {
             | Command::ConfirmMembers { .. }
             | Command::EndEncryption { .. }
             | Command::SetTimer { .. }) => self.encryption(command).await,
+            command @ (Command::ListDevices
+            | Command::RevokeDevice { .. }
+            | Command::BeginDeviceLink
+            | Command::CreateLinkPackage { .. }
+            | Command::InspectLinkPackage { .. }
+            | Command::FinishDeviceLink { .. }
+            | Command::ExportBackup { .. }
+            | Command::InspectBackup { .. }
+            | Command::ImportBackup { .. }) => self.devices(command).await,
             Command::FetchProfile { user } => {
                 let trust = self.trust(&stoat(&user)?).await;
                 let reply = self.order(Command::FetchProfile { user }).await?;
@@ -739,7 +748,7 @@ impl Live {
         }
     }
 
-    fn settings(&self) -> Settings {
+    pub fn settings(&self) -> Settings {
         lock(&self.open.settings).clone()
     }
 
@@ -1556,6 +1565,11 @@ impl Live {
                 let file = outgoing.and_then(|outgoing| outgoing.files.get(*index));
                 return Ok(file.ok_or(ErrorCode::NotFound)?.bytes.clone());
             }
+            if let MediaSource::Made(number) = source {
+                let made = link.sealed.made.clone();
+                let made = made.filter(|_| number == link.sealed.made_count);
+                return made.ok_or_else(|| ErrorCode::NotFound.into());
+            }
             (link.client()?.media(), source)
         };
         if let MediaSource::Sealed {
@@ -1568,7 +1582,7 @@ impl Live {
         let media = match &source {
             MediaSource::Image { tag, id } => client.preview(tag, id, MAX_IMAGE).await,
             MediaSource::File(file) => client.original(file, MAX_FILE).await,
-            MediaSource::Outgoing { .. } | MediaSource::Sealed { .. } => {
+            MediaSource::Outgoing { .. } | MediaSource::Sealed { .. } | MediaSource::Made(_) => {
                 return Err(ErrorCode::NotFound.into());
             }
         };

@@ -299,8 +299,9 @@ impl Secure {
                 let clear = matches!(stored.state, State::Plain | State::OfferReceived { .. });
                 !clear || stored.ended || !stored.periods.is_empty()
             })
-            || !lock(&self.database)
-                .scan(MESSAGES)
+            || !self
+                .database
+                .run(|db| Ok(db.scan(MESSAGES)?))
                 .map_err(SecureError::from)?
                 .is_empty();
         Ok(!used)
@@ -365,7 +366,7 @@ impl Secure {
                     add_changes(&mut batch, &first);
                     add_changes(&mut batch, contacts);
                     data.save(&mut batch)?;
-                    Ok(lock(&self.database).commit(&batch)?)
+                    Ok(self.database.run(|db| Ok(db.commit(&batch)?))?)
                 },
             )
             .map_err(|error| match error {
@@ -385,9 +386,8 @@ impl Secure {
             VERIFIED_KEYS,
             OUTGOING,
         ];
-        let database = lock(&self.database);
         for space in Engine::SPACES.map(Space::new).into_iter().chain(own) {
-            for entry in database.scan(space)? {
+            for entry in self.database.run(|db| Ok(db.scan(space)?))? {
                 batch.delete(space, &entry?.key);
             }
         }

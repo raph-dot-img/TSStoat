@@ -52,20 +52,6 @@ impl Person {
         self.run(command).await.unwrap()
     }
 
-    /// Tries again while the keys of a new account are made.
-    async fn when_ready(&self, command: Command) {
-        for _ in 0..200 {
-            match self.run(command.clone()).await {
-                Err(ErrorCode::EncryptionFailed) => pause().await,
-                other => {
-                    other.unwrap();
-                    return;
-                }
-            }
-        }
-        panic!("the keys are not ready")
-    }
-
     async fn page(&self, channel: &ChannelId) -> MessagePage {
         let command = Command::FetchMessages {
             channel: channel.clone(),
@@ -205,7 +191,7 @@ async fn pair() -> (MockServer, Person, Person, ChannelId) {
 async fn agree(alice: &Person, bob: &Person, channel: &ChannelId) {
     let place = || channel.clone();
     alice
-        .when_ready(Command::OfferEncryption { channel: place() })
+        .ok(Command::OfferEncryption { channel: place() })
         .await;
     bob.reach(channel, EncryptionState::OfferReceived).await;
     bob.ok(Command::AcceptOffer { channel: place() }).await;
@@ -220,7 +206,7 @@ async fn i3_i4_two_people_write_and_the_server_reads_nothing() {
 
     // Until Bob accepts, the conversation is in clear text and says so.
     alice
-        .when_ready(Command::OfferEncryption {
+        .ok(Command::OfferEncryption {
             channel: channel.clone(),
         })
         .await;
@@ -458,7 +444,7 @@ async fn i5_a_new_key_stops_everything_until_the_user_decides() {
             .await,
         Err(ErrorCode::SendBlocked)
     );
-    bob.when_ready(Command::OfferEncryption {
+    bob.ok(Command::OfferEncryption {
         channel: channel.clone(),
     })
     .await;
@@ -625,12 +611,12 @@ async fn three_people_encrypt_a_group() {
     let offer = || Command::OfferEncryption {
         channel: group.clone(),
     };
-    alice.when_ready(offer()).await;
+    alice.ok(offer()).await;
     alice.reach(&group, EncryptionState::OfferSent).await;
     let missing = alice.channel(&group).await.security.missing_members;
     assert_eq!(missing.len(), 2);
-    bob.when_ready(offer()).await;
-    carole.when_ready(offer()).await;
+    bob.ok(offer()).await;
+    carole.ok(offer()).await;
     let confirm = async |person: &Person| {
         let security = person.channel(&group).await.security;
         let Some(SendBlock::NewMembers { list, .. }) = security.block else {
@@ -672,4 +658,157 @@ async fn three_people_encrypt_a_group() {
         );
     }
     mock.assert_no_violation();
+}
+
+async fn file(person: &Person, reply: Reply) -> (Bytes, Option<String>) {
+    let (media, fingerprint) = match reply {
+        Reply::File { media, .. } => (media, None),
+        Reply::LinkPackage {
+            media, fingerprint, ..
+        } => (media, Some(fingerprint)),
+        other => panic!("{other:?}"),
+    };
+    let found = person.program.media(media).await.unwrap();
+    (found.bytes, fingerprint)
+}
+
+#[tokio::test]
+async fn a_second_device_reads_and_writes_after_the_link() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    alice.send(&channel, "avant le lien").await;
+    bob.reads(&channel, "avant le lien").await;
+
+    let laptop = Person::new(&mock, &alice.user).await;
+    laptop.ok(Command::ListDevices).await;
+    let Reply::LinkRecipient(recipient) = laptop.ok(Command::BeginDeviceLink).await else {
+        panic!("another reply")
+    };
+    let made = alice.ok(Command::CreateLinkPackage { recipient }).await;
+    let (package, shown) = file(&alice, made).await;
+    let package = laptop.upload("link.age", &package).await;
+    let inspect = Command::InspectLinkPackage {
+        package: package.clone(),
+    };
+    let Reply::LinkFingerprint(fingerprint) = laptop.ok(inspect).await else {
+        panic!("another reply")
+    };
+    assert_eq!(Some(&fingerprint), shown.as_ref());
+    let finish = |fingerprint: String| Command::FinishDeviceLink {
+        package: package.clone(),
+        fingerprint,
+    };
+    assert_eq!(
+        laptop.run(finish("0".repeat(30))).await.unwrap_err(),
+        ErrorCode::Conflict
+    );
+    laptop.ok(finish(fingerprint)).await;
+    laptop.reads(&channel, "avant le lien").await;
+
+    // Bob learns the new device from an offer, and accepts it.
+    laptop
+        .ok(Command::RenewSession {
+            channel: channel.clone(),
+        })
+        .await;
+    for _ in 0..200 {
+        if bob.channel(&channel).await.security.renewal_offered {
+            break;
+        }
+        pause().await;
+    }
+    bob.ok(Command::AcceptOffer {
+        channel: channel.clone(),
+    })
+    .await;
+    laptop.reach(&channel, EncryptionState::Encrypted).await;
+    bob.send(&channel, "pour les deux").await;
+    laptop.reads(&channel, "pour les deux").await;
+    alice.reads(&channel, "pour les deux").await;
+    laptop.send(&channel, "du portable").await;
+    bob.reads(&channel, "du portable").await;
+    alice.reads(&channel, "du portable").await;
+
+    // The portable is stolen: Bob is told, and nothing leaves before his decision.
+    let Reply::Devices(devices) = alice.ok(Command::ListDevices).await else {
+        panic!("another reply")
+    };
+    assert_eq!(devices.len(), 2);
+    let other = devices.into_iter().find(|device| !device.current).unwrap();
+    alice
+        .ok(Command::RevokeDevice {
+            device: other.id,
+            stolen: true,
+        })
+        .await;
+    alice.reach(&channel, EncryptionState::NeedsRekey).await;
+    alice
+        .ok(Command::RenewSession {
+            channel: channel.clone(),
+        })
+        .await;
+    bob.reach(&channel, EncryptionState::KeyChanged).await;
+}
+
+#[tokio::test]
+async fn a_backup_gives_the_history_back() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    alice.send(&channel, "à garder").await;
+    bob.reads(&channel, "à garder").await;
+    let passphrase = || secret("bruyère-canot-lanterne-mardi-sifflet");
+    let export = |passphrase| Command::ExportBackup { passphrase };
+    assert_eq!(
+        bob.run(export(secret("court"))).await.unwrap_err(),
+        ErrorCode::WeakPassphrase
+    );
+    let made = bob.ok(export(passphrase())).await;
+    let (backup, _) = file(&bob, made).await;
+    bob.program.sessions().shut_down().await;
+
+    let bob = Person::new(&mock, &bob.user).await;
+    bob.ok(Command::ListDevices).await;
+    let name = bob.upload("backup.age", &backup).await;
+    let inspect = |passphrase| Command::InspectBackup {
+        file: name.clone(),
+        passphrase,
+    };
+    assert_eq!(
+        bob.run(inspect(secret("une autre phrase longue")))
+            .await
+            .unwrap_err(),
+        ErrorCode::WrongPassphrase
+    );
+    let Reply::Backup(summary) = bob.ok(inspect(passphrase())).await else {
+        panic!("another reply")
+    };
+    assert!(summary.messages >= 1);
+    bob.ok(Command::ImportBackup {
+        file: name.clone(),
+        passphrase: passphrase(),
+        keep_devices: false,
+    })
+    .await;
+    bob.reads(&channel, "à garder").await;
+    // The sessions are never in a backup: a new exchange is necessary (I8).
+    assert_eq!(bob.state(&channel).await, EncryptionState::NeedsRekey);
+    bob.ok(Command::RenewSession {
+        channel: channel.clone(),
+    })
+    .await;
+    for _ in 0..200 {
+        if alice.channel(&channel).await.security.renewal_offered {
+            break;
+        }
+        pause().await;
+    }
+    // The key is the same, so nothing blocks Alice.
+    alice
+        .ok(Command::AcceptOffer {
+            channel: channel.clone(),
+        })
+        .await;
+    bob.reach(&channel, EncryptionState::Encrypted).await;
+    alice.send(&channel, "te revoilà").await;
+    bob.reads(&channel, "te revoilà").await;
 }

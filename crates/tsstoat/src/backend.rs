@@ -13,6 +13,8 @@ const FEATURES: &[Feature] = &[
     Feature::GroupEncryption,
     Feature::EncryptedFiles,
     Feature::DisappearingMessages,
+    Feature::Devices,
+    Feature::Backups,
     Feature::Notifications,
 ];
 

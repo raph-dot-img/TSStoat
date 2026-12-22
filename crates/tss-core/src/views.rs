@@ -53,6 +53,7 @@ handles!(
     UploadId,
     KeyRef,
     MembersRef,
+    DeviceId,
 );
 
 #[expect(clippy::expect_used, reason = "the source has a stricter form")]
