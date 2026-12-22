@@ -77,10 +77,6 @@ impl Permissions {
         .with(Self::REACT)
         .with(Self::MASQUERADE);
 
-    pub const fn from_bits(bits: u64) -> Self {
-        Self(bits)
-    }
-
     pub const fn bits(self) -> u64 {
         self.0
     }
@@ -103,7 +99,7 @@ impl Permissions {
     }
 
     /// Name and value of each permission, in the order of the bits.
-    pub fn names() -> impl Iterator<Item = (&'static str, Self)> {
+    fn names() -> impl Iterator<Item = (&'static str, Self)> {
         NAMES.iter().copied()
     }
 }
