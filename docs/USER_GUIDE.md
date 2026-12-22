@@ -45,7 +45,7 @@ Au verrouillage, le programme efface les clés de sa mémoire, coupe la connexio
 - Place la souris sur un message pour voir ses actions.
 - Au clavier, la touche Tab atteint chaque bouton.
 
-**Rechercher** cherche dans les messages de ton ordinateur. Stoat ne voit pas cette recherche. **Chercher aussi sur l'instance (elle voit ta recherche)** envoie tes mots à Stoat.
+**Rechercher** cherche dans ton historique chiffré et dans les messages en clair déjà chargés. Stoat ne voit pas cette recherche. **Chercher aussi sur l'instance (elle voit ta recherche)** envoie tes mots à Stoat.
 
 TSStoat retire les métadonnées des images avant l'envoi : lieu, date et appareil. Si le format n'est pas géré, un avertissement s'affiche avant l'envoi. Pour les garder, coche **Garder les métadonnées des images (lieu, appareil)**.
 
@@ -121,7 +121,7 @@ Si Stoat montre soudain une autre personne dans une conversation chiffrée, l'en
 
 ## 10. Appareils
 
-Tu peux avoir 5 appareils. Pour en ajouter un :
+Tu peux avoir 5 appareils. Le nouvel appareil doit être une nouvelle installation, connectée au même compte Stoat, sans conversation chiffrée. Pour l'ajouter :
 
 1. Sur le nouvel appareil, ouvre **Réglages**, puis **Appareils**. Clique sur **Lier cet appareil à un compte existant**. Copie le texte affiché.
 2. Sur l'ancien appareil, colle ce texte. Clique sur **Créer le paquet de liaison**.
@@ -129,7 +129,7 @@ Tu peux avoir 5 appareils. Pour en ajouter un :
 4. Sur le nouvel appareil, importe le fichier.
 5. Compare les chiffres des deux appareils. S'ils sont différents, annule.
 
-Pour enlever un appareil que tu n'utilises plus, clique sur **Retirer**.
+Pour enlever un appareil que tu n'utilises plus, clique sur **Retirer**. Chaque contact l'apprend avec ton prochain message chiffré. Jusque-là, l'appareil retiré peut encore lire ses nouveaux messages.
 
 Un appareil volé connaît ta clé d'identité. Clique sur **Volé ou perdu** depuis un autre appareil. TSStoat crée alors une nouvelle identité, et tes contacts reçoivent une alerte.
 
@@ -139,7 +139,13 @@ Un appareil volé connaît ta clé d'identité. Clique sur **Volé ou perdu** de
 2. Choisis une phrase secrète pour la sauvegarde. Clique sur **Exporter une sauvegarde**.
 3. Garde le fichier et la phrase dans deux endroits différents.
 
-La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et ton historique. Elle ne contient pas de session. Après une restauration, tes échanges de clés recommencent.
+La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et ton historique chiffré. Elle ne contient pas de session. Après une restauration, tes échanges de clés recommencent.
+
+Pour restaurer, utilise une nouvelle installation, connectée au même compte Stoat, sans conversation chiffrée :
+
+1. Clique sur **Fichier de sauvegarde** et choisis le fichier.
+2. Écris la phrase secrète de la sauvegarde. Clique sur **Contrôler le fichier**.
+3. Contrôle le compte et la date. Clique sur **Restaurer une sauvegarde**.
 
 La restauration retire les appareils de la sauvegarde. Si tes autres appareils marchent encore, coche **Mes autres appareils marchent encore : les garder**.
 
@@ -259,7 +265,7 @@ When it locks, the program erases the keys from its memory, closes the connectio
 - Put the mouse on a message to see its actions.
 - With the keyboard, the Tab key reaches each button.
 
-**Search** looks in the messages of your computer. Stoat does not see this search. **Also search on the instance (it sees your search)** sends your words to Stoat.
+**Search** looks in your encrypted history and in the clear messages that are already loaded. Stoat does not see this search. **Also search on the instance (it sees your search)** sends your words to Stoat.
 
 TSStoat removes the metadata of images before it sends them: place, date and device. If the format is not supported, a warning shows before you send. To keep the metadata, check **Keep image metadata (place, device)**.
 
@@ -335,7 +341,7 @@ If Stoat suddenly shows another person in an encrypted conversation, sending is 
 
 ## 10. Devices
 
-You can have 5 devices. To add one:
+You can have 5 devices. The new device must be a new installation, connected to the same Stoat account, without an encrypted conversation. To add it:
 
 1. On the new device, open **Settings**, then **Devices**. Click **Link this device to an existing account**. Copy the text that it shows.
 2. On the old device, paste this text. Click **Create the link package**.
@@ -343,7 +349,7 @@ You can have 5 devices. To add one:
 4. On the new device, import the file.
 5. Compare the digits of the two devices. If they are different, cancel.
 
-To take away a device that you no longer use, click **Remove**.
+To take away a device that you no longer use, click **Remove**. Each contact learns it with your next encrypted message. Until then, the removed device can still read their new messages.
 
 A stolen device knows your identity key. Click **Stolen or lost** from another device. TSStoat then creates a new identity, and your contacts get an alert.
 
@@ -353,7 +359,13 @@ A stolen device knows your identity key. Click **Stolen or lost** from another d
 2. Choose a passphrase for the backup. Click **Export a backup**.
 3. Keep the file and the passphrase in two different places.
 
-The backup holds your identities, your verified contacts, your settings and your history. It holds no session. After a restore, your key exchanges start again.
+The backup holds your identities, your verified contacts, your settings and your encrypted history. It holds no session. After a restore, your key exchanges start again.
+
+To restore, use a new installation, connected to the same Stoat account, without an encrypted conversation:
+
+1. Click **Backup file** and choose the file.
+2. Write the passphrase of the backup. Click **Check the file**.
+3. Check the account and the date. Click **Restore a backup**.
 
 The restore removes the devices of the backup. If your other devices still work, check **My other devices still work: keep them**.
 
