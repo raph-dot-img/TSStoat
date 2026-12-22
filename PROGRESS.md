@@ -3,7 +3,7 @@
 Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
 - **Current phase: 11.** Phases 0 to 10 are finished. The last independent review (phase 11) gave 7 findings (0 critical, 1 high), all corrected. The independent review of phase 7 gave 18 findings (0 critical, 4 high), all corrected with a test (`cargo test -p tss-core --test hostile --test secure`).
-- **Next action:** the maintainer reads the final report, then follows `docs/RELEASING.md`. `cargo xtask verify` passed from a clean clone of `9155846`, and on `d092a29` (SHA-512 checksums, ADR 0002), on 2026-12-22.
+- **Next action:** the maintainer reads the final report, then follows `docs/RELEASING.md`. `cargo xtask verify` passed from a clean clone of `9155846`, on `d092a29` (SHA-512 checksums, ADR 0002), and with the dedicated release key (ADR 0003), on 2026-12-22.
 
 | Phase | State | Evidence |
 |---|---|---|
@@ -23,6 +23,7 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 ## Known limits
 
 - Two error texts are not precise: a sixth device gives "the encryption failed", and a backup of another account gives "you do not have the permission".
+- On an overloaded machine (three copies of the tests at the same time), `a_deleted_message_does_not_come_back_with_its_edit` often sees 1 deletion on the server instead of 2. The probable cause is a deletion that starts before the edit is confirmed. An encrypted edit could then stay on the server. This is not studied yet. The test passes in a normal run.
 
 ## What verify does not cover yet
 

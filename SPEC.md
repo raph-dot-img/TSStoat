@@ -319,17 +319,17 @@ Commands: `tsstoat` (starts everything), `--no-open`, `--profile`, `backup expor
 - Targets: Linux x86_64 and aarch64, macOS aarch64 and x86_64, Windows x86_64. Build natively in CI, because BoringSSL complicates cross-compilation.
 - Write the GitHub Actions workflows. Pin each action by SHA. Give minimal permissions.
 - A release contains: binaries, `SHA512SUMS`, `SHA512SUMS.minisig2`, SBOM and provenance attestation.
-- **Release public key** (my personal key, SLH-DSA-SHA2-128s, ID `CEFAA62E8FF79B21`):
+- **Release public key** (dedicated to TSStoat, SLH-DSA-SHA2-128s, ID `762B919321B25F50`):
 
   ```text
-  untrusted comment: minisign2 public key CEFAA62E8FF79B21
-  U0whm/ePLqb6zlMbLD0ESf47S/jiF0Nmhibo5KZqtIl0c1m95kQc3GUX
+  untrusted comment: minisign2 public key 762B919321B25F50
+  U0xQX7Ihk5Erdq9FTPTvCdBSWq1VrvV8ODvzq41kKRRXVlRT7ez0rwF7
   ```
 
-  Put it in `keys/release.minisign2.pub` and embed it in the binary. Source: `https://canevet.eu/assets/clefs/Raphael_CANEVET.minisign2.pub`. In phase 0, compare the key above with this source. If they differ, do not choose one: record a blocker.
+  Put it in `keys/release.minisign2.pub` and embed it in the binary. Source: `https://canevet.eu/assets/clefs/TSStoat.minisign2.pub`. Compare the key above with this source. If they differ, do not choose one: record a blocker.
 - The binary never downloads this key. It uses only the embedded copy.
 - **The secret key stays with me, offline.** Do not ask for it, do not look for it on the machine and do not put it in the CI secrets. The CI builds a draft release. I download `SHA512SUMS`, I check it, I sign it locally, then I add the signature and I publish. Write this exact procedure in `docs/RELEASING.md`.
-- This key also signs my other software. A valid signature is therefore not enough. The trusted comment must contain `product=TSStoat version=<x.y.z>`. The verifier requires this product and this version, then checks the SHA-512 of each file.
+- This key signs only TSStoat. A valid signature is still not enough, because it does not say which version it covers. The trusted comment must contain `product=TSStoat version=<x.y.z>`. The verifier requires this product and this version, then checks the SHA-512 of each file.
 - For the tests, create a disposable key pair. A production build must never accept the test key.
 - Write the replacement procedure of the release key, in case of loss or theft.
 - `update check` is manual. It verifies the signature, the product name, the platform and the version. It refuses a rollback. It never replaces the binary without confirmation.

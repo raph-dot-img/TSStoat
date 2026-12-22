@@ -20,7 +20,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.93.1"
 license = "AGPL-3.0-only"
-repository = "https://github.com/raph-dot-img/TTStoat"
+repository = "https://github.com/raph-dot-img/TSStoat"
 publish = false
 
 [workspace.lints.rust]

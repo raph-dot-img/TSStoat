@@ -14,7 +14,7 @@ use crate::release::{self, Release, Version};
 use crate::texts::{Texts, texts};
 
 /// Page of the releases. The only address of this module.
-const RELEASES: &str = "https://github.com/raph-dot-img/TTStoat/releases";
+const RELEASES: &str = "https://github.com/raph-dot-img/TSStoat/releases";
 /// Hosts of the redirects of GitHub.
 const HOSTS: [&str; 3] = [
     "github.com",

@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 /// Full product name. The only place where it is written in code.
 pub const APP_NAME: &str = "Truly Safe Stoat";
 pub const APP_SHORT_NAME: &str = "TSStoat";
-pub const SOURCE_URL: &str = "https://github.com/raph-dot-img/TTStoat";
+pub const SOURCE_URL: &str = "https://github.com/raph-dot-img/TSStoat";
 
 /// Paths of the local API. All of them are relative to the origin.
 pub mod paths {

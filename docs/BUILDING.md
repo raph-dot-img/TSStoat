@@ -52,7 +52,7 @@ RUSTC_BOOTSTRAP=1 cargo fuzz run stoat_events fuzz/corpus/stoat_events fuzz/seed
 For Linux, use the same image as the CI. The image sets the C compiler and the oldest accepted `glibc` (2.36). Example for version 1.2.3, with Docker, on a machine of the same architecture:
 
 ```sh
-git clone --branch v1.2.3 https://github.com/raph-dot-img/TTStoat tsstoat && cd tsstoat
+git clone --branch v1.2.3 https://github.com/raph-dot-img/TSStoat tsstoat && cd tsstoat
 IMAGE=$(sed -n 's/^ *container: //p' .github/workflows/release.yml)
 docker run --rm --volume "$PWD:/src" --workdir /src "$IMAGE" sh -c '
   apt-get update && apt-get install --yes clang libclang-dev cmake protobuf-compiler &&

@@ -1,7 +1,7 @@
 //! Verification of a release (SPEC.md, section 11).
 //!
-//! The release key also signs other software of its owner, so a valid signature is not enough:
-//! the trusted comment must name this product and the version of the files.
+//! The release key signs every version, so a valid signature is not enough: the trusted
+//! comment must name this product and the version of the files.
 
 use std::collections::BTreeMap;
 use std::fs::File;

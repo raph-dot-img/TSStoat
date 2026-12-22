@@ -6,7 +6,7 @@ TSStoat has had **no external audit**. Do not use it where a failure could put s
 
 Do not open a public issue for a security problem.
 
-1. Open the [Security page](https://github.com/raph-dot-img/TTStoat/security) of the repository.
+1. Open the [Security page](https://github.com/raph-dot-img/TSStoat/security) of the repository.
 2. Choose "Report a vulnerability". Only the maintainer sees the report.
 3. Say which version you use, what an attacker can do, and how to repeat it. Do not send a real token, key, passphrase or private message.
 
@@ -25,13 +25,13 @@ Only the latest version gets corrections. `tsstoat update check` looks for it. T
 3. For the first installation, use `minisign` 2.0 or later:
 
    ```sh
-   minisign -V -m SHA512SUMS -P U0whm/ePLqb6zlMbLD0ESf47S/jiF0Nmhibo5KZqtIl0c1m95kQc3GUX
+   minisign -V -m SHA512SUMS -P U0xQX7Ihk5Erdq9FTPTvCdBSWq1VrvV8ODvzq41kKRRXVlRT7ez0rwF7
    sha512sum --check --ignore-missing SHA512SUMS
    ```
 
-   The trusted comment must say `product=TSStoat version=` and the version that you downloaded. The same key signs other programs, so a valid signature is not enough.
+   The trusted comment must say `product=TSStoat version=` and the version that you downloaded. A valid signature is not enough: the comment stops an old version from passing for a new one.
 
-Compare the key with the [copy on the site of the maintainer](https://canevet.eu/assets/clefs/Raphael_CANEVET.minisign2.pub).
+Compare the key with the [copy on the site of the maintainer](https://canevet.eu/assets/clefs/TSStoat.minisign2.pub).
 
 ## What is protected
 

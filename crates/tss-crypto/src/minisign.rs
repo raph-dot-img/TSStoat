@@ -115,7 +115,7 @@ pub enum ReleaseError {
 /// Verifies `SHA512SUMS.minisig2` (PROTOCOL.md, section 11).
 ///
 /// `key_file` is the text of the public key file embedded in the binary. The key
-/// also signs other software, so the product and the version must match.
+/// signs every version, so the product and the version must match.
 pub fn verify_release(
     key_file: &str,
     sums: &[u8],
@@ -225,6 +225,6 @@ mod tests {
         let file = include_str!("../../../keys/release.minisign2.pub");
         let key = PublicKey::from_box(file.to_owned().into()).unwrap();
         assert_eq!(key.algorithm(), KeyAlgorithm::SlhDsa);
-        assert_eq!(key.keynum(), 0xCEFA_A62E_8FF7_9B21u64.to_le_bytes());
+        assert_eq!(key.keynum(), 0x762B_9193_21B2_5F50u64.to_le_bytes());
     }
 }

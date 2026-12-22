@@ -4,7 +4,7 @@ The CI builds a draft release. It signs nothing and publishes nothing. The secre
 
 ## Before the first release
 
-1. Make the repository public. In a private repository, `tsstoat update check` finds nothing. The provenance attestation can also fail.
+1. Keep the repository public (done on 2026-12-22). In a private repository, `tsstoat update check` finds nothing. The provenance attestation can also fail.
 2. In the settings of the repository, protect the `v*` tags: only you can create them, nobody can move them.
 3. Turn on immutable releases, if GitHub offers them for your repository. A published release then no longer changes.
 4. In the security settings of the repository, turn on private vulnerability reporting ("Private vulnerability reporting"). `SECURITY.md` sends people to that form.
@@ -38,7 +38,7 @@ Your signature says: "these files come from my code". So check the files before 
 
    ```sh
    mkdir "release-$version" && cd "release-$version"
-   gh release download "v$version" --repo raph-dot-img/TTStoat
+   gh release download "v$version" --repo raph-dot-img/TSStoat
    ```
 
 2. Check the files. `sha512sum` must print `OK` 9 times. On macOS, use `shasum -a 512 -c`:
@@ -52,8 +52,8 @@ Your signature says: "these files come from my code". So check the files before 
 
    ```sh
    for file in tsstoat-*; do
-     gh attestation verify "$file" --repo raph-dot-img/TTStoat \
-       --signer-workflow raph-dot-img/TTStoat/.github/workflows/release.yml \
+     gh attestation verify "$file" --repo raph-dot-img/TSStoat \
+       --signer-workflow raph-dot-img/TSStoat/.github/workflows/release.yml \
        --source-ref "refs/tags/v$version" || break
    done
    ```
@@ -68,14 +68,14 @@ If there is a difference, do not sign. Delete the draft and look for the cause.
 
 1. Copy `SHA512SUMS` to the machine that has the secret key.
 2. Read the file. It must have 9 lines, all with the right version.
-3. Sign. The trusted comment is mandatory, because the same key signs your other software:
+3. Sign. The trusted comment is mandatory, because the key signs every version. Give the key of TSStoat with `-s`: without it, `minisign` takes your default key, and the program refuses the signature:
 
    ```sh
    version=1.2.3
-   minisign -S -m SHA512SUMS -t "product=TSStoat version=$version"
+   minisign -S -s <path>/tsstoat.minisign2.key -m SHA512SUMS -t "product=TSStoat version=$version"
    ```
 
-   `minisign` asks for the password and writes `SHA512SUMS.minisig2`. If your key is not in `~/.minisign/minisign2.key`, add `-s <file>`.
+   `minisign` asks for the password and writes `SHA512SUMS.minisig2`.
 4. Copy `SHA512SUMS.minisig2` into the directory of the release.
 5. Check the signature with two different programs:
 
@@ -91,7 +91,7 @@ If there is a difference, do not sign. Delete the draft and look for the cause.
 1. Add the signature to the draft:
 
    ```sh
-   gh release upload "v$version" SHA512SUMS.minisig2 --repo raph-dot-img/TTStoat
+   gh release upload "v$version" SHA512SUMS.minisig2 --repo raph-dot-img/TSStoat
    ```
 
 2. Write the release notes on the page of the draft. State the known limits clearly.
@@ -112,7 +112,7 @@ The program contains the public key. It never downloads it. So an old version re
 
 The versions already published stay safe.
 
-1. Create a new pair offline: `minisign -G`. Keep an encrypted backup copy in another place.
+1. Create a new pair offline, in new files: `minisign -G -p tsstoat.minisign2.pub -s tsstoat.minisign2.key`. Keep an encrypted backup copy in another place.
 2. Replace the public key on your website. Write the date and the reason.
 3. Make the changes in the repository:
    - `keys/release.minisign2.pub`;
@@ -122,12 +122,12 @@ The versions already published stay safe.
 
 ### Key stolen, or in doubt
 
-A thief can sign a fake TSStoat, and fake copies of your other software. They must still get the file to people, for example with your GitHub account. Act fast and in this order:
+A thief can sign a fake TSStoat. The key signs nothing else, so your other software is not affected. The thief must still get the file to people, for example with your GitHub account. Act fast and in this order:
 
 1. Secure your GitHub account: change the password, close the sessions, delete the tokens, check the SSH keys and the two-factor authentication.
 2. Check the latest release and the tags. Compare them with your local copies. Delete what does not come from you.
 3. Announce the theft on your website and on the page of the repository. Give the identifier of the old key and the date of the last safe signature. Ask people to stop using `update check` with the old versions.
 4. Remove the old key from your website. Keep its identifier in the announcement.
-5. Do the steps of "Key lost". Also sign your other software again.
+5. Do the steps of "Key lost".
 
 Minisign has no revocation list. So the old versions will always accept the old key. Only the announcement protects the people who use them.
