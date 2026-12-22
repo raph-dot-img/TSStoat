@@ -213,6 +213,53 @@ impl Secure {
         result
     }
 
+    /// The user sends again a message that is certainly not on Stoat. The peer may no
+    /// longer have the key of the first encryption, so there is a new one.
+    pub fn seal_again(&mut self, nonce: &Nonce, now: u64) -> Result<()> {
+        let item = self.database.run(|db| outbox::load(db, nonce))?;
+        let record = nonce.as_str().as_bytes();
+        let outgoing = self.read::<Outgoing>(OUTGOING, record)?;
+        let Some(Outgoing {
+            what: Sealed::Message { key },
+            ..
+        }) = &outgoing
+        else {
+            // An offer and an acceptance have their own keys.
+            return Ok(());
+        };
+        let message = self.read::<StoredMessage>(MESSAGES, key)?;
+        let content = open_message(&message.ok_or(SecureError::Damaged)?)?.content;
+        let stored = self.load(&item.channel)?.ok_or(NotAllowed)?;
+        if self.privacy_of(&stored)? != Privacy::Encrypted {
+            return Err(NotAllowed.into());
+        }
+        let draft = Draft::again(&content);
+        let channel = stoat_id(&item.channel)?;
+        let (peer, members) = match &stored.kind {
+            Kind::Private { peer } => (Some(stoat_id(peer)?), Vec::new()),
+            Kind::Group => (None, super::group::confirmed_members(&stored)?),
+        };
+        let result = transact(
+            &mut self.engine,
+            &self.database,
+            |engine| match &peer {
+                Some(peer) => engine.encrypt_direct(peer, &channel, &draft, now),
+                None => engine.encrypt_group(&channel, &members, &draft, now),
+            },
+            |sealed, batch| {
+                let item = item.clone().sealed_again(sealed.envelope.clone());
+                let what = Sealed::Message { key: key.clone() };
+                put_outgoing(batch, &item, &sealed.envelope, what)
+            },
+        );
+        if let Err(SecureError::Crypto(CryptoError::NoSession | CryptoError::MissingMember(_))) =
+            &result
+        {
+            self.session_lost(&item.channel)?;
+        }
+        result.map(|_| ())
+    }
+
     /// No device can read us. Nothing is sent until a new key exchange.
     pub(super) fn session_lost(&mut self, channel: &Id) -> Result<()> {
         let mut stored = self.load(channel)?.ok_or(SecureError::Damaged)?;

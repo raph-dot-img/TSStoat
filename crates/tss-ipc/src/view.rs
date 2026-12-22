@@ -296,13 +296,16 @@ pub struct ConversationSecurity {
     pub block: Option<SendBlock>,
     /// Members of a group who have not enabled TSStoat.
     pub missing_members: Vec<UserId>,
+    /// Offer of the other person.
     pub offer_expires_at: Option<TimestampMs>,
+    /// Offer of the user of this program.
+    pub own_offer_expires_at: Option<TimestampMs>,
     /// One side asked, in an encrypted message, to end encryption. It can be
     /// the user of this program.
     pub end_requested_by: Option<UserId>,
     pub timer_seconds: Option<u32>,
     /// The other person offers to renew the session, or adds a device. The user
-    /// answers with `AcceptOffer` or `DropOffer`.
+    /// answers with `AcceptOffer` or `DeclineOffer`.
     pub renewal_offered: bool,
     /// The user did the same, and waits for the answer.
     pub renewal_sent: bool,
@@ -325,6 +328,7 @@ impl Default for ConversationSecurity {
             block: None,
             missing_members: Vec::new(),
             offer_expires_at: None,
+            own_offer_expires_at: None,
             end_requested_by: None,
             timer_seconds: None,
             renewal_offered: false,

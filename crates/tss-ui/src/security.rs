@@ -166,8 +166,8 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
             None => {}
         }
 
-        let expiry = || {
-            s.offer_expires_at.map(|at| {
+        let expiry = |at: Option<TimestampMs>| {
+            at.map(|at| {
                 p().class("hint")
                     .child(fill(t.offer_expires, date_time(ui, at)))
             })
@@ -193,9 +193,9 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
                     .class("notice")
                     .child((
                         p().child(text),
-                        expiry(),
+                        expiry(s.own_offer_expires_at),
                         text_button(Tone::Plain, ui.t(|t| t.offer_cancel), move || {
-                            ui.act(Command::DropOffer {
+                            ui.act(Command::CancelOffer {
                                 channel: channel.clone(),
                             });
                         }),
@@ -220,7 +220,7 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
                     .role("alert")
                     .child((
                         p().child(fill(text, other)),
-                        expiry(),
+                        expiry(s.offer_expires_at),
                         div().class("row").child((
                             text_button(Tone::Primary, ui.t(|t| t.accept), move || {
                                 ui.act(Command::AcceptOffer {
@@ -228,7 +228,7 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
                                 });
                             }),
                             text_button(Tone::Plain, ui.t(|t| t.refuse), move || {
-                                ui.act(Command::DropOffer {
+                                ui.act(Command::DeclineOffer {
                                     channel: no.clone(),
                                 });
                             }),

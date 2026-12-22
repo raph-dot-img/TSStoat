@@ -363,8 +363,12 @@ pub enum Command {
     AcceptOffer {
         channel: ChannelId,
     },
-    /// Refuses a received offer or cancels a sent one.
-    DropOffer {
+    /// Refuses the offer of the other person.
+    DeclineOffer {
+        channel: ChannelId,
+    },
+    /// Takes back the offer of the user.
+    CancelOffer {
         channel: ChannelId,
     },
     RenewSession {

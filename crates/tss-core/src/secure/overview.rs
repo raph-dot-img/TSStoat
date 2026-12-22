@@ -149,16 +149,17 @@ impl Secure {
             State::KeyChanged => EncryptionState::KeyChanged,
             State::NeedsRekey => EncryptionState::NeedsRekey,
         };
-        let expires = match state {
-            EncryptionState::OfferSent => own_expiry,
-            _ => offer.as_ref().map(|offer| offer.expires_ms).or(own_expiry),
-        };
+        let renews = matches!(
+            state,
+            EncryptionState::Encrypted | EncryptionState::NeedsRekey
+        );
         let security = ipc::ConversationSecurity {
             state,
             trust,
             block,
             missing_members: missing,
-            offer_expires_at: expires.map(time),
+            offer_expires_at: offer.as_ref().map(|offer| time(offer.expires_ms)),
+            own_offer_expires_at: own_expiry.map(time),
             end_requested_by: match (&stored.state, &stored.kind) {
                 (
                     State::Encrypted {
@@ -175,8 +176,8 @@ impl Secure {
                 _ => None,
             },
             timer_seconds: Some(stored.timer_s).filter(|timer| *timer > 0),
-            renewal_offered: offer.is_some() && state != EncryptionState::OfferReceived,
-            renewal_sent: stored.own_offer.is_some() && state != EncryptionState::OfferSent,
+            renewal_offered: offer.is_some() && renews,
+            renewal_sent: stored.own_offer.is_some() && renews,
             members_differ: false,
         };
         Ok(Overview {

@@ -275,6 +275,8 @@ With one recipient device, a content of up to 1,023 bytes fits in the short form
 
 Attachments and `reply_to` are allowed only with `text` and `edit`.
 
+**Late sending.** The outbox sends the same bytes again while the result of a send is not known. When the user sends again a message that is certainly not on Stoat, the client encrypts it again with new keys and keeps its logical ID and its date. A receiver keeps the keys of only a few old ratchet turns, so the first envelope could be unreadable. If the two envelopes arrive, the logical ID shows that they are the same message.
+
 **Edit.** An edit is a complete, separate message: new text, attachments and reply. A receiver accepts it only if the target has the same author and the type `text`. If the envelope fits in the short form and the original Stoat message was also short, the client replaces the content of that Stoat message. Stoat cannot replace an attachment, so in any other case the client publishes a new Stoat message.
 
 If a receiver never read the target, the edit takes its place, because it is complete. When there are several edits, or several timer changes, the one with the latest `sent_ms` wins, not the last to arrive. When the user deletes a message, the client also deletes the Stoat messages of its edits.

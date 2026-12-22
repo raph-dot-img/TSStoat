@@ -544,6 +544,27 @@ async fn a_late_page_tells_the_state_it_shows_and_keeps_the_text() {
         .await;
 }
 
+/// A request for the picture would tell the instance which emoji it is.
+#[tokio::test]
+async fn i6_an_emoji_of_an_encrypted_message_asks_for_no_picture() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    let now = b.eval("Date.now()").await.as_f64().unwrap() as i64;
+    let text = format!("regarde :E{:0>25}:", "loutre");
+    let mut sealed = message("otter1", "bob", "bob", now, &text);
+    sealed.protection = Protection::Encrypted;
+    b.click("Bob Marin").await;
+    demo.receive(sealed);
+    b.wait_text("regarde :loutre:").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!demo.state().media_names.iter().any(|name| name == "otter"));
+
+    b.click("Alice").await;
+    demo.receive(message("otter2", "alice", "alice", now, &text));
+    b.wait("document.querySelector('.message img.emoji')").await;
+    assert!(demo.state().media_names.iter().any(|name| name == "otter"));
+}
+
 #[tokio::test]
 async fn i9_reading_and_receiving_write_nothing() {
     let (demo, _launcher, mut browser) = signed_in(1100, 700).await;

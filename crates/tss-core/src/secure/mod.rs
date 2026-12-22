@@ -39,6 +39,9 @@ pub use receive::Incoming;
 
 const CONVERSATIONS: Space = Space::new("conversation");
 const MESSAGES: Space = Space::new("secure_message");
+/// Hash of each envelope that was read, with its place. The keys of an old message do not stay, so
+/// without this a second reading would take it for a damaged one.
+const READ: Space = Space::new("read_envelope");
 /// Offers of other devices that the user can accept.
 const OFFERS: Space = Space::new("received_offer");
 /// New identity keys that wait for a decision of the user.
@@ -962,10 +965,12 @@ impl Secure {
             false => None,
         };
         self.save_and_cancel(channel, &stored, cancelled.as_ref(), |batch| {
+            // `more` can save the offer that arrived, so the deletion comes after it.
+            more(batch)?;
             if theirs_lost {
                 batch.delete(OFFERS, &private_offer_key(channel));
             }
-            more(batch)
+            Ok(())
         })?;
         self.refresh(channel, now)
     }

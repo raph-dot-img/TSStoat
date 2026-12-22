@@ -381,6 +381,7 @@ impl Secure {
         let own = [
             CONVERSATIONS,
             MESSAGES,
+            READ,
             OFFERS,
             PROPOSED_KEYS,
             VERIFIED_KEYS,

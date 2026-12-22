@@ -11,7 +11,7 @@ TSStoat est un client pour [Stoat](https://stoat.chat) (ex-Revolt). Il ajoute le
 
 ### État
 
-TSStoat est en développement. Il n'y a pas encore de version publiée. [PROGRESS.md](PROGRESS.md) dit ce qui marche, avec les preuves. L'interface cache les fonctions qui ne marchent pas encore.
+La version 0.1.0 est écrite, mais pas publiée. Elle a parlé seulement avec un serveur Stoat simulé, jamais avec le vrai. [PROGRESS.md](PROGRESS.md) dit ce qui marche, avec les preuves.
 
 ### Comment ça marche
 
@@ -78,7 +78,7 @@ TSStoat is a client for [Stoat](https://stoat.chat) (formerly Revolt). It adds e
 
 ### State
 
-TSStoat is in development. No version is published yet. [PROGRESS.md](PROGRESS.md) says what works, with the evidence. The interface hides the functions that do not work yet.
+Version 0.1.0 is written, but not published. It only spoke with a simulated Stoat server, never with the real one. [PROGRESS.md](PROGRESS.md) says what works, with the evidence.
 
 ### How it works
 

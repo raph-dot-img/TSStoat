@@ -109,7 +109,12 @@ pub fn custom_emoji(ui: Ui, id: tss_ipc::EmojiId, private: bool) -> AnyView {
     });
     (move || match known.get() {
         Some(emoji) => {
-            let url = ui.picture(&emoji.media).get();
+            // A request for this picture would tell the instance what the message
+            // holds.
+            let url = match private {
+                true => ui.known_picture(&emoji.media),
+                false => ui.picture(&emoji.media).get(),
+            };
             let name = format!(":{}:", crate::text::safe_name(&emoji.name).text);
             match url {
                 Some(url) => img()

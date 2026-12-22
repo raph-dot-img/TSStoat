@@ -2,8 +2,8 @@
 
 Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
-- **Current phase: 11.** Phases 0 to 10 are finished. The independent review of phase 7 gave 18 findings (0 critical, 4 high), all corrected with a test (`cargo test -p tss-core --test hostile --test secure`).
-- **Next action:** the findings of the second independent review (end of phase 11), the comparison of the client with the live API, a verification from a clean clone, then the report of SPEC.md, section 15.
+- **Current phase: 11.** Phases 0 to 10 are finished. The last independent review (phase 11) gave 7 findings (0 critical, 1 high), all corrected. The independent review of phase 7 gave 18 findings (0 critical, 4 high), all corrected with a test (`cargo test -p tss-core --test hostile --test secure`).
+- **Next action:** a verification from a clean clone, then the report of SPEC.md, section 15.
 
 | Phase | State | Evidence |
 |---|---|---|
@@ -13,11 +13,16 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 | 3 | done | `cargo test -p tss-crypto -p tss-wire`. Line coverage 97 %. The independent review found 0 critical, 1 high, 6 medium and 8 low problems. All are corrected (commits `1e468d3`, `adcf9a7`), with regression tests. 500-device groups are checked by size only |
 | 4 | done | `cargo test -p tss-stoat`: MFA login, synchronisation and clear sending against `tss-mock` |
 | 5 | done | `cargo test -p tss-web`: 21 attack tests. The review and its corrections are merged (ADR 0204) |
-| 6 | done for clear text | `cargo test -p tss-core`: session, messages, orders and views against `tss-mock`. `cargo test -p tsstoat --test daily`: a day in Chromium with the real program, from the creation of the vault to the return after a lock. `cargo test -p tss-web`: 25 scenarios on the demonstration backend |
+| 6 | done | `cargo test -p tss-core`: session, messages, orders and views against `tss-mock`. `cargo test -p tsstoat --test daily`: a day in Chromium with the real program, from the creation of the vault to the return after a lock. `cargo test -p tss-web`: 33 scenarios on the demonstration backend |
 | 7 | done | `cargo test -p tss-core --test encrypted`: two whole programs, no marker on the server (`i3_i4_two_people_write_and_the_server_reads_nothing`), key change, lost answers, timers, messages missed while closed. `cargo test -p tsstoat --test daily i2_`: the same in two Chromium windows |
 | 8 | done | `three_people_encrypt_a_group` in the same file, with an addition and a departure, and `cargo test -p tss-core --test secure` |
-| 9 | connected, and `tsstoat backup export` and `backup import` in the terminal (`cargo test -p tsstoat --test backup`) | `a_second_device_reads_and_writes_after_the_link`, `a_backup_gives_the_history_back`, `cargo test -p tss-core --test devices` |
-| 10, 11 | started. 50,000 local messages (`cargo run --release -p tss-core --example large_history`, 4 shared CPUs, simulated server in the same process): interface ready 0.7 s and history readable 1.4 s after the passphrase, 254 MB at rest. Goals of SPEC.md: 2 s and 300 MB | user guide and README in two languages, accessibility checks with axe-core |
+| 9 | done | `cargo test -p tsstoat --test backup` (`backup export` and `backup import` in the terminal), `a_second_device_reads_and_writes_after_the_link`, `a_backup_gives_the_history_back`, `cargo test -p tss-core --test devices` |
+| 10 | done | `docs/API_COVERAGE.md`: no function without a state. On 2026-12-22 the online API is version 0.16.6, and its description is identical to the frozen one. French and English, accessibility checks with axe-core, notifications (`cargo test -p tss-web --test browser`) |
+| 11 | code finished. `i8_a_brutal_stop_loses_no_message_and_uses_no_key_twice`: 12 brutal stops during the sending and the receiving. 10 minutes of fuzzing for each target. Line coverage 92.8 % (without `tss-ui` and `xtask`). 50,000 local messages (`cargo run --release -p tss-core --example large_history`, 4 shared CPUs, simulated server in the same process): interface ready 0.7 s and history readable 1.4 s after the passphrase, 254 MB at rest. Goals of SPEC.md: 2 s and 300 MB | user guide and README in two languages, `docs/RELEASING.md`, `docs/BUILDING.md` |
+
+## Known limits
+
+- Two error texts are not precise: a sixth device gives "the encryption failed", and a backup of another account gives "you do not have the permission".
 
 ## What verify does not cover yet
 

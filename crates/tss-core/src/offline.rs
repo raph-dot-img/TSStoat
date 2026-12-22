@@ -10,7 +10,7 @@ use crate::outbox::{OutboxError, SharedDatabase};
 use crate::sealed::now;
 use crate::secure::devices::{DeviceError, Summary, inspect_backup};
 use crate::secure::{Secure, SecureError};
-use crate::session::{OWNER, Owner, SETTINGS, SPACE, host_of, read};
+use crate::session::{OWNER, Owner, SETTINGS, SPACE, are_permitted, host_of, read};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OfflineError {
@@ -75,7 +75,7 @@ impl Offline {
             .secure
             .import_backup(file, passphrase, keep_devices, now())?;
         // Only the settings of this version. If not, the user sets them again.
-        if serde_json::from_slice::<Settings>(&settings).is_ok() {
+        if are_usable(&settings) {
             let mut batch = Batch::new();
             batch.put(SPACE, SETTINGS, &settings);
             self.database.run(|database| Ok(database.commit(&batch)?))?;
@@ -84,8 +84,34 @@ impl Offline {
     }
 }
 
+fn are_usable(settings: &[u8]) -> bool {
+    serde_json::from_slice(settings).is_ok_and(|found| are_permitted(&found))
+}
+
 /// Compares two passphrases without a copy of them.
 #[must_use]
 pub fn same(one: &SecretString, other: &SecretString) -> bool {
     one.expose_secret() == other.expose_secret()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    /// A backup could come from someone else: it cannot remove the automatic lock.
+    #[test]
+    fn a_backup_cannot_bring_settings_that_the_page_refuses() {
+        let usable = |auto_lock_minutes| {
+            let settings = Settings {
+                auto_lock_minutes,
+                ..Settings::default()
+            };
+            are_usable(&serde_json::to_vec(&settings).unwrap())
+        };
+        assert!(usable(Settings::default().auto_lock_minutes));
+        assert!(!usable(0));
+        assert!(!usable(u32::MAX));
+        assert!(!are_usable(b"{}"));
+    }
 }

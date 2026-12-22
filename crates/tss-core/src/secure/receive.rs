@@ -78,6 +78,11 @@ impl Secure {
         {
             return Ok(Incoming::OwnMessage(line));
         }
+        let key = read_key(channel, author, envelope);
+        let is_read = self.database.run(|db| Ok(db.get(READ, &key)?.is_some()))?;
+        if is_read {
+            return Ok(Incoming::AlreadyKnown);
+        }
         let result = self.receive_new(channel, stored, author, message, envelope, now);
         let error = match result {
             Err(SecureError::Crypto(error)) => error,
@@ -182,11 +187,15 @@ impl Secure {
         let mut incoming = None;
         let me = self.me.clone();
         let database = SharedDatabase::clone(&self.database);
+        let read = read_key(channel, author, envelope);
         let received = transact(
             &mut self.engine,
             &self.database,
             |engine| engine.receive(&from, &place, envelope, now),
             |received, batch| {
+                if !matches!(received, Received::Offer { .. }) {
+                    batch.put(READ, &read, &[]);
+                }
                 let (content, identity) = match received {
                     Received::Offer { .. } => return Ok(()),
                     Received::Accepted { identity, .. } => {
@@ -386,6 +395,17 @@ impl Secure {
         )?;
         Ok(Incoming::OwnDevice)
     }
+}
+
+/// The same envelope in another place is another message, and it is refused.
+fn read_key(channel: &Id, author: &Id, envelope: &[u8]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    for part in [channel.as_str(), author.as_str()] {
+        hash.update(part);
+        hash.update([0]);
+    }
+    hash.update(envelope);
+    hash.finalize().into()
 }
 
 struct Offered<'a> {

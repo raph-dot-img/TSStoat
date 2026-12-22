@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use libsignal_protocol::{PreKeySignalMessage, SignalMessage};
-use tss_crypto::wire::{Body, Envelope, LogicalId, Offer};
+use tss_crypto::wire::{Body, Content, Envelope, LogicalId, Offer};
 use tss_crypto::{
     CryptoError, Draft, IdentityStatus, LinkRequest, OfferScope, Received, TransactError,
 };
@@ -581,11 +581,9 @@ fn a_session_without_post_quantum_protection_is_refused() {
 #[test]
 fn every_part_of_a_draft_arrives() {
     let (mut alice, mut bob) = pair();
-    let draft = Draft {
-        reply_to: Some(LogicalId([7; 16])),
-        timer_s: 3_600,
-        ..text("answer")
-    };
+    let mut draft = text("answer");
+    draft.reply_to = Some(LogicalId([7; 16]));
+    draft.timer_s = 3_600;
     let sent = alice.seal(&bob.user, &draft).unwrap();
     let received = bob.direct(&alice.user, &sent.envelope).unwrap().content;
     assert_eq!(received.logical_id, sent.logical_id);
@@ -593,6 +591,36 @@ fn every_part_of_a_draft_arrives() {
     assert_eq!(received.timer_s, 3_600);
     assert_eq!(received.sent_ms, NOW);
     assert_eq!(received.sender_device, alice.id());
+}
+
+#[test]
+fn i8_a_message_that_leaves_late_gets_a_new_key_and_keeps_its_name() {
+    let (mut alice, mut bob) = pair();
+    let late = alice.seal(&bob.user, &text("late")).unwrap();
+    for _ in 0..8 {
+        let sent = alice.seal(&bob.user, &text("a")).unwrap();
+        bob.direct(&alice.user, &sent.envelope).unwrap();
+        let sent = bob.seal(&alice.user, &text("b")).unwrap();
+        alice.direct(&bob.user, &sent.envelope).unwrap();
+    }
+    // libsignal keeps only the last receiving chains.
+    assert!(bob.direct(&alice.user, &late.envelope).is_err());
+    let content = Content {
+        logical_id: late.logical_id,
+        ..bob_reads_a_copy(&mut alice, &mut bob)
+    };
+    let again = alice.seal(&bob.user, &Draft::again(&content)).unwrap();
+    assert_eq!(again.logical_id, late.logical_id);
+    assert_ne!(again.envelope, late.envelope);
+    let received = bob.direct(&alice.user, &again.envelope).unwrap().content;
+    assert_eq!(received.logical_id, late.logical_id);
+    assert_eq!(received.body, content.body);
+}
+
+/// A content like the one that the caller stores with each message.
+fn bob_reads_a_copy(alice: &mut TestDevice, bob: &mut TestDevice) -> Content {
+    let sent = alice.seal(&bob.user, &text("late")).unwrap();
+    bob.direct(&alice.user, &sent.envelope).unwrap().content
 }
 
 #[test]

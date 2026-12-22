@@ -198,17 +198,7 @@ impl Secure {
             return Err(NotAllowed.into());
         }
         let draft = self.prepare(click, &mut stored, draft)?;
-        let mut members = Vec::new();
-        for user in &stored.group.members {
-            let confirmed = stored.group.confirmed.get(user).ok_or(NotAllowed)?;
-            members.push(GroupMember {
-                user: stoat_id(user)?,
-                devices: confirmed
-                    .iter()
-                    .map(|id| u32::from(*id).try_into())
-                    .collect::<std::result::Result<_, _>>()?,
-            });
-        }
+        let members = confirmed_members(&stored)?;
         let channel = stoat_id(click.channel)?;
         let result = seal(
             &mut self.engine,
@@ -262,4 +252,19 @@ impl Secure {
         stored.start_period();
         self.commit(|batch| put_conversation(batch, channel, &stored))
     }
+}
+
+pub(super) fn confirmed_members(stored: &StoredConversation) -> Result<Vec<GroupMember>> {
+    let mut members = Vec::new();
+    for user in &stored.group.members {
+        let confirmed = stored.group.confirmed.get(user).ok_or(NotAllowed)?;
+        members.push(GroupMember {
+            user: stoat_id(user)?,
+            devices: confirmed
+                .iter()
+                .map(|id| u32::from(*id).try_into())
+                .collect::<std::result::Result<_, _>>()?,
+        });
+    }
+    Ok(members)
 }

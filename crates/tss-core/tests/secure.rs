@@ -428,10 +428,18 @@ fn crossed_offers_keep_only_the_first_one() {
                 .click(|secure, click| secure.accept_offer(click, &message_id(second)))
                 .is_err()
         );
+        let shown = |device: &Device| {
+            let all = device.secure.overviews().unwrap();
+            let overview = &all[&self::channel()];
+            (overview.offer.clone(), overview.security.renewal_offered)
+        };
+        assert_eq!(shown(&alice), (None, false));
         let item = accept(&mut bob, first);
         let number = channel.publish(&mut bob, &item);
         channel.show(&mut alice, number);
         assert_eq!(alice.state(), ENCRYPTED);
+        // Nothing invites Alice to accept an offer that has no keys any more.
+        assert_eq!(shown(&alice), (None, false));
     }
 }
 

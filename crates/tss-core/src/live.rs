@@ -21,12 +21,12 @@ use tss_store::Batch;
 use crate::clear::{Learned, Orders};
 use crate::conversation::Privacy;
 use crate::error::outbox_error;
-use crate::exchange::Delivered;
+use crate::exchange::{Delivered, Scope};
 use crate::media::{MediaBook, MediaSource, sniff};
 use crate::notifications;
 use crate::outbox::{self, Item, OutboxError, Outcome, Status};
 use crate::reports::{self, Subject};
-use crate::sealed::{Book, Work};
+use crate::sealed::{Book, Work, now};
 use crate::secure::LineBody;
 use crate::secure::{SealedKind, note_delivery};
 use crate::session::{Open, Sessions, lock};
@@ -854,7 +854,8 @@ impl Live {
             }
             command @ (Command::OfferEncryption { .. }
             | Command::AcceptOffer { .. }
-            | Command::DropOffer { .. }
+            | Command::DeclineOffer { .. }
+            | Command::CancelOffer { .. }
             | Command::RenewSession { .. }
             | Command::AllowClear { .. }
             | Command::GetSafetyNumber { .. }
@@ -1321,8 +1322,20 @@ impl Live {
             outgoing.item.clone()
         };
         let channel = item.channel.clone();
-        // An unknown result stays unknown: the next try looks for it first.
-        if item.status == Status::Refused {
+        let is_message = {
+            let link = self.lock()?;
+            let outgoing = link.timeline.outgoing(name).ok_or(ErrorCode::NotFound)?;
+            // The one that the lane tries by itself has a recent key.
+            let stopped = matches!(outgoing.delivery(), ipc::Delivery::Failed { .. });
+            stopped && matches!(outgoing.sealed, Some(SealedKind::Message(_)))
+        };
+        if is_message {
+            self.set_sending(name, true)?;
+            let result = self.seal_again(&item).await;
+            self.set_sending(name, false)?;
+            result?;
+        } else if item.status == Status::Refused {
+            // An unknown result stays unknown: the next try looks for it first.
             outbox::set_status(&self.open.database, &item.nonce, Status::Waiting)
                 .await
                 .map_err(|error| outbox_error(&error))?;
@@ -1339,6 +1352,32 @@ impl Live {
         self.show_outgoing(&link, name);
         self.start_lane(&mut link, &channel);
         Ok(Reply::Done)
+    }
+
+    fn set_sending(&self, name: &MessageId, sending: bool) -> Result<()> {
+        if let Some(outgoing) = self.lock()?.timeline.outgoing_mut(name) {
+            outgoing.sending = sending;
+        }
+        Ok(())
+    }
+
+    /// Gives new keys to a message, except if Stoat already has it.
+    async fn seal_again(&self, item: &outbox::Item) -> Result<()> {
+        if item.status == Status::Unknown {
+            let client = self.lock()?.client()?;
+            if outbox::find(&client, item).await.map_err(failed)?.is_some() {
+                return Ok(());
+            }
+        }
+        let nonce = item.nonce.clone();
+        self.change(Scope::One(item.channel.clone()), move |secure| {
+            secure.seal_again(&nonce, now())
+        })
+        .await?;
+        if let Some(outgoing) = self.lock()?.timeline.outgoing_mut(&name_of(&item.nonce)) {
+            outgoing.item.status = Status::Waiting;
+        }
+        Ok(())
     }
 
     async fn discard(&self, name: &MessageId) -> Result<Reply> {

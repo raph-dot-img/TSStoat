@@ -121,6 +121,11 @@ fn internal<E>(_: E) -> ApiError {
     ErrorCode::Internal.into()
 }
 
+/// The settings can come from the page or from a backup.
+pub(crate) fn are_permitted(settings: &Settings) -> bool {
+    (1..=MAX_AUTO_LOCK_MINUTES).contains(&settings.auto_lock_minutes)
+}
+
 /// Name of the instance in the keys of the account: its host.
 pub(crate) fn host_of(instance: &str) -> String {
     ApiUrl::parse(instance)
@@ -462,7 +467,7 @@ impl Sessions {
     }
 
     async fn set_settings(&self, settings: Settings) -> Result<Reply> {
-        if !(1..=MAX_AUTO_LOCK_MINUTES).contains(&settings.auto_lock_minutes) {
+        if !are_permitted(&settings) {
             return Err(ErrorCode::BadRequest.into());
         }
         let open = self.open()?;

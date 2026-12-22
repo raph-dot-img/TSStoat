@@ -190,6 +190,17 @@ impl Item {
         self
     }
 
+    /// Replaces the sealed bytes of a message that is not on Stoat.
+    #[must_use]
+    pub fn sealed_again(mut self, new: Vec<u8>) -> Self {
+        if let Payload::Sealed { envelope, file, .. } = &mut self.payload {
+            *envelope = new;
+            *file = None;
+            self.status = Status::Waiting;
+        }
+        self
+    }
+
     fn new(channel: Id, payload: Payload, after: Option<Id>, action: &HumanAction) -> Result<Self> {
         let since = action.requested_at().duration_since(UNIX_EPOCH);
         Ok(Self {
@@ -389,10 +400,7 @@ pub async fn deliver(
 
     // First of all: an earlier try may have worked. This does not send anything.
     if item.status == Status::Unknown {
-        match client
-            .find_by_nonce(&item.channel, &item.nonce, item.after.as_ref())
-            .await
-        {
+        match find(client, &item).await {
             Ok(Some(message)) => return complete(database, item, message, finish).await,
             Ok(None) => {}
             Err(error) => return Ok(Outcome::Kept(Status::Unknown, error)),
@@ -442,6 +450,13 @@ pub async fn deliver(
             keep(database, item, status, error).await
         }
     }
+}
+
+/// Looks for a message whose send has an unknown result. It sends nothing.
+pub async fn find(client: &Client, item: &Item) -> std::result::Result<Option<Message>, Error> {
+    client
+        .find_by_nonce(&item.channel, &item.nonce, item.after.as_ref())
+        .await
 }
 
 /// Writes a sealed edit over the Stoat message that it changes. A new try writes

@@ -35,6 +35,7 @@ pub struct State {
     pub key_version: u32,
     pub next_metadata: FileMetadata,
     requests: BTreeMap<RequestId, MessageId>,
+    pub media_names: Vec<String>,
     pub media_reads: u32,
     pub policies: Vec<PolicyChangeView>,
     old_session_revoked: bool,
@@ -270,6 +271,7 @@ impl Default for Demo {
                 key_version: 1,
                 next_metadata: FileMetadata::NotApplicable,
                 requests: BTreeMap::new(),
+                media_names: Vec::new(),
                 media_reads: 0,
                 policies: Vec::new(),
                 old_session_revoked: false,
@@ -401,8 +403,9 @@ impl Backend for Demo {
 
     async fn media(&self, media: MediaRef) -> Result<MediaBody, ApiError> {
         self.state().media_reads += 1;
+        self.state().media_names.push(media.to_string());
         let (mime, bytes): (_, &[u8]) = match media.as_str() {
-            "png" => ("image/png", include_bytes!("river.png")),
+            "png" | "otter" => ("image/png", include_bytes!("river.png")),
             _ => (
                 "image/svg+xml",
                 b"<svg xmlns='http://www.w3.org/2000/svg' onload='window.pwned=1'/>",
@@ -568,7 +571,7 @@ impl Demo {
                     id: EmojiId::new(format!("E{:0>25}", "loutre")).unwrap(),
                     name: "loutre".into(),
                     server: Some(server()),
-                    media: MediaRef::new("png").unwrap(),
+                    media: MediaRef::new("otter").unwrap(),
                 }],
                 notifications: NotificationRules::default(),
             }))),

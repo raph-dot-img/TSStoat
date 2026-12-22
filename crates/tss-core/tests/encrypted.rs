@@ -267,6 +267,8 @@ async fn i5_a_new_key_stops_everything_until_the_user_decides() {
     alice.sees(&channel, told).await;
     let security = alice.channel(&channel).await.security;
     assert_eq!(security.trust, Trust::KeyChanged);
+    // The alert of the new key is alone: no friendly renewal next to it.
+    assert!(!security.renewal_offered);
     let Some(SendBlock::KeyChanged { changes }) = security.block else {
         panic!("{:?}", security.block)
     };
@@ -359,6 +361,35 @@ async fn a_failed_message_can_be_sent_again_or_given_up() {
     alice.reads(&channel, "trois").await;
     let page = bob.page(&channel).await.messages;
     assert_eq!(page.iter().filter(|m| m.content == "trois").count(), 1);
+}
+
+/// The other person keeps the keys of old messages only for a few turns.
+#[tokio::test]
+async fn a_message_sent_again_much_later_is_readable() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    mock.fail_next("POST /channels/{target}/messages", Fault::Status(403));
+    alice.send(&channel, "en retard").await;
+    let failed = |m: &MessageView| matches!(m.delivery, Delivery::Failed { .. });
+    let message = alice.sees(&channel, failed).await;
+    for turn in 0..7 {
+        let (a, b) = (format!("a{turn}"), format!("b{turn}"));
+        alice.send(&channel, &a).await;
+        bob.reads(&channel, &a).await;
+        bob.send(&channel, &b).await;
+        alice.reads(&channel, &b).await;
+    }
+    alice
+        .ok(Command::RetryMessage {
+            message: message.id,
+            expected_privacy: Privacy::Encrypted,
+        })
+        .await;
+    bob.reads(&channel, "en retard").await;
+    alice.reads(&channel, "en retard").await;
+    alice.send(&channel, "ensuite").await;
+    bob.reads(&channel, "ensuite").await;
+    mock.assert_no_violation();
 }
 
 #[tokio::test]

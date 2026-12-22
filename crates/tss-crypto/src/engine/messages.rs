@@ -23,6 +23,8 @@ pub struct Draft {
     pub reply_to: Option<LogicalId>,
     pub timer_s: u32,
     pub attachments: Vec<Attachment>,
+    /// Logical ID and date of the first encryption of this message.
+    first: Option<(LogicalId, u64)>,
 }
 
 impl Draft {
@@ -32,6 +34,20 @@ impl Draft {
             reply_to: None,
             timer_s: 0,
             attachments: Vec::new(),
+            first: None,
+        }
+    }
+
+    /// Encrypts the same message again, with new keys. A receiver keeps the keys of an
+    /// old message only for a few turns of the ratchet, so one that left too late would
+    /// be unreadable. If both arrive, the logical ID shows that they are the same.
+    pub fn again(content: &Content) -> Self {
+        Self {
+            body: content.body.clone(),
+            reply_to: content.reply_to,
+            timer_s: content.timer_s,
+            attachments: content.attachments.clone(),
+            first: Some((content.logical_id, content.sent_ms)),
         }
     }
 }
@@ -99,12 +115,14 @@ pub(super) fn build_content(
 ) -> Result<Content> {
     let account = Account::load(tx)?;
     let document = account.identity()?.1;
+    let new = || (LogicalId(OsRng.unwrap_err().random()), now);
+    let (logical_id, sent_ms) = draft.first.unwrap_or_else(new);
     Ok(Content {
-        logical_id: LogicalId(OsRng.unwrap_err().random()),
+        logical_id,
         sender: document.account,
         sender_device: account.device()?,
         channel: channel.clone(),
-        sent_ms: now,
+        sent_ms,
         reply_to: draft.reply_to,
         timer_s: draft.timer_s,
         attachments: draft.attachments.clone(),

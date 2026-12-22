@@ -1003,7 +1003,8 @@ impl Live {
                 self.read_again();
                 Ok(reply)
             }
-            Command::DropOffer { channel } => self.drop_offer(&stoat(&channel)?).await,
+            Command::DeclineOffer { channel } => self.decline_offer(&stoat(&channel)?).await,
+            Command::CancelOffer { channel } => self.cancel_offer(&stoat(&channel)?).await,
             Command::AllowClear { channel } => {
                 let channel = stoat(&channel)?;
                 let place = channel.clone();
@@ -1165,8 +1166,22 @@ impl Live {
         Ok(Reply::Done)
     }
 
-    async fn drop_offer(&self, channel: &Id) -> Result<Reply> {
-        let (own, seen, waiting) = {
+    async fn decline_offer(&self, channel: &Id) -> Result<Reply> {
+        let seen = {
+            let link = self.lock()?;
+            let overview = link.sealed.overview(channel).ok_or(ErrorCode::NotFound)?;
+            overview.offer.clone().ok_or(ErrorCode::NotFound)?
+        };
+        let place = channel.clone();
+        self.change(Scope::One(channel.clone()), move |secure| {
+            secure.decline_offer(&place, &seen)
+        })
+        .await?;
+        Ok(Reply::Done)
+    }
+
+    async fn cancel_offer(&self, channel: &Id) -> Result<Reply> {
+        let (own, waiting) = {
             let link = self.lock()?;
             let overview = link.sealed.overview(channel).ok_or(ErrorCode::NotFound)?;
             let waiting = link.timeline.waiting(channel).into_iter();
@@ -1176,14 +1191,12 @@ impl Live {
                 return Err(ErrorCode::Conflict.into());
             }
             let waiting = waiting.next().map(|o| name_of(&o.item.nonce));
-            (overview.own_offer, overview.offer.clone(), waiting)
+            (overview.own_offer, waiting)
         };
         let place = channel.clone();
-        // What the page shows first: an offer of the other person asks for an answer.
-        self.change(Scope::One(channel.clone()), move |secure| match seen {
-            Some(seen) => secure.decline_offer(&place, &seen),
-            None if own => secure.cancel_offer(&place, now()),
-            None => Err(SecureError::NoOffer),
+        self.change(Scope::One(channel.clone()), move |secure| match own {
+            true => secure.cancel_offer(&place, now()),
+            false => Err(SecureError::NoOffer),
         })
         .await?;
         let mut link = self.lock()?;

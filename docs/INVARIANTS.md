@@ -60,6 +60,8 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 ## I8. A message key is used once
 
+- Test, whole program: `i8_a_brutal_stop_loses_no_message_and_uses_no_key_twice`, `a_message_sent_again_much_later_is_readable`.
+- Test, late sending: `i8_a_message_that_leaves_late_gets_a_new_key_and_keeps_its_name`.
 - Test, engine: `i8_each_message_is_read_exactly_once`, `i8_a_failed_save_gives_no_message_and_a_replay_is_refused`, `i8_the_engine_refuses_work_before_the_previous_result_is_saved`.
 - Test, database: `i8_ratchet_and_message_commit_together_or_not_at_all`, `i8_a_killed_process_keeps_ratchet_and_messages_together`, `i8_behaves_like_a_map`.
 - Test, sending: `i8_each_try_sends_the_same_bytes`, `i8_a_lost_answer_does_not_make_a_second_message`, `i8_a_crash_after_the_send_is_repaired_at_the_next_start`, `i8_a_stop_between_stoat_and_the_database_is_repaired_by_the_history`, `i8_a_lost_answer_is_found_by_its_nonce`, `i8_i9_writes_are_never_repeated_after_a_doubt`, `i8_a_command_finishes_when_the_page_leaves`, `i8_a_second_try_after_a_lost_answer_is_the_same_message`.
@@ -75,7 +77,8 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 ## I10. No telemetry
 
 - Test: `i10_the_instance_configuration_is_checked`, `i10_link_images_go_through_the_proxy_of_the_instance`, `i6_a_download_never_leaves_the_file_server`.
-- Structure: only `tss-stoat` opens connections to the outside.
+- Test, the manual search for a new version: `i10_redirects_stay_at_github`.
+- Structure: only `tss-stoat` opens connections to the outside, with one exception. `tsstoat update check` contacts GitHub (`crates/tsstoat/src/update.rs`), only when the user types this command. The interface never does.
 - **Gap**: no test records all the connections of the release program.
 
 ## I11. No unsafe code
@@ -87,4 +90,5 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 - Test: `i12_a_backup_of_an_unknown_key_is_not_called_authentic`.
 - Text: `docs/THREAT_MODEL.md`, section 4, and the page "Limits" of the interface say what is not protected, and that there was no external audit.
-- **Gap**: a test cannot judge a text. The review of all the texts of the interface against the real functions is not done. It belongs to phase 11.
+- Review: on 2026-12-22, all the texts of the interface were read against the real functions, and the false ones were corrected.
+- **Gap**: a test cannot judge a text. Each new text needs a review.

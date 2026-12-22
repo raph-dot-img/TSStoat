@@ -483,6 +483,12 @@ impl Ui {
         signal
     }
 
+    /// Picture that the page already has, or already asked for another reason.
+    pub fn known_picture(self, media: &MediaRef) -> Option<Arc<BlobUrl>> {
+        let found = self.media.with_value(|all| all.get(media).cloned());
+        found.and_then(|signal| signal.get())
+    }
+
     /// Asks once for an emoji of a server that the user is not in.
     pub fn find_emoji(self, id: &EmojiId) {
         // A message full of invented emojis must not use all the rate limit.
