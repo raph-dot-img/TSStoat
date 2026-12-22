@@ -516,6 +516,7 @@ impl Demo {
                 }],
                 channels: state.channels.values().cloned().collect(),
                 emojis: Vec::new(),
+                notifications: NotificationRules::default(),
             }))),
             Command::FetchMessages { channel, anchor } => {
                 let all = state.messages.get(&channel).cloned().unwrap_or_default();

@@ -246,6 +246,7 @@ pub fn channel_dialog(id: ChannelId) -> AnyView {
         h2().child(ui.t(|t| t.channel_settings)),
         p().child(strong().child(untrack(|| ui.channel_name(&channel)))),
         edit,
+        crate::notify::rule_editor(NotificationTarget::Channel(channel.id.clone())),
         group,
         invite,
         permissions,
@@ -475,6 +476,7 @@ fn overview() -> AnyView {
     let description = RwSignal::new(server.description.clone().unwrap_or_default());
     let busy = RwSignal::new(false);
     let i_own = untrack(|| ui.is_me(&server.owner));
+    let rules = NotificationTarget::Server(id.clone());
     let (icon_id, leave) = (id.clone(), id);
     let old = server.clone();
     let edit = server.abilities.manage_server.then(|| {
@@ -518,6 +520,7 @@ fn overview() -> AnyView {
             .as_ref()
             .map(|text| crate::rich::rich_text(text)),
         edit,
+        crate::notify::rule_editor(rules),
         text_button(
             Tone::Danger,
             move || {

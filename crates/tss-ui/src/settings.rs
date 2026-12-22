@@ -457,10 +457,11 @@ fn devices() -> AnyView {
             list.get()
                 .into_iter()
                 .map(|device| {
-                    let command = Command::RevokeDevice {
+                    let revoke = |stolen| Command::RevokeDevice {
                         device: device.id.clone(),
-                        stolen: true,
+                        stolen,
                     };
+                    let (retire, stolen) = (revoke(false), revoke(true));
                     li().child((
                         span().class("grow").child(name_view(device.id.as_str())),
                         span().class("hint").child(date_time(ui, device.added_at)),
@@ -470,11 +471,17 @@ fn devices() -> AnyView {
                                 .child(ui.t(|t| t.device_current))
                                 .into_any()
                         } else {
-                            text_button(Tone::Danger, ui.t(|t| t.session_revoke), move || {
-                                let text = ui.texts().device_revoke_confirm;
-                                ui.confirm(text, command.clone());
-                            })
-                            .into_any()
+                            (
+                                text_button(Tone::Plain, ui.t(|t| t.device_retire), move || {
+                                    let text = ui.texts().device_retire_confirm;
+                                    ui.confirm(text, retire.clone());
+                                }),
+                                text_button(Tone::Danger, ui.t(|t| t.device_stolen), move || {
+                                    let text = ui.texts().device_revoke_confirm;
+                                    ui.confirm(text, stolen.clone());
+                                }),
+                            )
+                                .into_any()
                         },
                     ))
                 })
@@ -593,6 +600,7 @@ fn backup() -> AnyView {
     let file = RwSignal::new(None::<(UploadId, String)>);
     let summary = RwSignal::new(None::<BackupSummary>);
     let busy = RwSignal::new(false);
+    let keep_devices = RwSignal::new(false);
     on_cleanup(move || import_passphrase.set(String::new()));
     (
         h3().child(ui.t(|t| t.backup_export)),
@@ -664,6 +672,13 @@ fn backup() -> AnyView {
                             BackupSignature::KeyUnknown => t.backup_unknown_key,
                         }
                     }),
+                    toggle(
+                        ui.t(|t| t.backup_keep_devices),
+                        move || keep_devices.get(),
+                        move |on| keep_devices.set(on),
+                    ),
+                    p().class("hint")
+                        .child(ui.t(|t| t.backup_keep_devices_hint)),
                     text_button(Tone::Primary, ui.t(|t| t.backup_import), move || {
                         let Some((id, _)) = file.get_untracked() else {
                             return;
@@ -671,7 +686,7 @@ fn backup() -> AnyView {
                         let command = Command::ImportBackup {
                             file: id,
                             passphrase: import_passphrase.get_untracked().into(),
-                            keep_devices: false,
+                            keep_devices: keep_devices.get_untracked(),
                         };
                         ui.ask(command, move |_| ui.toast(ui.texts().done, false));
                     }),

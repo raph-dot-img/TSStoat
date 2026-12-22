@@ -491,6 +491,8 @@ impl Views<'_> {
                 .emojis()
                 .filter_map(|emoji| self.emoji(emoji))
                 .collect(),
+            // The caller knows them: they are not in this state.
+            notifications: ipc::NotificationRules::default(),
         }
     }
 

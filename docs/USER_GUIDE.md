@@ -103,7 +103,8 @@ TSStoat bloque l'envoi et affiche une alerte. Causes possibles :
 
 1. Demande à la personne ce qui s'est passé, par un autre moyen que Stoat.
 2. Comparez de nouveau vos numéros.
-3. N'utilise **Accepter la nouvelle clé sans la vérifier** que si tu acceptes ce risque.
+3. Si la personne n'a rien changé, clique sur **Garder l'ancienne clé**.
+4. N'utilise **Accepter la nouvelle clé sans la vérifier** que si tu acceptes ce risque.
 
 Dans un groupe, un nouveau membre bloque aussi l'envoi. La liste des membres vient de Stoat, et Stoat peut mentir. Confirme seulement les personnes que tu attends.
 
@@ -123,7 +124,9 @@ Tu peux avoir 5 appareils. Pour en ajouter un :
 4. Sur le nouvel appareil, importe le fichier.
 5. Compare les chiffres des deux appareils. S'ils sont différents, annule.
 
-Un appareil volé connaît ta clé d'identité. Révoque-le depuis un autre appareil. TSStoat crée alors une nouvelle identité, et tes contacts reçoivent une alerte.
+Pour enlever un appareil que tu n'utilises plus, clique sur **Retirer**.
+
+Un appareil volé connaît ta clé d'identité. Clique sur **Volé ou perdu** depuis un autre appareil. TSStoat crée alors une nouvelle identité, et tes contacts reçoivent une alerte.
 
 ## 11. Sauvegardes
 
@@ -133,6 +136,8 @@ Un appareil volé connaît ta clé d'identité. Révoque-le depuis un autre appa
 
 La sauvegarde contient tes identités, tes contacts vérifiés, tes réglages et ton historique. Elle ne contient pas de session. Après une restauration, tes échanges de clés recommencent.
 
+La restauration retire les appareils de la sauvegarde. Si tes autres appareils marchent encore, coche **Mes autres appareils marchent encore : les garder**.
+
 ## 12. Signaler un message
 
 L'équipe de l'instance reçoit une copie du message et de ses voisins : jusqu'à 15 messages avant et 15 après. Dans une conversation chiffrée, l'interface montre d'abord le texte que le signalement révèle en clair.
@@ -140,6 +145,8 @@ L'équipe de l'instance reçoit une copie du message et de ses voisins : jusqu'�
 ## 13. Notifications
 
 Les notifications sont désactivées au départ. Active-les dans **Réglages**, puis **Général**. Une notification dit seulement **Nouveau message**. Pour voir le texte, coche **Montrer le contenu dans les notifications**. Ton système peut alors garder ce texte hors du coffre.
+
+Chaque salon et chaque serveur a aussi ses règles, dans ses réglages : **Me prévenir pour** et **Silence**. Au départ, tu reçois tout dans une conversation, et seulement les mentions dans un serveur. Stoat garde ces règles et peut les lire.
 
 ## 14. Plusieurs comptes
 
@@ -273,7 +280,8 @@ TSStoat blocks sending and shows an alert. Possible causes:
 
 1. Ask the person what happened, by another channel than Stoat.
 2. Compare your numbers again.
-3. Use **Accept the new key without verification** only if you accept this risk.
+3. If the person changed nothing, click **Keep the old key**.
+4. Use **Accept the new key without verification** only if you accept this risk.
 
 In a group, a new member also blocks sending. The list of members comes from Stoat, and Stoat can lie. Confirm only the people that you expect.
 
@@ -293,7 +301,9 @@ You can have 5 devices. To add one:
 4. On the new device, import the file.
 5. Compare the digits of the two devices. If they are different, cancel.
 
-A stolen device knows your identity key. Revoke it from another device. TSStoat then creates a new identity, and your contacts get an alert.
+To take away a device that you no longer use, click **Remove**.
+
+A stolen device knows your identity key. Click **Stolen or lost** from another device. TSStoat then creates a new identity, and your contacts get an alert.
 
 ## 11. Backups
 
@@ -303,6 +313,8 @@ A stolen device knows your identity key. Revoke it from another device. TSStoat 
 
 The backup holds your identities, your verified contacts, your settings and your history. It holds no session. After a restore, your key exchanges start again.
 
+The restore removes the devices of the backup. If your other devices still work, check **My other devices still work: keep them**.
+
 ## 12. Report a message
 
 The team of the instance receives a copy of the message and of its neighbours: up to 15 messages before and 15 after. In an encrypted conversation, the interface first shows the text that the report reveals in clear.
@@ -310,6 +322,8 @@ The team of the instance receives a copy of the message and of its neighbours: u
 ## 13. Notifications
 
 Notifications are off at first. Turn them on in **Settings**, then **General**. A notification says only **New message**. To see the text, check **Show the content in notifications**. Your system can then keep this text outside the vault.
+
+Each channel and each server also has its rules, in its settings: **Notify me about** and **Silence**. At first, you get everything in a conversation, and only the mentions in a server. Stoat keeps these rules and can read them.
 
 ## 14. Several accounts
 

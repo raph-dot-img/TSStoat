@@ -165,6 +165,11 @@ texts! {
     offer_cancel: "Annuler l'offre", "Cancel the offer";
     key_changed_title: "La clé de sécurité de {} a changé. L'envoi est bloqué.", "The security key of {} has changed. Sending is blocked.";
     key_changed_causes: "Causes possibles : une nouvelle installation, une révocation d'appareil, ou quelqu'un qui intercepte la conversation. Compare le numéro de sécurité par un autre moyen avant de continuer.", "Possible causes: a new installation, a revoked device, or someone who intercepts the conversation. Compare the safety number by another channel before you continue.";
+    key_changed_refuse: "Garder l'ancienne clé", "Keep the old key";
+    key_changed_refuse_confirm: "TSStoat continue avec l'ancienne clé. Si cette personne a vraiment changé de clé, elle ne peut pas lire tes messages. Continuer ?", "TSStoat continues with the old key. If this person really changed their key, they cannot read your messages. Continue?";
+    renewal_offered: "{} demande de renouveler la session, par exemple après l'ajout d'un appareil. La conversation reste chiffrée.", "{} asks to renew the session, for example after they added a device. The conversation stays encrypted.";
+    renewal_sent: "Renouvellement demandé. Il commence avec l'accord de l'autre personne.", "Renewal requested. It starts when the other person agrees.";
+    members_differ: "Un membre du groupe ne voit pas la même liste de membres que toi. L'instance ment peut-être à l'un de vous. Comparez vos listes par un autre moyen que Stoat.", "A member of the group does not see the same list of members as you. The instance may lie to one of you. Compare your lists by another channel than Stoat.";
     key_changed_accept: "Accepter la nouvelle clé sans la vérifier", "Accept the new key without verification";
     new_members_title: "Nouveaux membres ou appareils non confirmés. L'envoi est bloqué.", "New members or devices are not confirmed. Sending is blocked.";
     new_members_body: "La liste vient du serveur. Confirme seulement si tu attendais ces personnes :", "The list comes from the server. Confirm only if you expected these people:";
@@ -227,6 +232,7 @@ texts! {
     typing_many: "Plusieurs personnes écrivent…", "Several people are typing…";
     state_queued: "En attente", "Waiting";
     state_sending: "Envoi {} %", "Sending {} %";
+    not_send: "Ne pas envoyer", "Do not send";
     state_failed: "Non envoyé : {}", "Not sent: {}";
     failed_elsewhere: "Un message n'est pas parti dans : {}", "A message was not sent in: {}";
     quoted_missing: "Message d'origine non disponible", "Original message not available";
@@ -363,6 +369,15 @@ texts! {
     notifications: "Notifications du système", "System notifications";
     notifications_denied: "Le navigateur refuse les notifications.", "The browser refuses notifications.";
     notification_content: "Montrer le contenu dans les notifications", "Show the content in notifications";
+    notify_when: "Me prévenir pour", "Notify me about";
+    notify_default: "Réglage par défaut", "Default setting";
+    notify_all: "Tous les messages", "All messages";
+    notify_mention: "Les mentions", "Mentions";
+    notify_none: "Rien", "Nothing";
+    notify_silence: "Silence", "Silence";
+    notify_silence_forever: "Jusqu'à ce que je l'arrête", "Until I stop it";
+    notify_silence_until: "Jusqu'au {}", "Until {}";
+    notify_shared: "Stoat garde ces règles pour tous tes clients, et peut les lire. Les notifications s'activent dans les réglages de TSStoat.", "Stoat keeps these rules for all your clients, and can read them. Notifications are turned on in the settings of TSStoat.";
     notification_hidden: "Nouveau message", "New message";
     typing_clear: "Montrer quand j'écris, dans les conversations en clair", "Show when I type, in clear conversations";
     typing_encrypted: "Montrer quand j'écris, dans les conversations chiffrées", "Show when I type, in encrypted conversations";
@@ -380,6 +395,9 @@ texts! {
     passphrase_current: "Phrase secrète actuelle", "Current passphrase";
     passphrase_new: "Nouvelle phrase secrète", "New passphrase";
     device_current: "cet appareil", "this device";
+    device_retire: "Retirer", "Remove";
+    device_retire_confirm: "Seulement pour un appareil que tu as encore, ou que personne ne peut ouvrir. Il ne pourra plus lire les nouveaux messages. Continuer ?", "Only for a device that you still have, or that nobody can open. It will not be able to read new messages. Continue?";
+    device_stolen: "Volé ou perdu", "Stolen or lost";
     device_revoke_confirm: "Un appareil volé connaît ta clé d'identité. La révocation crée une nouvelle identité et tes contacts seront prévenus. Continuer ?", "A stolen device knows your identity key. Revocation creates a new identity and your contacts will be warned. Continue?";
     device_link_new: "Lier cet appareil à un compte existant", "Link this device to an existing account";
     device_link_step1: "1. Copie ce texte sur l'ancien appareil :", "1. Copy this text to the old device:";
@@ -397,6 +415,8 @@ texts! {
     backup_import: "Restaurer une sauvegarde", "Restore a backup";
     backup_file: "Fichier de sauvegarde", "Backup file";
     backup_inspect: "Contrôler le fichier", "Check the file";
+    backup_keep_devices: "Mes autres appareils marchent encore : les garder", "My other devices still work: keep them";
+    backup_keep_devices_hint: "Sans cette option, les appareils de la sauvegarde sont retirés de ton compte.", "Without this option, the devices of the backup are removed from your account.";
     backup_valid: "Signature valide pour ce compte.", "Valid signature for this account.";
     backup_unknown_key: "La signature correspond au fichier, mais cette installation ne connaît pas encore la clé du compte. Elle ne prouve donc pas l'origine.", "The signature matches the file, but this installation does not know the account key yet. It does not prove the origin.";
     backup_summary: "{} messages", "{} messages";

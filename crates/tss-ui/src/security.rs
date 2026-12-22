@@ -166,18 +166,34 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
             None => {}
         }
 
-        let expiry = s.offer_expires_at.map(|at| {
-            p().class("hint")
-                .child(fill(t.offer_expires, date_time(ui, at)))
-        });
-        if s.state == EncryptionState::OfferSent {
+        let expiry = || {
+            s.offer_expires_at.map(|at| {
+                p().class("hint")
+                    .child(fill(t.offer_expires, date_time(ui, at)))
+            })
+        };
+        if s.members_differ {
+            out.push(
+                div()
+                    .class("notice danger")
+                    .role("alert")
+                    .child(p().child(t.members_differ))
+                    .into_any(),
+            );
+        }
+        if s.state == EncryptionState::OfferSent || s.renewal_sent {
+            let text = if s.renewal_sent {
+                t.renewal_sent
+            } else {
+                t.encrypt_offer_sent
+            };
             let channel = id.clone();
             out.push(
                 div()
                     .class("notice")
                     .child((
-                        p().child(t.encrypt_offer_sent),
-                        expiry,
+                        p().child(text),
+                        expiry(),
                         text_button(Tone::Plain, ui.t(|t| t.offer_cancel), move || {
                             ui.act(Command::DropOffer {
                                 channel: channel.clone(),
@@ -186,7 +202,13 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
                     ))
                     .into_any(),
             );
-        } else if s.state == EncryptionState::OfferReceived {
+        }
+        if s.state == EncryptionState::OfferReceived || s.renewal_offered {
+            let text = if s.renewal_offered {
+                t.renewal_offered
+            } else {
+                t.encrypt_offer_received
+            };
             let (yes, no) = (id.clone(), id.clone());
             let other = ui
                 .channel(&id)
@@ -197,8 +219,8 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
                     .class("notice")
                     .role("alert")
                     .child((
-                        p().child(fill(t.encrypt_offer_received, other)),
-                        expiry,
+                        p().child(fill(text, other)),
+                        expiry(),
                         div().class("row").child((
                             text_button(Tone::Primary, ui.t(|t| t.accept), move || {
                                 ui.act(Command::AcceptOffer {
@@ -265,6 +287,11 @@ fn key_changed(ui: Ui, channel: &ChannelId, change: &KeyChange) -> AnyView {
         user: user.clone(),
         key: change.key.clone(),
     };
+    let refuse = Command::RefuseKeyChange {
+        channel: channel.clone(),
+        user: user.clone(),
+        key: change.key.clone(),
+    };
     div()
         .class("notice danger")
         .role("alert")
@@ -277,6 +304,9 @@ fn key_changed(ui: Ui, channel: &ChannelId, change: &KeyChange) -> AnyView {
                 }),
                 text_button(Tone::Plain, ui.t(|t| t.key_changed_accept), move || {
                     ui.confirm(ui.texts().key_changed_causes, command.clone());
+                }),
+                text_button(Tone::Plain, ui.t(|t| t.key_changed_refuse), move || {
+                    ui.confirm(ui.texts().key_changed_refuse_confirm, refuse.clone());
                 }),
             )),
         ))

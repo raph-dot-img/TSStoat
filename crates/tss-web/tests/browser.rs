@@ -918,6 +918,46 @@ async fn audit(b: &mut Browser, screen: &str, failures: &mut Vec<String>) {
     }
 }
 
+#[tokio::test]
+async fn i5_a_new_key_can_be_refused_and_i6_a_doubtful_list_is_an_alert() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    demo.change_channel("bob", |c| c.security.renewal_offered = true);
+    b.wait_text("Bob Marin demande de renouveler la session")
+        .await;
+    b.click("Accepter").await;
+    demo.change_channel("bob", |c| {
+        c.security.renewal_offered = false;
+        c.security.renewal_sent = true;
+        c.security.members_differ = true;
+    });
+    b.wait_text("Renouvellement demandé").await;
+    b.wait("document.querySelector('.notice.danger[role=alert]')?.innerText.includes('la même liste de membres')")
+        .await;
+    demo.change_channel("bob", |c| {
+        c.security.renewal_sent = false;
+        c.security.block = Some(SendBlock::KeyChanged {
+            changes: vec![KeyChange {
+                user: user("bob"),
+                key: KeyRef::new("key-1").unwrap(),
+            }],
+        });
+    });
+    b.click("Garder l'ancienne clé").await;
+    b.wait_text("elle ne peut pas lire tes messages").await;
+    b.click("Confirmer").await;
+    b.wait("!document.querySelector('dialog')").await;
+    for _ in 0..100 {
+        if last_command(&demo).contains("RefuseKeyChange") {
+            return;
+        }
+        pause(20).await;
+    }
+    panic!("no refusal: {}", last_command(&demo));
+}
+
 /// Opens each tab of the dialog, checks it, then closes the dialog.
 async fn audit_tabs(b: &mut Browser, screen: &str, failures: &mut Vec<String>) {
     b.wait("document.querySelector('dialog .tab-list button')")

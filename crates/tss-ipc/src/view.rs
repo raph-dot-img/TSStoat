@@ -1,6 +1,7 @@
 //! What the interface shows. Display names, texts and topics come from Stoat
 //! or from a contact: they are hostile text, never markup.
 use crate::id::*;
+use crate::notifications::NotificationRules;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -434,6 +435,7 @@ pub struct Snapshot {
     pub servers: Vec<ServerView>,
     pub channels: Vec<ChannelView>,
     pub emojis: Vec<EmojiView>,
+    pub notifications: NotificationRules,
 }
 
 /// How a message is protected.
