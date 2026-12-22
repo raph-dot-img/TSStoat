@@ -13,6 +13,6 @@
 - Never push and never publish. Never contact `stoat.chat` from a test.
 - Only `tss-crypto` may depend on libsignal, age or minisign. Never add OpenSSL or SQLCipher (SPEC.md, section 3).
 - `tss-crypto` does not know Stoat, `tss-stoat` does not know cryptography, `tss-core` links them.
-- Code, comments and commits are in English.
+- Code, comments, commits and documentation are in English only. The interface and the terminal are in French and English.
 - A released migration, a fixture or a frozen vector never changes. Add a new one.
 - `xtask scan` refuses secret-like text and unfinished-code markers in every tracked file, tests included.

@@ -365,8 +365,8 @@ If Docker is available, add an optional test against a self-hosted Stoat instanc
 - Licence: **AGPL-3.0-only**, imposed by the use of libsignal. Add the notices of the dependencies. The interface gives access to the source code.
 - Show wherever it is useful: "Unofficial client, not affiliated with Stoat or Signal". The Stoat documentation asks a custom client to warn of the risks: do it at the first launch.
 - Full name: "Truly Safe Stoat". Keep the name in a single constant.
-- Documents to provide: `README.md` (French and English), `SECURITY.md`, `docs/THREAT_MODEL.md`, `docs/PROTOCOL.md`, `docs/ARCHITECTURE.md`, `docs/USER_GUIDE.md`, `docs/BUILDING.md`, `docs/RELEASING.md`, `docs/API_COVERAGE.md`, `CHANGELOG.md`.
-- Code, comments and commits in English. User guide and interface in French and in English.
+- Documents to provide: `README.md`, `SECURITY.md`, `docs/THREAT_MODEL.md`, `docs/PROTOCOL.md`, `docs/ARCHITECTURE.md`, `docs/USER_GUIDE.md`, `docs/BUILDING.md`, `docs/RELEASING.md`, `docs/API_COVERAGE.md`, `CHANGELOG.md`.
+- Code, comments, commits and documentation in English only. Interface and terminal texts in French and in English.
 
 ## 14. Phases
 
