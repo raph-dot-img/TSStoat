@@ -7,8 +7,9 @@ La CI construit une release en brouillon. Elle ne signe rien et ne publie rien. 
 1. Rends le dépôt public. Dans un dépôt privé, `tsstoat update check` ne trouve rien. L'attestation de provenance peut aussi échouer.
 2. Dans les réglages du dépôt, protège les étiquettes `v*` : toi seul peux les créer, personne ne peut les déplacer.
 3. Active les releases immuables, si GitHub les propose pour ton dépôt. Une release publiée ne change alors plus.
-4. Si l'adresse du dépôt change, change `RELEASES` dans `crates/tsstoat/src/update.rs`. C'est la seule copie de l'adresse dans le code.
-5. Installe `minisign` 2.0 ou plus récent. Les versions 0.12 et antérieures ne connaissent pas ta clé.
+4. Dans les réglages de sécurité du dépôt, active le signalement privé des failles (« Private vulnerability reporting »). `SECURITY.md` envoie les gens vers ce formulaire.
+5. Si l'adresse du dépôt change, change `RELEASES` dans `crates/tsstoat/src/update.rs`. C'est la seule copie de l'adresse dans le code.
+6. Installe `minisign` 2.0 ou plus récent. Les versions 0.12 et antérieures ne connaissent pas ta clé.
 
 ## Préparer la version
 
@@ -23,9 +24,9 @@ La CI construit une release en brouillon. Elle ne signe rien et ne publie rien. 
    git push origin main "v$version"
    ```
 
-5. Attends la fin du workflow « Release ». Il crée un brouillon avec 9 fichiers :
+5. Attends la fin du workflow « Release ». Il crée un brouillon avec 10 fichiers :
    - 5 programmes, `tsstoat-1.2.3-<cible>` ;
-   - les licences, `tsstoat-1.2.3-licenses.txt` ;
+   - les licences des dépendances, `tsstoat-1.2.3-licenses.txt`, et celles de la bibliothèque standard de Rust, `tsstoat-1.2.3-licenses-rust.html` ;
    - 2 listes de composants (SBOM), pour le programme et pour l'interface ;
    - `SHA256SUMS`.
 
@@ -40,7 +41,7 @@ Ta signature dit : « ces fichiers viennent de mon code ». Contrôle donc les f
    gh release download "v$version" --repo raph-dot-img/TTStoat
    ```
 
-2. Contrôle les fichiers. `sha256sum` doit afficher 8 fois `OK`. Sur macOS, utilise `shasum -a 256 -c` :
+2. Contrôle les fichiers. `sha256sum` doit afficher 9 fois `OK`. Sur macOS, utilise `shasum -a 256 -c` :
 
    ```sh
    wc -l SHA256SUMS
@@ -66,7 +67,7 @@ En cas de différence, ne signe pas. Supprime le brouillon et cherche la cause.
 ## Signer
 
 1. Copie `SHA256SUMS` sur la machine qui a la clé secrète.
-2. Lis le fichier. Il doit avoir 8 lignes, toutes avec la bonne version.
+2. Lis le fichier. Il doit avoir 9 lignes, toutes avec la bonne version.
 3. Signe. Le commentaire de confiance est obligatoire, car la même clé signe tes autres logiciels :
 
    ```sh
@@ -83,7 +84,7 @@ En cas de différence, ne signe pas. Supprime le brouillon et cherche la cause.
    <dépôt>/target/dist/tsstoat-<version>-<cible> verify-release SHA256SUMS
    ```
 
-   La deuxième commande vient de ta propre construction. Elle contrôle la signature, le produit, la version et les 8 fichiers.
+   La deuxième commande vient de ta propre construction. Elle contrôle la signature, le produit, la version et les 9 fichiers.
 
 ## Publier
 

@@ -66,6 +66,12 @@ pub fn inventory() -> Result<()> {
     let licenses = directory.join(format!("tsstoat-{VERSION}-licenses.txt"));
     fs::write(&licenses, notices()?)?;
     println!("{}", licenses.display());
+    // The toolchain has the licences of the standard library and of its packages.
+    let sysroot = output(Command::new("rustc").args(["--print", "sysroot"]))?;
+    let library = Path::new(sysroot.trim()).join("share/doc/rust/COPYRIGHT-library.html");
+    let copy = directory.join(format!("tsstoat-{VERSION}-licenses-rust.html"));
+    fs::copy(library, &copy)?;
+    println!("{}", copy.display());
     for (package, name) in [("tsstoat", "sbom"), ("tss-ui", "sbom-interface")] {
         let path = directory.join(format!("tsstoat-{VERSION}-{name}.cdx.json"));
         fs::write(&path, components(package)?)?;
@@ -261,7 +267,8 @@ fn notices() -> Result<String> {
 
     let mut result = format!(
         "TSStoat {VERSION} is under the licence AGPL-3.0-only. It contains the packages\n\
-         below and the standard library of Rust (MIT OR Apache-2.0).\n\n{summary}"
+         below and the standard library of Rust (tsstoat-{VERSION}-licenses-rust.html).\n\
+         The repository of each package gives its source code.\n\n{summary}"
     );
     for (text, names) in texts {
         let names = names.into_iter().collect::<Vec<_>>().join(", ");

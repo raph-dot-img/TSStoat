@@ -1,5 +1,6 @@
 [package]
-name = "tsstoat-fuzz"
+name = "tss-stoat-fuzz"
+license = "AGPL-3.0-only"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -13,7 +14,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
-tss-stoat = { path = "../crates/tss-stoat", features = ["fuzzing"] }
+tss-stoat = { path = "..", features = ["fuzzing"] }
 
 [lints.rust]
 unsafe_code = "forbid"
