@@ -98,6 +98,8 @@ pub enum ErrorCode {
     NotLoggedIn,
     InvalidCredentials,
     MfaRequired,
+    /// The Stoat account has no user name yet. The official client finishes it.
+    AccountUnfinished,
     InvalidMfaCode,
     InvalidInstance,
     PermissionDenied,

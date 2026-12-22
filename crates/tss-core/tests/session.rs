@@ -250,3 +250,21 @@ async fn passphrase_commands() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn an_account_without_a_name_goes_back_to_the_official_client() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    mock.remove_name(&user);
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    create(&program).await;
+    assert_eq!(
+        run(&program, login(&mock, &user)).await.unwrap_err(),
+        ErrorCode::AccountUnfinished
+    );
+    assert_eq!(phase(&program), Phase::LoggedOut);
+    let last = mock.records().pop().unwrap();
+    assert_eq!(last.operation, "POST /auth/session/logout");
+    mock.assert_no_violation();
+}

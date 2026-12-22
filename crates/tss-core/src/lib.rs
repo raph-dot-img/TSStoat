@@ -3,6 +3,7 @@
 //! This is the only crate that links Stoat, the cryptography and the store.
 #![forbid(unsafe_code)]
 
+mod administration;
 pub mod clear;
 pub mod conversation;
 mod devices;

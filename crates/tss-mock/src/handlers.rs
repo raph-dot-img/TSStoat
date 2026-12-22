@@ -718,6 +718,14 @@ impl World {
             .split(['/', ' '])
             .nth(2)
             .unwrap_or_default();
+        if !matches!(group, "auth" | "onboard")
+            && self
+                .accounts
+                .get(user)
+                .is_some_and(|account| !account.named)
+        {
+            return fail("InvalidSession");
+        }
         match group {
             "channels" if !target.is_empty() => {
                 if !self.channels.contains_key(target) {
@@ -1832,7 +1840,7 @@ impl World {
         let (user, body, reason) = (request.user, request.body, request.reason);
         Ok(match request.operation {
             "GET /" => root(&self.base),
-            "GET /onboard/hello" => json!({ "onboarding": false }),
+            "GET /onboard/hello" => json!({ "onboarding": !self.account(user)?.named }),
             "POST /policy/acknowledge" => {
                 self.account(user)?.policy_accepted = true;
                 Value::Null
@@ -1945,7 +1953,11 @@ impl World {
             "DELETE /custom/emoji/{emoji_id}" => {
                 let server = found(self.emojis.get(target), "NotFound")?["parent"]["id"].clone();
                 self.manage_customisation(&server, user)?;
-                self.emojis.remove(target);
+                let removed = self.emojis.remove(target).unwrap_or_default();
+                let action =
+                    json!({ "type": "EmojiDelete", "emoji": target, "name": removed["name"] });
+                let creator = removed["creator_id"].as_str();
+                self.audit(text(&server), user, request.reason, creator, action);
                 self.publish_server(
                     text(&server),
                     &json!({ "type": "EmojiDelete", "id": target }),

@@ -671,6 +671,8 @@ impl Live {
                 });
                 Ok(Reply::Done)
             }
+            Command::DeleteMessages { messages } => self.delete_all(&messages).await,
+            Command::ClearReactions { message } => self.clear_reactions(&message).await,
             Command::SetReaction {
                 message,
                 emoji,
@@ -706,6 +708,21 @@ impl Live {
             }
             Command::MarkRead { channel } if !self.settings().send_read_receipts => {
                 self.mark_read_here(&stoat(&channel)?)
+            }
+            Command::MarkServerRead { server } if !self.settings().send_read_receipts => {
+                let channels = {
+                    let link = self.lock()?;
+                    let server = link.state.server(&stoat(&server)?);
+                    server.ok_or(ErrorCode::NotFound)?.channels.clone()
+                };
+                for channel in &channels {
+                    // The server also names the channels that the user cannot see.
+                    match self.mark_read_here(channel) {
+                        Err(error) if error.code != ErrorCode::NotFound => return Err(error),
+                        _ => {}
+                    }
+                }
+                Ok(Reply::Done)
             }
             Command::Typing { channel, active } => self.typing(&stoat(&channel)?, active),
             Command::DiscardUpload { upload } => {
@@ -1339,6 +1356,41 @@ impl Live {
         .map_err(failed)?;
         let mut link = self.lock()?;
         let events = link.change_message(&message, |message| message.pinned = Some(pinned));
+        self.emit(&link, events);
+        Ok(Reply::Done)
+    }
+
+    async fn delete_all(&self, names: &[MessageId]) -> Result<Reply> {
+        let first = names.first().ok_or(ErrorCode::BadRequest)?;
+        let (client, channel, _) = self.on_stoat(first)?;
+        let mut messages = Vec::new();
+        for name in names {
+            let (_, other, message) = self.on_stoat(name)?;
+            if other != channel {
+                return Err(ErrorCode::BadRequest.into());
+            }
+            messages.push(message);
+        }
+        client
+            .bulk_delete_messages(&channel, &messages, &HumanAction::from_click())
+            .await
+            .map_err(failed)?;
+        self.receive(&ServerEvent::BulkMessageDelete {
+            channel,
+            ids: messages,
+        });
+        Ok(Reply::Done)
+    }
+
+    async fn clear_reactions(&self, name: &MessageId) -> Result<Reply> {
+        let (client, channel, message) = self.on_stoat(name)?;
+        self.refuse_sealed(&message)?;
+        client
+            .clear_reactions(&channel, &message, &HumanAction::from_click())
+            .await
+            .map_err(failed)?;
+        let mut link = self.lock()?;
+        let events = link.change_message(&message, |message| message.reactions.clear());
         self.emit(&link, events);
         Ok(Reply::Done)
     }

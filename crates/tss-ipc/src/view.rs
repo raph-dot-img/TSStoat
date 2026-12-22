@@ -651,6 +651,72 @@ pub struct BanView {
     pub reason: Option<String>,
 }
 
+/// Kinds of the audit log, with the names of Stoat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AuditKind {
+    MessageDelete,
+    MessageBulkDelete,
+    MessagePin,
+    MessageUnpin,
+    BanCreate,
+    BanDelete,
+    ChannelCreate,
+    ChannelEdit,
+    ChannelRolePermissionsEdit,
+    ChannelDelete,
+    MemberEdit,
+    MemberKick,
+    ServerEdit,
+    RoleEdit,
+    RoleCreate,
+    RoleDelete,
+    RolesReorder,
+    InviteCreate,
+    InviteDelete,
+    WebhookCreate,
+    WebhookDelete,
+    EmojiCreate,
+    EmojiUpdate,
+    EmojiDelete,
+    /// A kind that this version does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditEntryView {
+    pub id: AuditEntryId,
+    pub at: TimestampMs,
+    pub by: UserId,
+    pub kind: AuditKind,
+    /// The person that the action is about.
+    pub target: Option<UserId>,
+    pub channel: Option<ChannelId>,
+    pub role: Option<RoleId>,
+    /// Name of the object at that time.
+    pub name: Option<String>,
+    /// Number of deleted messages.
+    pub count: Option<u64>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditLogPage {
+    /// Newest first.
+    pub entries: Vec<AuditEntryView>,
+    pub users: Vec<UserView>,
+    pub has_older: bool,
+}
+
+/// New terms of the instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyChangeView {
+    pub description: String,
+    /// Not checked: open it like any other link of a message.
+    pub url: String,
+    pub effective_at: TimestampMs,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QrMatrix {
     pub width: u32,
