@@ -424,3 +424,54 @@ fn the_backup_passphrase_is_strong_and_normalized() {
     let typed = SecretString::from("velours-cactus-e\u{301}toile-lundi");
     assert!(open_backup(&file, &typed, None, NOW).is_ok());
 }
+
+#[test]
+fn a_new_installation_keeps_the_known_keys_and_refuses_an_old_document() {
+    let (mut alice, mut bob) = pair();
+    // Alice knows from a message that Bob has a newer document, but not its content.
+    let laptop = link(&mut bob);
+    bob.now += 1;
+    bob.run(|e| e.remove_device(laptop.id(), NOW + 1)).unwrap();
+    let mut contacts = alice.engine.contacts().unwrap();
+    assert_eq!(contacts.len(), 1);
+    contacts[0].announced = bob.engine.own_identity().unwrap().counter;
+
+    let mut new = TestDevice::new("ALICE");
+    assert!(!new.engine.has_made_offers().unwrap());
+    new.run(|e| e.import_contacts(&contacts, NOW)).unwrap();
+    new.restart();
+    assert_eq!(
+        new.engine.contact(&bob.user).unwrap(),
+        alice.engine.contact(&bob.user).unwrap()
+    );
+    let again = new.engine.contacts().unwrap();
+    assert_eq!(again[0].announced, contacts[0].announced);
+    let ready = |device: &TestDevice| device.engine.ready_devices(&bob.user, NOW).unwrap();
+    assert_eq!(ready(&alice), [bob.id()]);
+    assert!(ready(&new).is_empty());
+    let stranger = user("CAROL");
+    assert!(new.engine.ready_devices(&stranger, NOW).unwrap().is_empty());
+
+    // The removed laptop can still be in the document that we have.
+    assert!(matches!(
+        new.seal(&bob.user, &text("x")),
+        Err(CryptoError::OutdatedIdentity(_) | CryptoError::NoSession)
+    ));
+    alice.offer_to(&bob.user);
+    assert!(alice.engine.has_made_offers().unwrap());
+
+    // Our own document is not a contact, and another key does not replace a known one.
+    let own = signed_offer(&new.offer_to(&bob.user)).identity;
+    let mut wrong = contacts.clone();
+    wrong[0].identity = own;
+    assert!(matches!(
+        new.run(|e| e.import_contacts(&wrong, NOW)),
+        Err(CryptoError::Context("contact"))
+    ));
+    let mut forger = TestDevice::new("BOB");
+    wrong[0].identity = signed_offer(&forger.offer_to(&new.user)).identity;
+    assert!(matches!(
+        new.run(|e| e.import_contacts(&wrong, NOW)),
+        Err(CryptoError::KeyChanged(_))
+    ));
+}
