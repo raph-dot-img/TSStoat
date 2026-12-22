@@ -65,7 +65,7 @@ Compare l'empreinte avec `SHA256SUMS`.
 
 ## Ce qui est reproductible, et ce qui ne l'est pas
 
-@@MEASURE@@
+Mesure du 22 décembre 2026, sous Linux x86_64 : `cargo xtask dist`, deux fois, sur la même machine et le même commit, dans deux dossiers différents. Les deux programmes sont identiques, octet par octet. La mesure entre deux machines et dans l'image Docker n'est pas encore faite.
 
 Écarts connus :
 
