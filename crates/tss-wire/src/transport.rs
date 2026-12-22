@@ -3,10 +3,10 @@ use data_encoding::BASE64URL_NOPAD;
 use crate::error::{Result, WireError};
 
 /// First line of an encrypted message, for the users of other clients.
-pub const NOTICE_MESSAGE: &str = "🔒 TSStoat · message chiffré";
+pub const NOTICE_MESSAGE: &str = "🔒 TSStoat · encrypted message";
 /// Text of an offer, for the users of other clients. It has no link.
 pub const NOTICE_OFFER: &str =
-    "🔒 Je propose une conversation chiffrée avec TSStoat (client non officiel).";
+    "🔒 I propose an encrypted conversation with TSStoat (unofficial client).";
 pub const ATTACHMENT_NAME: &str = "message.tss";
 pub const ATTACHMENT_MEDIA_TYPE: &str = "application/octet-stream";
 
@@ -60,8 +60,16 @@ mod tests {
             assert_eq!(decode_text(&text).unwrap(), vec![0xff; max]);
             assert_eq!(encode_text(&vec![0; max + 1], limit), None);
         }
-        assert_eq!(max_short_envelope_len(2_000), 1_471);
+        assert_eq!(max_short_envelope_len(2_000), 1_470);
         assert_eq!(max_short_envelope_len(10), 0);
+    }
+
+    /// Messages of the first test builds have a French notice.
+    #[test]
+    fn any_notice_is_readable() {
+        for notice in ["🔒 TSStoat · message chiffré", NOTICE_MESSAGE, ""] {
+            assert_eq!(decode_text(&format!("{notice}\nTSS1:AQ")), Ok(vec![1]));
+        }
     }
 
     #[test]

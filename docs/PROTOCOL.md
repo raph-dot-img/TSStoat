@@ -119,17 +119,17 @@ An envelope is one version byte, `0x01`, then a Protobuf `Envelope`. A receiver 
 **Short form.** The Stoat message text is the notice, a line feed, `TSS1:`, then the envelope in base64url without padding:
 
 ```text
-🔒 TSStoat · message chiffré
+🔒 TSStoat · encrypted message
 TSS1:AQ…
 ```
 
-The digit after `TSS` is the version. Stoat counts **UTF-8 bytes** for its limit, which depends on the account. The short form is allowed only if the whole text fits. With a limit of 2,000 bytes, an envelope can have 1,471 bytes.
+The digit after `TSS` is the version. Stoat counts **UTF-8 bytes** for its limit, which depends on the account. The short form is allowed only if the whole text fits. With a limit of 2,000 bytes, an envelope can have 1,470 bytes.
 
 **Long form.** The Stoat message text is the notice alone. The envelope is the attachment `message.tss`, of type `application/octet-stream`. This uses one of the attachment slots of the instance.
 
-A receiver looks for `TSS1:` only at the start of the second line. It ignores the notice text, which can be translated. If both forms are present, it refuses the message.
+A receiver looks for `TSS1:` only at the start of the second line. It ignores the notice text, which can be in any language: the first test builds wrote it in French. If both forms are present, it refuses the message.
 
-An offer uses this notice instead: `🔒 Je propose une conversation chiffrée avec TSStoat (client non officiel).` It contains no link.
+An offer uses this notice instead: `🔒 I propose an encrypted conversation with TSStoat (unofficial client).` It contains no link.
 
 ## 4. Key exchange
 

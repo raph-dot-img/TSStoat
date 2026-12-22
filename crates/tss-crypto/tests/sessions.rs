@@ -46,6 +46,19 @@ fn a_conversation_starts_with_an_offer_and_an_acceptance() {
     assert!(a.matches(b"not a code").is_err());
 }
 
+/// `docs/PROTOCOL.md`, section 5.3: one device, and the limit of 2,000 bytes of Stoat.
+#[test]
+fn a_content_of_one_kibibyte_fits_in_the_short_form() {
+    let (mut alice, mut bob) = pair();
+    let limit = tss_crypto::wire::max_short_envelope_len(2_000);
+    for _ in 0..20 {
+        let envelope = alice.send(&bob.user, &"a".repeat(700));
+        assert!(envelope.len() > 1_024 && envelope.len() <= limit);
+        bob.read(&alice.user, &envelope).unwrap();
+        std::mem::swap(&mut alice, &mut bob);
+    }
+}
+
 #[test]
 fn i3_never_sends_plaintext_in_encrypted_conversation() {
     let mut alice = TestDevice::new("ALICE");
