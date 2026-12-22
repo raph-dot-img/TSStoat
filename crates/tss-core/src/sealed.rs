@@ -789,6 +789,15 @@ impl Link {
             .collect()
     }
 
+    /// Tells whether Stoat has this message, or a change of its line, and the history
+    /// does not know it yet.
+    pub fn is_settling(&self, channel: &Id, stoat: &Id) -> bool {
+        let line = self.sealed.line_on(channel, stoat);
+        let changes = line.map(|line| self.sealed.pending_changes(channel, &line));
+        self.timeline
+            .is_settling(stoat, &changes.unwrap_or_default())
+    }
+
     fn failed_change(&self, channel: &Id, line: &Line) -> Option<&Outgoing> {
         let changes = self.sealed.pending_changes(channel, line);
         changes

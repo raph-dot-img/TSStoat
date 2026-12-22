@@ -6,7 +6,7 @@ Sources read:
 
 | Source | Version or commit |
 |---|---|
-| Production: `https://api.stoat.chat/` and `https://stoat.chat/api/openapi.json` | 0.16.6, read on 21 December 2026 |
+| Production: `https://api.stoat.chat/` and `https://stoat.chat/api/openapi.json` | 0.16.6, read on 21 December 2026. Read again on 22 December 2026, before version 0.1.0: no change |
 | Server `stoatchat/stoatchat`, tag `v0.16.6` | `f54341ae4d5b9b4414543a2cbdd55f26b4a26ffe` (11 December 2026) |
 | Server, development branch | `442669ac82d2e661c1c19611c4441575836be29b` (18 December 2026) |
 | Policy and terms, `stoat.chat` | versions of 11 February 2025 and 30 June 2026 |

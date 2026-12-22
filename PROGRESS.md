@@ -23,7 +23,7 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 ## Known limits
 
 - Two error texts are not precise: a sixth device gives "the encryption failed", and a backup of another account gives "you do not have the permission".
-- On an overloaded machine (three copies of the tests at the same time), `a_deleted_message_does_not_come_back_with_its_edit` often sees 1 deletion on the server instead of 2. The probable cause is a deletion that starts before the edit is confirmed. An encrypted edit could then stay on the server. This is not studied yet. The test passes in a normal run.
+- If the history cannot record that Stoat has an edit (a damaged database, for example), the deletion of its message is refused until the next start, because the edit could stay on the server.
 
 ## What verify does not cover yet
 

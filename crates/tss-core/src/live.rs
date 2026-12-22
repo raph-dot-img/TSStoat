@@ -1440,12 +1440,17 @@ impl Live {
     }
 
     /// Gives up the changes of a line that wait in the outbox. One that is leaving now
-    /// has to arrive first.
+    /// has to arrive first, and the history has to know its Stoat identifier: without
+    /// it, the deletion would forget this change.
     async fn stop_changes(&self, channel: &Id, message: &Id) -> Result<()> {
         let end = tokio::time::Instant::now() + LONGEST_ORDER;
         while tokio::time::Instant::now() < end {
-            let changes = self.lock()?.waiting_changes(channel, message);
-            if changes.is_empty() {
+            let (changes, is_settling) = {
+                let link = self.lock()?;
+                let changes = link.waiting_changes(channel, message);
+                (changes, link.is_settling(channel, message))
+            };
+            if changes.is_empty() && !is_settling {
                 return Ok(());
             }
             for (name, sending) in changes {
@@ -1792,7 +1797,7 @@ impl Live {
                 // A sealed edit replaced a message, so it brings no new one.
                 let edited = outgoing.is_some() && link.timeline.seen(&message.id).is_some();
                 let changes = if edited {
-                    link.timeline.discard(&name);
+                    link.timeline.replaced(&name, &message.id);
                     let new = (*message).clone();
                     Changes {
                         delivered: Some(Delivered {
@@ -1910,3 +1915,6 @@ pub(crate) struct Draft {
     pub mention_replied: bool,
     pub uploads: Vec<UploadId>,
 }
+
+#[cfg(test)]
+mod tests;

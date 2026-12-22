@@ -24,3 +24,11 @@ pub mod session;
 mod timeline;
 mod uploads;
 pub mod views;
+
+/// The helpers of the integration tests name this crate.
+#[cfg(test)]
+extern crate self as tss_core;
+
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;

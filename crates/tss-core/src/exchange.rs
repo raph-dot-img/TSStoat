@@ -952,7 +952,8 @@ impl Live {
                 })
                 .await;
             if settled.is_err() {
-                // The item stays: the next start repairs it.
+                // The item stays: the next start repairs it. Until then, a deletion of
+                // its line is refused, because it could leave this message on Stoat.
                 return;
             }
             let Ok(mut link) = self.lock() else { return };
@@ -960,6 +961,7 @@ impl Live {
             if let SealedKind::Message(line) = kind {
                 link.sealed
                     .deliver(&message.channel, &me, line, &message.id);
+                link.timeline.settled(line);
             }
             link.sealed.note(&message, step(kind, &me));
             let events = link.message_events(&message);

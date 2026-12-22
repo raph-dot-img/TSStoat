@@ -2,9 +2,9 @@
 
 Each version lists what changes for the user. The numbers follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.1.0
 
-First version, 0.1.0. Not published yet.
+First version.
 
 - Encrypted private conversations and groups between TSStoat users, with files, reactions, editions and timed messages.
 - Safety numbers, with a comparison by QR code. A new key blocks sending until the user decides.

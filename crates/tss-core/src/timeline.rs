@@ -76,6 +76,9 @@ pub(crate) struct Timeline {
     /// Order of arrival in `seen`, to forget the oldest first.
     arrivals: VecDeque<Id>,
     outgoing: HashMap<MessageId, Outgoing>,
+    /// Our sealed messages that left the outbox, with their Stoat identifiers, until
+    /// the history knows that Stoat has them.
+    settling: Vec<(LogicalId, Id)>,
     requests: HashMap<RequestId, MessageId>,
     /// Channels where a task sends the messages, one at a time.
     pub lanes: HashSet<Id>,
@@ -144,6 +147,7 @@ impl Timeline {
             .and_then(|nonce| MessageId::new(nonce.as_str()))
             .and_then(|name| Some((self.outgoing.remove(&name)?, name)));
         let nonce = delivered.map(|(outgoing, name)| {
+            self.arrived(&outgoing, &message.id);
             self.names.insert(message.id.clone(), name.clone());
             self.sent.insert(name, message.id.clone());
             (outgoing.item.nonce, outgoing.sealed)
@@ -200,6 +204,32 @@ impl Timeline {
 
     pub fn discard(&mut self, name: &MessageId) {
         self.outgoing.remove(name);
+    }
+
+    /// Stoat has this item, but the history does not know it yet.
+    fn arrived(&mut self, outgoing: &Outgoing, stoat: &Id) {
+        if let Some(SealedKind::Message(message)) = outgoing.sealed {
+            self.settling.push((message, stoat.clone()));
+        }
+    }
+
+    /// A sealed edit took the place of a Stoat message.
+    pub fn replaced(&mut self, name: &MessageId, stoat: &Id) {
+        if let Some(outgoing) = self.outgoing.remove(name) {
+            self.arrived(&outgoing, stoat);
+        }
+    }
+
+    /// The history knows that Stoat has this message.
+    pub fn settled(&mut self, message: LogicalId) {
+        self.settling.retain(|(settling, _)| *settling != message);
+    }
+
+    /// Tells whether the history still has to learn that Stoat has this message, or
+    /// one of these changes.
+    pub fn is_settling(&self, stoat: &Id, changes: &[LogicalId]) -> bool {
+        let mut settling = self.settling.iter();
+        settling.any(|(message, id)| id == stoat || changes.contains(message))
     }
 
     /// Messages of a channel that are not on Stoat, oldest first.
