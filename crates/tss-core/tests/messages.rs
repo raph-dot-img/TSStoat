@@ -533,3 +533,86 @@ async fn changes_of_people_and_servers_reach_the_page() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_moderator_cleans_a_channel() {
+    let mut scene = scene().await;
+    let club = Command::CreateServer {
+        name: "Club".into(),
+    };
+    let Reply::Server(club) = run(&scene.program, club).await.unwrap() else {
+        panic!("not a server")
+    };
+    let direct = scene.channel.clone();
+    let private = scene.send("r0", "private").await;
+    scene.sent(&private.id).await;
+    let news = Command::CreateServerChannel {
+        server: club.id.clone(),
+        name: "news".into(),
+    };
+    let Reply::Channel(news) = run(&scene.program, news).await.unwrap() else {
+        panic!("not a channel")
+    };
+    scene.channel = news.id;
+    for content in ["ad", "another ad", "keep"] {
+        let channel = scene.channel.as_str();
+        scene.mock.post(channel, &scene.bob.id, content);
+    }
+    let messages = scene.latest().await.messages;
+    let names: Vec<MessageId> = messages.iter().map(|m| m.id.clone()).collect();
+
+    let like = Command::SetReaction {
+        message: names[2].clone(),
+        emoji: ReactionEmoji::Unicode("👍".into()),
+        on: true,
+        expected_privacy: Privacy::Clear,
+    };
+    run(&scene.program, like).await.unwrap();
+    scene
+        .message_that(&names[2], |m| !m.reactions.is_empty())
+        .await;
+    let message = names[2].clone();
+    run(&scene.program, Command::ClearReactions { message })
+        .await
+        .unwrap();
+    scene
+        .message_that(&names[2], |m| m.reactions.is_empty())
+        .await;
+
+    let delete = |messages: &[MessageId]| Command::DeleteMessages {
+        messages: messages.to_vec(),
+    };
+    for wrong in [&[][..], &[names[0].clone(), private.id.clone()]] {
+        assert_eq!(
+            run(&scene.program, delete(wrong)).await.unwrap_err(),
+            ErrorCode::BadRequest
+        );
+    }
+    run(&scene.program, delete(&names[..2])).await.unwrap();
+    let left = scene.latest().await.messages;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, names[2]);
+    scene.channel = direct;
+    assert_eq!(scene.latest().await.messages.len(), 1);
+
+    // Without read receipts, the instance learns nothing about the server either.
+    let quiet = Settings {
+        send_read_receipts: false,
+        ..Settings::default()
+    };
+    run(&scene.program, Command::SetSettings(quiet))
+        .await
+        .unwrap();
+    let before = scene.mock.records().len();
+    let server = club.id;
+    run(&scene.program, Command::MarkServerRead { server })
+        .await
+        .unwrap();
+    until(
+        &mut scene.events,
+        |event| matches!(event, Event::Channel(channel) if channel.server.is_some() && !channel.unread),
+    )
+    .await;
+    assert_eq!(scene.mock.records().len(), before);
+    scene.mock.assert_no_violation();
+}

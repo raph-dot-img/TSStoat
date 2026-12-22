@@ -55,6 +55,7 @@ handles!(
     KeyRef,
     MembersRef,
     DeviceId,
+    AuditEntryId,
 );
 
 #[expect(clippy::expect_used, reason = "the source has a stricter form")]
@@ -84,12 +85,12 @@ fn non_empty(text: Option<&String>) -> Option<String> {
     text.filter(|text| !text.is_empty()).cloned()
 }
 
-fn millis(time: SystemTime) -> ipc::TimestampMs {
+pub(crate) fn millis(time: SystemTime) -> ipc::TimestampMs {
     let since = time.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO);
     i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
 }
 
-fn date(date: Timestamp) -> ipc::TimestampMs {
+pub(crate) fn date(date: Timestamp) -> ipc::TimestampMs {
     i64::try_from(date.get().unix_timestamp_nanos() / 1_000_000).unwrap_or(i64::MAX)
 }
 

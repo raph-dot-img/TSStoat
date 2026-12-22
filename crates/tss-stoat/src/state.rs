@@ -100,6 +100,11 @@ impl StoatState {
         &self.policy_changes
     }
 
+    /// The user accepted the new terms. No event says it.
+    pub fn accept_policies(&mut self) {
+        self.policy_changes.clear();
+    }
+
     pub fn unread(&self, channel: &Id) -> Option<&Unread> {
         self.unreads.get(channel)
     }

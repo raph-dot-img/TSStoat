@@ -34,6 +34,7 @@ pub fn error_text(t: &'static Texts, code: ErrorCode) -> &'static str {
         ErrorCode::NotLoggedIn => t.err_not_logged_in,
         ErrorCode::InvalidCredentials => t.err_invalid_credentials,
         ErrorCode::MfaRequired => t.err_mfa_required,
+        ErrorCode::AccountUnfinished => t.err_account_unfinished,
         ErrorCode::InvalidMfaCode => t.err_invalid_mfa,
         ErrorCode::InvalidInstance => t.err_invalid_instance,
         ErrorCode::PermissionDenied => t.err_permission,
@@ -443,6 +444,7 @@ texts! {
     err_unsupported_file: "Type de fichier non géré.", "Unsupported file type.";
     err_rate_limited: "Trop de demandes. Attends un peu.", "Too many requests. Wait a moment.";
     err_offline: "Hors ligne.", "Offline.";
+    err_account_unfinished: "Ton compte Stoat n'a pas encore de nom d'utilisateur. Finis l'inscription dans le client officiel, puis reviens.", "Your Stoat account has no user name yet. Finish the sign-up in the official client, then come back.";
     err_instance: "L'instance a refusé la demande.", "The instance refused the request.";
     err_unsupported: "Cette version ne gère pas cette fonction.", "This version does not support this function.";
     err_internal: "Erreur interne.", "Internal error.";

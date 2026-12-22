@@ -86,6 +86,11 @@ pub enum Command {
     },
     Logout,
     ListAccountSessions,
+    /// The proofs that Stoat accepts for this account.
+    ListMfaMethods,
+    /// New terms of the instance that the user did not accept yet.
+    ListPolicyChanges,
+    AcceptPolicyChanges,
     /// Stoat asks for a proof: the password, or a code if the account uses the
     /// verification in two steps.
     RevokeAccountSession {
@@ -139,6 +144,15 @@ pub enum Command {
         on: bool,
         expected_privacy: Privacy,
     },
+    /// Deletes from 1 to 100 messages of one channel, for the moderators. Stoat
+    /// refuses a message older than 7 days.
+    DeleteMessages {
+        messages: Vec<MessageId>,
+    },
+    /// Removes all the reactions, for the moderators.
+    ClearReactions {
+        message: MessageId,
+    },
     SetPinned {
         message: MessageId,
         pinned: bool,
@@ -158,6 +172,9 @@ pub enum Command {
     },
     MarkRead {
         channel: ChannelId,
+    },
+    MarkServerRead {
+        server: ServerId,
     },
     Typing {
         channel: ChannelId,
@@ -274,9 +291,36 @@ pub enum Command {
         server: ServerId,
         role: RoleId,
     },
+    /// Highest role first. The list has every role of the server.
+    OrderRoles {
+        server: ServerId,
+        roles: Vec<RoleId>,
+    },
     SetPermissions {
         target: PermissionTarget,
         value: PermissionOverride,
+    },
+    /// Newest entries first. `before` is the last entry that the page has.
+    FetchAuditLog {
+        server: ServerId,
+        before: Option<AuditEntryId>,
+    },
+    /// An emoji of a server that the user is not in.
+    FetchEmoji {
+        emoji: EmojiId,
+    },
+    /// The name has 1 to 32 characters: `a-z`, `0-9` and `_`.
+    CreateEmoji {
+        server: ServerId,
+        name: String,
+        image: UploadId,
+    },
+    RenameEmoji {
+        emoji: EmojiId,
+        name: String,
+    },
+    DeleteEmoji {
+        emoji: EmojiId,
     },
     CreateInvite {
         channel: ChannelId,
@@ -440,6 +484,8 @@ pub enum Reply {
     Strength(PassphraseStrength),
     Login(LoginOutcome),
     AccountSessions(Vec<AccountSessionView>),
+    MfaMethods(Vec<MfaMethod>),
+    PolicyChanges(Vec<PolicyChangeView>),
     Snapshot(Box<Snapshot>),
     Messages(MessagePage),
     /// The message is in the outbox. Its progress arrives as events.
@@ -450,6 +496,8 @@ pub enum Reply {
     Members(MemberPage),
     Bans(Vec<BanView>),
     Role(RoleView),
+    AuditLog(AuditLogPage),
+    Emoji(EmojiView),
     Invite(InviteView),
     Invites(Vec<InviteView>),
     Report(ReportPreview),

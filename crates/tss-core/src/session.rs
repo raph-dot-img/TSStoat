@@ -485,6 +485,12 @@ impl Sessions {
     ) -> Result<Reply> {
         let outcome = match outcome {
             tss_stoat::LoginOutcome::Success(client, session) => {
+                // Every other call would answer that the session is invalid. The check itself may
+                // fail: the connection then finds the problem.
+                if client.needs_onboarding().await.unwrap_or(false) {
+                    let _ = client.logout(&HumanAction::from_click()).await;
+                    return Err(ErrorCode::AccountUnfinished.into());
+                }
                 self.start_account(client, &session.token, Some(session.id))
                     .await?;
                 LoginOutcome::LoggedIn
@@ -802,7 +808,7 @@ fn is_idle(open: &Open) -> bool {
     lock(&open.activity).idle() >= limit
 }
 
-fn shown_method(method: tss_stoat::model::MfaMethod) -> Option<MfaMethod> {
+pub(crate) fn shown_method(method: tss_stoat::model::MfaMethod) -> Option<MfaMethod> {
     use tss_stoat::model::MfaMethod as Stoat;
     match method {
         Stoat::Totp => Some(MfaMethod::Totp),

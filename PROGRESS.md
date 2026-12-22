@@ -3,7 +3,7 @@
 Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
 - **Current phase: 9.** Phases 0 to 8 are finished. The independent review of phase 7 gave 18 findings (0 critical, 4 high), all corrected with a test (`cargo test -p tss-core --test hostile --test secure`).
-- **Next action:** performance with 50,000 messages, then phase 10. In parallel: reports, notifications for each channel, release commands.
+- **Next action:** correct the failing test of `cargo test -p tss-web --test browser` and merge `crypto.bundle` (6612df3). Then: `tsstoat backup export` and `backup import` (SPEC.md, section 11), the pages of the administration functions, `mention_replied` and the changed-key notice in encrypted conversations, the coverage, and the second independent review at the end of phase 11.
 
 | Phase | State | Evidence |
 |---|---|---|
@@ -17,7 +17,7 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 | 7 | done | `cargo test -p tss-core --test encrypted`: two whole programs, no marker on the server (`i3_i4_two_people_write_and_the_server_reads_nothing`), key change, lost answers, timers, messages missed while closed. `cargo test -p tsstoat --test daily i2_`: the same in two Chromium windows |
 | 8 | done | `three_people_encrypt_a_group` in the same file, and `cargo test -p tss-core --test secure` |
 | 9 | connected | `a_second_device_reads_and_writes_after_the_link`, `a_backup_gives_the_history_back`, `cargo test -p tss-core --test devices` |
-| 10, 11 | started | user guide and README in two languages, accessibility checks with axe-core |
+| 10, 11 | started. 50,000 local messages (`cargo run --release -p tss-core --example large_history`, 4 shared CPUs, simulated server in the same process): interface ready 0.7 s and history readable 1.4 s after the passphrase, 254 MB at rest. Goals of SPEC.md: 2 s and 300 MB | user guide and README in two languages, accessibility checks with axe-core |
 
 ## What verify does not cover yet
 

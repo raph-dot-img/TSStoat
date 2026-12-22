@@ -54,6 +54,8 @@ ids! {
     InviteCode,
     /// A session of the Stoat account, as shown in the list of sessions.
     AccountSessionId,
+    /// An entry of the audit log of a server.
+    AuditEntryId,
     /// A TSStoat installation linked to the account.
     DeviceId,
     UploadId,

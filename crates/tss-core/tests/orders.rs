@@ -9,8 +9,8 @@ use tss_core::media::{MediaBook, MediaSource};
 use tss_core::reports::{Draft, Subject};
 use tss_core::views::Views;
 use tss_ipc::{
-    Abilities, ApiError, CategoryId, CategoryView, Change, ChannelKind, ChannelView, Command,
-    Connection, ConversationSecurity, EncryptionState, ErrorCode, FriendAction, MessageId,
+    Abilities, ApiError, AuditKind, CategoryId, CategoryView, Change, ChannelKind, ChannelView,
+    Command, Connection, ConversationSecurity, EncryptionState, ErrorCode, FriendAction, MessageId,
     MfaMethod, PermissionOverride, PermissionTarget, Presence, Relationship, Reply, ServerView,
     Snapshot, UploadId, UserId, UserView,
 };
@@ -774,5 +774,157 @@ async fn a_report_sends_what_the_preview_shows() {
     assert_eq!(sent.operation, "POST /safety/report");
     let body = String::from_utf8(sent.body).unwrap();
     assert!(body.contains("an insult") && body.contains("Please look"));
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn a_server_is_administered() {
+    let World {
+        mock,
+        mut alice,
+        mut bob,
+        ..
+    } = world(false).await;
+    let club = Command::CreateServer {
+        name: "Club".into(),
+    };
+    let id = server(alice.ok(club).await).id;
+    let mut roles = Vec::new();
+    for name in ["Reader", "Guide"] {
+        let role = Command::CreateRole {
+            server: id.clone(),
+            name: name.into(),
+        };
+        let Reply::Role(role) = alice.ok(role).await else {
+            panic!("not a role")
+        };
+        roles.push(role.id);
+    }
+    for _ in 0..2 {
+        roles.reverse();
+        let order = Command::OrderRoles {
+            server: id.clone(),
+            roles: roles.clone(),
+        };
+        alice.ok(order).await;
+        let shown = |s: &Snapshot| s.servers[0].roles.iter().map(|r| r.id.clone()).collect();
+        alice
+            .until(|s| <Vec<_> as PartialEq>::eq(&shown(s), &roles))
+            .await;
+    }
+
+    let make = |name: &str, image: &str| Command::CreateEmoji {
+        server: id.clone(),
+        name: name.into(),
+        image: UploadId::new(image).unwrap(),
+    };
+    assert_eq!(
+        alice.code(make("otter", "absent")).await,
+        ErrorCode::NotFound
+    );
+    alice.ok(make("otter", "picture")).await;
+    alice.until(|s| s.emojis.len() == 1).await;
+    let emoji = alice.snapshot().emojis[0].id.clone();
+    let rename = Command::RenameEmoji {
+        emoji: emoji.clone(),
+        name: "weasel".into(),
+    };
+    assert_eq!(
+        bob.code(rename.clone()).await,
+        ErrorCode::PermissionDenied,
+        "bob is not in the server"
+    );
+    alice.ok(rename).await;
+    alice.until(|s| s.emojis[0].name == "weasel").await;
+    // Bob can still show it when he meets it in a message.
+    let fetch = Command::FetchEmoji {
+        emoji: emoji.clone(),
+    };
+    let Reply::Emoji(seen) = bob.ok(fetch).await else {
+        panic!("not an emoji")
+    };
+    assert_eq!((&seen.id, seen.name.as_str()), (&emoji, "weasel"));
+    alice.ok(Command::DeleteEmoji { emoji }).await;
+    alice.until(|s| s.emojis.is_empty()).await;
+
+    let log = |before| Command::FetchAuditLog {
+        server: id.clone(),
+        before,
+    };
+    let Reply::AuditLog(page) = alice.ok(log(None)).await else {
+        panic!("not a log")
+    };
+    let last = &page.entries[0];
+    assert_eq!(last.kind, AuditKind::EmojiDelete);
+    assert_eq!(last.by.as_str(), alice.client.user_id().as_str());
+    assert!(last.at > 0);
+    assert!(!page.has_older);
+    assert_eq!(page.users.len(), 1);
+    let created = page
+        .entries
+        .iter()
+        .find(|entry| entry.kind == AuditKind::RoleCreate);
+    assert!(created.is_some_and(|entry| entry.role.is_some() && entry.name.is_some()));
+    let Reply::AuditLog(older) = alice.ok(log(Some(last.id.clone()))).await else {
+        panic!("not a log")
+    };
+    assert_eq!(older.entries, page.entries[1..]);
+    assert!(bob.run(log(None)).await.is_err());
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn a_whole_server_is_marked_as_read() {
+    let World {
+        mock,
+        mut alice,
+        bob_user,
+        ..
+    } = world(false).await;
+    let club = Command::CreateServer {
+        name: "Club".into(),
+    };
+    let id = server(alice.ok(club).await).id;
+    for name in ["news", "talk"] {
+        let new = Command::CreateServerChannel {
+            server: id.clone(),
+            name: name.into(),
+        };
+        let room = channel(alice.ok(new).await).id;
+        mock.post(room.as_str(), &bob_user.id, "hello");
+    }
+    let unread = |s: &Snapshot| s.channels.iter().filter(|c| c.unread).count();
+    alice.until(|s| unread(s) == 2).await;
+    alice.ok(Command::MarkServerRead { server: id }).await;
+    alice.until(|s| unread(s) == 0).await;
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn new_terms_are_shown_until_the_user_accepts_them() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    mock.change_policy(&user);
+    let mut alice = Program::start(&mock, &user).await;
+    let count = |reply| match reply {
+        Reply::PolicyChanges(changes) => changes.len(),
+        other => panic!("not terms: {other:?}"),
+    };
+    assert_eq!(count(alice.ok(Command::ListPolicyChanges).await), 1);
+    let accepted = |mock: &MockServer| {
+        let records = mock.records();
+        records
+            .iter()
+            .any(|record| record.operation == "POST /policy/acknowledge")
+    };
+    assert!(!accepted(&mock), "I9: only a click accepts the terms");
+    alice.ok(Command::AcceptPolicyChanges).await;
+    assert!(accepted(&mock));
+    assert_eq!(count(alice.ok(Command::ListPolicyChanges).await), 0);
+
+    let Reply::MfaMethods(methods) = alice.ok(Command::ListMfaMethods).await else {
+        panic!("not methods")
+    };
+    assert_eq!(methods, [MfaMethod::Password]);
     mock.assert_no_violation();
 }
