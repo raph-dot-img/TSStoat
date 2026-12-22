@@ -132,7 +132,7 @@ fn editor(
                     ))
                 })
             },
-            context_line(ui, draft, change),
+            context_line(ui, draft, change, seen),
             pending_files(ui, draft, change, keep_metadata),
             move || {
                 emoji_open.get().then(|| {
@@ -407,7 +407,7 @@ fn add_files(ui: Ui, channel: &ChannelId, files: Vec<web_sys::File>, keep_metada
 
 type Edit = Callback<Box<dyn Fn(&mut Draft)>>;
 
-fn context_line(ui: Ui, draft: Memo<Draft>, change: Edit) -> AnyView {
+fn context_line(ui: Ui, draft: Memo<Draft>, change: Edit, privacy: Memo<Privacy>) -> AnyView {
     let editing = Memo::new(move |_| draft.with(|d| d.editing.is_some()));
     let reply = Memo::new(move |_| draft.with(|d| d.reply.clone()));
     let mention = Memo::new(move |_| draft.with(|d| d.mention));
@@ -433,11 +433,17 @@ fn context_line(ui: Ui, draft: Memo<Draft>, change: Edit) -> AnyView {
                         " ",
                         summary(&message.content),
                     )),
-                    toggle(
-                        ui.t(|t| t.mention_author),
-                        move || mention.get(),
-                        move |on| change.run(Box::new(move |d| d.mention = on)),
-                    ),
+                    // Stoat tells the author. It must not know the replies of an
+                    // encrypted conversation.
+                    move || {
+                        (privacy.get() == Privacy::Clear).then(|| {
+                            toggle(
+                                ui.t(|t| t.mention_author),
+                                move || mention.get(),
+                                move |on| change.run(Box::new(move |d| d.mention = on)),
+                            )
+                        })
+                    },
                     stop,
                 ))
                 .into_any(),

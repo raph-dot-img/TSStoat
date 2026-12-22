@@ -658,10 +658,14 @@ impl Live {
                 known
             }
             Incoming::Offer { .. } | Incoming::OwnMessage(None) | Incoming::AlreadyKnown => known,
-            Incoming::KeyChanged { .. } => {
+            Incoming::KeyChanged { user } => {
                 keys_changed = true;
                 match is_exchange {
-                    true => known,
+                    // The offer or the acceptance is not valid before the decision of
+                    // the user, so the page says what happened instead.
+                    true => Some(Shown::Notice(ipc::SystemNotice::KeyChanged {
+                        user: views::id(&user),
+                    })),
                     false => unreadable(UndecryptableReason::NoSession),
                 }
             }

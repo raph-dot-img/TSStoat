@@ -263,6 +263,8 @@ async fn i5_a_new_key_stops_everything_until_the_user_decides() {
     })
     .await;
     alice.reach(&channel, EncryptionState::KeyChanged).await;
+    let told = |m: &MessageView| matches!(&m.system, Some(SystemNotice::KeyChanged { user }) if *user == bob.id());
+    alice.sees(&channel, told).await;
     let security = alice.channel(&channel).await.security;
     assert_eq!(security.trust, Trust::KeyChanged);
     let Some(SendBlock::KeyChanged { changes }) = security.block else {
@@ -471,6 +473,54 @@ async fn three_people_encrypt_a_group() {
             Err(ErrorCode::SendBlocked)
         );
     }
+    let david = Person::new(&mock, &users[3]).await;
+    david.ok(offer()).await;
+    let people = [&alice, &bob, &carole, &david];
+    // Everybody has the offer of David before the confirmation.
+    for person in people {
+        person.reach(&group, EncryptionState::Encrypted).await;
+        for _ in 0..200 {
+            let security = person.channel(&group).await.security;
+            let block = security.block;
+            if security.missing_members.is_empty()
+                && matches!(block, Some(SendBlock::NewMembers { .. }))
+            {
+                break;
+            }
+            pause().await;
+        }
+        confirm(person).await;
+    }
+    for (index, person) in people.iter().enumerate() {
+        let text = format!("MARQUEUR-à-quatre-{index}");
+        person.send(&group, &text).await;
+        for other in people {
+            other.reads(&group, &text).await;
+        }
+    }
+
+    // Carole leaves. The next messages use keys that she never had.
+    let close = Command::CloseChannel {
+        channel: group.clone(),
+    };
+    carole.ok(close).await;
+    let people = [&alice, &bob, &david];
+    for person in people {
+        for _ in 0..200 {
+            if person.channel(&group).await.recipients.len() == 3 {
+                break;
+            }
+            pause().await;
+        }
+    }
+    for (index, person) in people.iter().enumerate() {
+        let text = format!("MARQUEUR-sans-elle-{index}");
+        person.send(&group, &text).await;
+        for other in people {
+            other.reads(&group, &text).await;
+        }
+    }
+    assert!(!mock.has_received(b"MARQUEUR"));
     mock.assert_no_violation();
 }
 
