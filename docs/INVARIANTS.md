@@ -45,10 +45,10 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 - Test, history: `i6_a_message_id_from_the_future_moves_no_position`, `i6_a_page_without_progress_ends_the_catch_up`, `i6_one_broken_file_does_not_hide_the_next_messages`, `i6_the_server_cannot_choose_the_timer_or_the_edit`.
 - Test, members: `i6_a_phantom_member_or_device_blocks_the_message`, `i6_a_new_member_blocks_the_group_until_the_confirmation`, `i6_different_member_lists_give_a_warning`, `i6_an_added_member_is_visible`.
 - Test, order: `i6_dropped_events_are_found_in_the_history`, `i6_replayed_and_reordered_events_are_visible_to_the_caller`, `i6_catch_up_ends_when_the_server_repeats_a_page`, `i6_any_order_of_events_keeps_the_state_consistent`.
-- Test, size and format: `i6_giant_answers_are_cut`, `i6_nested_groups_are_bounded`, `i6_random_bytes_never_panic`, `i6_arbitrary_events_do_not_stop_the_client`, `i6_no_text_makes_the_parser_panic`.
+- Test, size and format: `i6_giant_answers_are_cut`, `i6_nested_groups_are_bounded`, `i6_random_bytes_never_panic`, `i6_a_member_cannot_make_our_records_look_damaged`, `i6_arbitrary_events_do_not_stop_the_client`, `i6_no_text_makes_the_parser_panic`.
 - Test, network: `i6_a_download_never_leaves_the_file_server`, `i6_a_redirect_cannot_leave_the_file_server`, `i6_a_public_instance_cannot_point_at_the_local_network`, `i6_private_addresses_are_recognised`.
-- Fuzzing: envelope, identity document, passphrase file, backup, link package and archive data (`crates/tss-crypto/fuzz`, `crates/tss-core/fuzz`). Markdown (`crates/tss-ui/fuzz`), 10 minutes. Commands of the page and raw requests to the local server, HTTP and WebSocket (`crates/tss-web/fuzz`), 10 minutes each.
-- **Gap**: the fuzz target for Stoat events does not exist. The targets of `tss-crypto` and `tss-core` did not run for the 10 minutes of phase 11: the longest run is 2 minutes.
+- Fuzzing: envelope, received ciphertexts, identity document, passphrase file, backup, link package and archive data (`crates/tss-crypto/fuzz`, `crates/tss-core/fuzz`). Markdown (`crates/tss-ui/fuzz`). Commands of the page and raw requests to the local server, HTTP and WebSocket (`crates/tss-web/fuzz`). Each target ran for 10 minutes on 2026-12-22 without a crash.
+- **Gap**: the fuzz target for Stoat events did not run for 10 minutes yet.
 - **Gap**: a server that deletes or delays messages is not always visible.
 
 ## I7. Nothing sensitive at rest in clear

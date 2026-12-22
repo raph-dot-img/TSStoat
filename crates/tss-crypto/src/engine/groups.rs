@@ -307,7 +307,8 @@ pub(super) fn receive(
             &signal_sender,
             &message,
             &mut stores,
-        ))?;
+        ))
+        .map_err(CryptoError::from_received)?;
         let info = StoredSenderKeyInfo {
             channel: channel.to_string(),
             received_ms: now,
@@ -331,11 +332,9 @@ pub(super) fn receive(
     if info.channel != channel.as_str() {
         return Err(CryptoError::Context("Sender Key channel"));
     }
-    let bytes = Zeroizing::new(block_on(group_decrypt(
-        ciphertext,
-        &mut stores,
-        &signal_sender,
-    ))?);
+    let bytes = block_on(group_decrypt(ciphertext, &mut stores, &signal_sender))
+        .map(Zeroizing::new)
+        .map_err(CryptoError::from_received)?;
     let content = open_content(&bytes, author, sender.device, channel)?;
     if matches!(
         content.body,
@@ -391,4 +390,94 @@ fn delete_old_keys(tx: &Tx<'_>, sender: Address, channel: &StoatId, newest: &[u8
         tx.delete(space::SENDER_KEY_INFO, &key);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use libsignal_protocol::KeyPair;
+
+    use super::*;
+    use crate::{Draft, OfferScope};
+
+    const NOW: u64 = 1_798_000_000_000;
+
+    fn stoat_id(text: &str) -> StoatId {
+        format!("01{text:0>24}").parse().unwrap()
+    }
+
+    /// A member with another client can send any Sender Key. Here its chain is at the
+    /// last position, and libsignal reports that as a damaged state.
+    #[test]
+    fn i6_a_member_cannot_make_our_records_look_damaged() {
+        let channel = stoat_id("CHANNE1");
+        let (mallory, bob) = (stoat_id("MA110RY"), stoat_id("B0B"));
+        let mut engines = [&mallory, &bob].map(|user| {
+            let instance = "stoat.test".parse().unwrap();
+            let user = user.clone();
+            let (mut engine, _) = Engine::create(&AccountId { instance, user }, NOW).unwrap();
+            engine.commit();
+            engine
+        });
+        let scope = OfferScope::Group {
+            members: vec![mallory.clone(), bob.clone()],
+        };
+        let offers = [0, 1].map(|i| {
+            let staged = engines[i].create_offer(&scope, &channel, NOW).unwrap();
+            engines[i].commit();
+            match Envelope::decode(&staged.value.envelope).unwrap() {
+                Envelope::Offer(offer) => offer,
+                _ => panic!("not an offer"),
+            }
+        });
+        let [attacker, victim] = &mut engines;
+        drop(attacker.use_offer(&bob, &channel, &offers[1], NOW).unwrap());
+        attacker.commit();
+        drop(
+            victim
+                .use_offer(&mallory, &channel, &offers[0], NOW)
+                .unwrap(),
+        );
+        victim.commit();
+
+        let forged = attacker.stage(|tx| {
+            let mut rng = OsRng.unwrap_err();
+            let (distribution, signing) = (Uuid::new_v4(), KeyPair::generate(&mut rng));
+            let key = SenderKeyDistributionMessage::new(
+                3,
+                distribution,
+                1,
+                u32::MAX,
+                vec![1; 32],
+                signing.public_key,
+            )?;
+            let key = Draft::new(Body::GroupKey(Zeroizing::new(key.serialized().to_vec())));
+            let content = build_content(tx, &key, &channel, NOW)?;
+            let document = identity::pinned(tx, peer_id(tx, &bob)?.address())?;
+            let address = Address {
+                account: peer_id(tx, &bob)?.address(),
+                device: document.unwrap().1.devices[0].id,
+            };
+            let message = SenderKeyMessage::new(
+                3,
+                distribution,
+                1,
+                u32::MAX,
+                vec![0; 32].into(),
+                &mut rng,
+                &signing.private_key,
+            )?;
+            Envelope::Group(Sealed {
+                sender_device: own_address(tx)?.device,
+                pairwise: vec![encrypt_for(tx, address, &content.encode_padded()?, NOW)?],
+                group: Some(message.serialized().to_vec()),
+            })
+            .encode()
+            .map_err(Into::into)
+        });
+        let forged = forged.unwrap().value;
+        let error = victim
+            .receive(&mallory, &channel, &forged, NOW)
+            .unwrap_err();
+        assert!(matches!(error, CryptoError::Undecryptable), "{error:?}");
+    }
 }

@@ -103,13 +103,17 @@ pub(crate) struct StoredKyber {
     pub owner: Vec<u8>,
 }
 
+/// The type of error is only for our store: [`CryptoError::from_received`] must not
+/// take it for an error in a message.
 fn corrupt<E>(_: E) -> SignalProtocolError {
-    SignalProtocolError::InvalidState("store", "damaged record".into())
+    SignalProtocolError::for_application_callback("store")(CryptoError::Corrupt("store"))
 }
 
 /// The engine writes prekeys with their owner. libsignal never saves them.
 fn saved_by_the_engine() -> SignalProtocolError {
-    SignalProtocolError::InvalidState("store", "prekeys are read-only".into())
+    SignalProtocolError::for_application_callback("store")(CryptoError::Library(
+        "prekeys are read-only",
+    ))
 }
 
 fn sender_key_id(sender: &ProtocolAddress, distribution: Uuid) -> SignalResult<Vec<u8>> {

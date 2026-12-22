@@ -304,7 +304,12 @@ fn timeline(id: ChannelId) -> AnyView {
                 return;
             };
             let below = element.scroll_height() - element.scroll_top() - element.client_height();
-            at_end.set_value(below < 40 && !ui.has_newer.get_untracked());
+            let end = below < 40 && !ui.has_newer.get_untracked();
+            // An event of the previous scroll can come after new rows. The reader did
+            // not move then, and the next frame goes to the end.
+            if end || !changing.get_value() {
+                at_end.set_value(end);
+            }
             if !changing.get_value() {
                 place_kept.set_value(first_visible(&element));
             }

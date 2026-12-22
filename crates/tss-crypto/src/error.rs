@@ -67,6 +67,22 @@ pub enum CryptoError {
     Library(&'static str),
 }
 
+impl CryptoError {
+    /// An error of libsignal while it reads what a contact sent. A contact can choose
+    /// values that libsignal reports as a damaged session, for example the last
+    /// position of a Sender Key chain. That is an unreadable message, not a problem of
+    /// this device. Errors of our store keep their meaning.
+    pub(crate) fn from_received(error: SignalProtocolError) -> Self {
+        use SignalProtocolError as E;
+        match error {
+            E::InvalidState(..)
+            | E::InvalidSessionStructure(_)
+            | E::InvalidSenderKeySession { .. } => Self::Undecryptable,
+            other => other.into(),
+        }
+    }
+}
+
 impl From<SignalProtocolError> for CryptoError {
     fn from(error: SignalProtocolError) -> Self {
         use SignalProtocolError as E;
