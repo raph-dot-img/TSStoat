@@ -1,0 +1,49 @@
+# Builds the Windows program to try it before a release. It publishes nothing:
+# the result is an artifact of the run, for the people who can read this repository.
+#
+# It does not run at each push, to save the minutes of GitHub Actions. It runs when
+# this file changes on `develop`, or by hand once this file is on the default branch.
+name: Windows build
+
+on:
+  push:
+    branches: [develop]
+    paths: [.github/workflows/windows-build.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: choco install protoc nasm --yes
+      - run: cargo xtask dist
+      - name: Start the program
+        run: |
+          program=$(echo target/dist/tsstoat-*.exe)
+          "$program" version
+          "$program" doctor
+      - name: Write SHA512SUMS
+        run: cd target/dist && sha512sum --text tsstoat-*.exe | tee SHA512SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tsstoat-windows
+          path: target/dist/
+          if-no-files-found: error
+          retention-days: 14
