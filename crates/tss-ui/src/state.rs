@@ -702,6 +702,7 @@ impl Ui {
             }
         });
         self.crossing.update_value(|(_, events)| events.clear());
+        self.connection.set(Connection::Connecting);
         self.loading.set(false);
         self.has_older.set(false);
         self.has_newer.set(false);
