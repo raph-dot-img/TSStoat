@@ -468,7 +468,8 @@ fn decrypt_from(
         &mut { stores },
         &mut OsRng.unwrap_err(),
     ))
-    .map(Zeroizing::new)?;
+    .map(Zeroizing::new)
+    .map_err(CryptoError::from_received)?;
     // libsignal can have archived the active session, to end a disagreement about
     // which session is active. Then there is nothing to check.
     if session_meets(tx, from, now, SessionUsabilityRequirements::empty())? {
