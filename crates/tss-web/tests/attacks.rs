@@ -123,17 +123,9 @@ impl Lab {
         for (name, value) in headers {
             request.push_str(&format!("{name}: {value}\r\n"));
         }
-        request.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+        request.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
         let mut stream = TcpStream::connect(self.address).await.unwrap();
         stream.write_all(request.as_bytes()).await.unwrap();
-        // The server can refuse a large body from its declared size. If the body leaves
-        // anyway, the system can cut the connection before we read the answer.
-        let is_large = body.len() > 100_000;
-        let patience = std::time::Duration::from_millis(if is_large { 2_000 } else { 0 });
-        let is_answered = tokio::time::timeout(patience, stream.readable()).await;
-        if !is_large || is_answered.is_err() {
-            stream.write_all(body.as_bytes()).await.unwrap();
-        }
         let mut bytes = Vec::new();
         stream.read_to_end(&mut bytes).await.unwrap();
         let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -527,14 +519,12 @@ async fn sizes_and_names_are_bounded() {
     };
     assert_eq!(upload(1000).await.status, 200);
     assert_eq!(upload(1001).await.status, 413);
-    let big = format!(
-        r#"{{"add_friend_by_name":{{"username":"{}"}}}}"#,
-        "x".repeat(300_000)
-    );
-    assert_eq!(
-        lab.post(paths::COMMAND, Some(&session), &big).await.status,
-        413
-    );
+    // One byte too many. With more, the server can close before it has read them all,
+    // and some systems then lose its answer.
+    let command = |name: &str| format!(r#"{{"add_friend_by_name":{{"username":"{name}"}}}}"#);
+    let big = command(&"x".repeat(256 * 1024 + 1 - command("").len()));
+    let answer = lab.post(paths::COMMAND, Some(&session), &big).await;
+    assert_eq!(answer.status, 413);
     let (host, origin, bearer) = (
         lab.address.to_string(),
         lab.origin(),

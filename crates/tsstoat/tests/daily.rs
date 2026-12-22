@@ -536,6 +536,8 @@ async fn member(b: &mut Browser, name: &str) {
     let find = format!(
         "[...document.querySelectorAll('.members button')].findIndex(e => e.innerText.includes('{name}'))"
     );
+    // The end of a former dialog arrives late, and would close the new one.
+    b.wait("!document.querySelector('dialog')").await;
     b.wait(&format!("{find} >= 0")).await;
     let index = b.eval(&find).await.as_u64().unwrap();
     b.eval(&format!(
