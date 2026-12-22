@@ -63,8 +63,14 @@ jobs:
         include:
           - os: macos-15
             setup: brew install protobuf
+          # Homebrew compiles protobuf for this target, which takes more than 25 minutes.
+          # This is the official program.
           - os: macos-15-intel
-            setup: brew install protobuf
+            setup: |
+              curl --fail --silent --show-error --location --output "$RUNNER_TEMP/protoc.zip" https://github.com/protocolbuffers/protobuf/releases/download/v33.2/protoc-33.2-osx-x86_64.zip
+              echo "dba51cfcc85076d56e7de01a647865c5a7f995c3dce427d5215b53e50b7be43f  $RUNNER_TEMP/protoc.zip" | shasum -a 256 -c
+              unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
+              echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
           - os: windows-2025
             setup: choco install protoc nasm --yes
     runs-on: ${{ matrix.os }}
