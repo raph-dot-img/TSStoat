@@ -34,6 +34,11 @@ pub fn program() -> Result<()> {
         // No date in the program. The WebAssembly linker does not know this option.
         rust_flags.push("\x1f-Clink-arg=/Brepro");
     }
+    // Cargo does not see that the date changed, and would keep an old one.
+    let results = ui::target_dir().join(target).join("release");
+    if results.exists() {
+        fs::remove_dir_all(&results)?;
+    }
     // An explicit target keeps the flags away from the build scripts.
     let status = Command::new(cargo())
         .current_dir(root())
@@ -47,10 +52,7 @@ pub fn program() -> Result<()> {
     }
 
     let extension = std::env::consts::EXE_SUFFIX;
-    let built = ui::target_dir()
-        .join(target)
-        .join("release")
-        .join(format!("tsstoat{extension}"));
+    let built = results.join(format!("tsstoat{extension}"));
     let path = directory()?.join(format!("tsstoat-{VERSION}-{target}{extension}"));
     fs::copy(built, &path)?;
     println!("{}", path.display());
