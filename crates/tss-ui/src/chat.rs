@@ -302,6 +302,7 @@ fn timeline(id: ChannelId) -> AnyView {
     let at_end = StoredValue::new(true);
     let place_kept = StoredValue::new(None::<(String, f64)>);
     let changing = StoredValue::new(false);
+    let last_top = StoredValue::new(0);
 
     // Keep the place of the reader when rows change. The height of the list is
     // not sufficient: rows can leave one end while others arrive at the other.
@@ -362,7 +363,12 @@ fn timeline(id: ChannelId) -> AnyView {
                 return;
             };
             let below = element.scroll_height() - element.scroll_top() - element.client_height();
-            at_end.set_value(below < 40 && !ui.has_newer.get_untracked());
+            // Only the reader leaves the end, by going up. A picture that grows
+            // under the view does not.
+            let top = element.scroll_top();
+            let follows = at_end.get_value() && top >= last_top.get_value();
+            last_top.set_value(top);
+            at_end.set_value((below < 40 || follows) && !ui.has_newer.get_untracked());
             if !changing.get_value() {
                 place_kept.set_value(first_visible(&element));
             }

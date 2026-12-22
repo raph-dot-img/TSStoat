@@ -451,6 +451,8 @@ async fn long_lists_stay_fast() {
     b.click("salon-000").await;
     b.wait_text("Message numéro 999").await;
     lap("conversation", 2_000);
+    b.wait("(() => { const t = document.querySelector('.timeline'); return t.scrollTop > 0 && t.scrollHeight - t.scrollTop - t.clientHeight < 5; })()")
+        .await;
     // The reader goes up to the first message. Each page keeps the place: the
     // message that was at the top stays in view, even when the end is cut.
     for first in (0..19).rev().map(|page| page * 50) {
