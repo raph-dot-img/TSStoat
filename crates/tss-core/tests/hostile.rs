@@ -293,7 +293,9 @@ async fn i6_a_page_without_progress_ends_the_catch_up() {
         .iter()
         .filter(|record| record.operation == "GET /channels/{target}/messages")
         .count();
-    assert_eq!(reads, 1);
+    // The keys and the connection are ready in any order, and each can start a
+    // catch-up. A catch-up reads one page here. A loop would use the five pages.
+    assert!((1..=2).contains(&reads), "{reads} reads");
 }
 
 #[tokio::test]
