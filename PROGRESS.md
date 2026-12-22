@@ -3,7 +3,7 @@
 Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
 - **Current phase: 11.** Phases 0 to 10 are finished. The last independent review (phase 11) gave 7 findings (0 critical, 1 high), all corrected. The independent review of phase 7 gave 18 findings (0 critical, 4 high), all corrected with a test (`cargo test -p tss-core --test hostile --test secure`).
-- **Next action:** a verification from a clean clone, then the report of SPEC.md, section 15.
+- **Next action:** the maintainer reads the final report, then follows `docs/RELEASING.md`. `cargo xtask verify` passed from a clean clone of `9155846` on 2026-12-22.
 
 | Phase | State | Evidence |
 |---|---|---|
@@ -18,7 +18,7 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 | 8 | done | `three_people_encrypt_a_group` in the same file, with an addition and a departure, and `cargo test -p tss-core --test secure` |
 | 9 | done | `cargo test -p tsstoat --test backup` (`backup export` and `backup import` in the terminal), `a_second_device_reads_and_writes_after_the_link`, `a_backup_gives_the_history_back`, `cargo test -p tss-core --test devices` |
 | 10 | done | `docs/API_COVERAGE.md`: no function without a state. On 2026-12-22 the online API is version 0.16.6, and its description is identical to the frozen one. French and English, accessibility checks with axe-core, notifications (`cargo test -p tss-web --test browser`) |
-| 11 | code finished. `i8_a_brutal_stop_loses_no_message_and_uses_no_key_twice`: 12 brutal stops during the sending and the receiving. 10 minutes of fuzzing for each target. Line coverage 92.8 % (without `tss-ui` and `xtask`). 50,000 local messages (`cargo run --release -p tss-core --example large_history`, 4 shared CPUs, simulated server in the same process): interface ready 0.7 s and history readable 1.4 s after the passphrase, 254 MB at rest. Goals of SPEC.md: 2 s and 300 MB | user guide and README in two languages, `docs/RELEASING.md`, `docs/BUILDING.md` |
+| 11 | done, except what needs GitHub and other machines (see below). `cargo xtask verify` from a clean clone: `TSSTOAT VERIFY: PASS`. `i8_a_brutal_stop_loses_no_message_and_uses_no_key_twice`: 12 brutal stops during the sending and the receiving. 10 minutes of fuzzing for each target. Line coverage 92.8 % (without `tss-ui` and `xtask`). 50,000 local messages (`cargo run --release -p tss-core --example large_history`, 4 shared CPUs, simulated server in the same process): interface ready 0.7 s and history readable 1.4 s after the passphrase, 254 MB at rest. Goals of SPEC.md: 2 s and 300 MB | user guide and README in two languages, `docs/RELEASING.md`, `docs/BUILDING.md` |
 
 ## Known limits
 
@@ -29,3 +29,5 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 - The end-to-end step on the release binary only tests its command line. The daily run uses the same code, built with the test feature that permits HTTP on 127.0.0.1.
 - The CI workflow was never executed, because nothing is pushed.
 - The Windows access rights code is type-checked for `x86_64-pc-windows-gnu`, but it never ran.
+- No program ever ran on macOS or on Windows, and none ever spoke with a real Stoat instance.
+- The corrections that followed the last independent review, among them the new encryption of a late message, have tests but no second independent reading.
