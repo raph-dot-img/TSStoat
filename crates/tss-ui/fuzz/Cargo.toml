@@ -1,0 +1,24 @@
+[package]
+name = "tss-ui-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+pulldown-cmark = { version = "0.13", default-features = false }
+tss-ipc = { path = "../../tss-ipc" }
+
+[[bin]]
+name = "markdown"
+path = "fuzz_targets/markdown.rs"
+test = false
+doc = false
+bench = false
+
+# This crate needs a nightly compiler, so it is not in the main workspace.
+[workspace]

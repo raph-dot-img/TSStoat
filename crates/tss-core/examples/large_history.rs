@@ -6,6 +6,7 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::person::*;
@@ -29,8 +30,8 @@ fn memory() -> u64 {
 }
 
 /// Copies one message of the vault, with another text, another ID and another date.
-fn fill(person: &Person, channel: &str) {
-    let mut database = Profile::open(person.base(), "test")
+fn fill(base: &Path, channel: &str) {
+    let mut database = Profile::open(base, "test")
         .unwrap()
         .unlock(&SecretString::from(PASSPHRASE))
         .unwrap();
@@ -71,7 +72,11 @@ async fn main() {
     alice.reads(&channel, "modèle").await;
     bob.program.sessions().shut_down().await;
     alice.program.sessions().shut_down().await;
-    fill(&alice, channel.as_str());
+    // The program holds the lock of its profile.
+    let other = tempfile::tempdir().unwrap();
+    drop(std::mem::replace(&mut alice.program, program(other.path())));
+    fill(alice.base.path(), channel.as_str());
+    alice.program = program(alice.base.path());
     println!("{COUNT} messages are in the vault");
     println!("memory while locked: {} MB", memory());
 

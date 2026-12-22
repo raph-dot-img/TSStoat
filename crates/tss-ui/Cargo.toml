@@ -28,7 +28,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "Blob", "BlobPropertyBag", "Crypto", "CssStyleDeclaration", "DataTransfer",
     "Document", "DomRect", "DragEvent", "Element", "Event",
-    "EventTarget", "File", "FileList", "History", "HtmlAnchorElement", "HtmlDialogElement",
+    "EventTarget", "File", "FileList", "History", "HtmlAnchorElement", "HtmlCollection", "HtmlDialogElement",
     "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "KeyboardEvent", "Location",
     "Navigator", "VisibilityState", "Notification", "NotificationOptions", "NotificationPermission",
     "ScrollBehavior", "ScrollIntoViewOptions", "Storage", "Url", "Window", "ClipboardEvent",

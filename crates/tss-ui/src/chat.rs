@@ -222,27 +222,47 @@ fn day(at: TimestampMs) -> (u32, u32, u32) {
     (date.get_full_year(), date.get_month(), date.get_date())
 }
 
+fn top_in(list: &web_sys::Element, row: &web_sys::Element) -> f64 {
+    row.get_bounding_client_rect().top() - list.get_bounding_client_rect().top()
+}
+
+/// The first message in view, and its distance from the top of the list.
+fn first_visible(list: &web_sys::Element) -> Option<(String, f64)> {
+    let rows = list.children();
+    (0..rows.length())
+        .filter_map(|index| rows.item(index))
+        .filter(|row| row.id().starts_with("m-"))
+        .map(|row| (row.id(), top_in(list, &row), row.client_height()))
+        .find(|(_, top, height)| top + f64::from(*height) > 0.0)
+        .map(|(id, top, _)| (id, top))
+}
+
 fn timeline(id: ChannelId) -> AnyView {
     let ui = ui();
     let list = NodeRef::<Div>::new();
     // `true` while the end of the conversation is in view.
     let at_end = StoredValue::new(true);
-    let before = StoredValue::new((None::<MessageId>, 0));
+    let place_kept = StoredValue::new(None::<(String, f64)>);
+    let changing = StoredValue::new(false);
 
-    // Keep the place of the reader when rows change.
+    // Keep the place of the reader when rows change. The height of the list is
+    // not sufficient: rows can leave one end while others arrive at the other.
     Effect::new(move |_| {
-        let first = ui.rows.with(|rows| rows.first().map(|r| r.id.clone()));
+        ui.rows.with(|_| ());
         ui.layout.get();
         let Some(element) = list.get() else { return };
-        let (old_first, old_height) = before.get_value();
+        changing.set_value(true);
         request_animation_frame(move || {
-            let height = element.scroll_height();
             if at_end.try_get_value().unwrap_or(false) {
-                element.set_scroll_top(height);
-            } else if old_first.is_some() && old_first != first {
-                element.set_scroll_top(element.scroll_top() + height - old_height);
+                element.set_scroll_top(element.scroll_height());
+            } else if let Some((id, old_top)) = place_kept.try_get_value().flatten()
+                && let Some(row) = document().get_element_by_id(&id)
+            {
+                let moved = top_in(&element, &row) - old_top;
+                element.set_scroll_top(element.scroll_top() + moved.round() as i32);
             }
-            before.try_set_value((first, height));
+            place_kept.try_set_value(first_visible(&element));
+            changing.try_set_value(false);
         });
     });
 
@@ -285,6 +305,9 @@ fn timeline(id: ChannelId) -> AnyView {
             };
             let below = element.scroll_height() - element.scroll_top() - element.client_height();
             at_end.set_value(below < 40 && !ui.has_newer.get_untracked());
+            if !changing.get_value() {
+                place_kept.set_value(first_visible(&element));
+            }
             if element.scroll_top() < NEAR {
                 load_older();
             }

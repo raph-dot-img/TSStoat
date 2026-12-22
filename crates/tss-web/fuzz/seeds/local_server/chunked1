@@ -1,0 +1,13 @@
+POST /api/upload HTTP/1.1
+Host: @H
+Origin: http://@H
+Sec-Fetch-Site: same-origin
+Connection: close
+Content-Type: application/octet-stream
+Authorization: Bearer @T
+Transfer-Encoding: chunked
+
+3
+abc
+0
+

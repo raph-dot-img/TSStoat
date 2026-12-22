@@ -104,6 +104,12 @@ fn all_abilities() -> Abilities {
     }
 }
 
+pub fn server_channel(name: &str, shown: &str) -> ChannelView {
+    let mut view = channel_view(name, ChannelKind::ServerText, shown, &[]);
+    view.server = Some(server());
+    view
+}
+
 fn channel_view(name: &str, kind: ChannelKind, shown: &str, members: &[&str]) -> ChannelView {
     ChannelView {
         id: channel(name),
@@ -494,7 +500,12 @@ impl Demo {
                     description: None,
                     icon: None,
                     owner: user("alice"),
-                    channels: vec![channel("general")],
+                    channels: state
+                        .channels
+                        .values()
+                        .filter(|c| c.server.is_some() && c.kind == ChannelKind::ServerText)
+                        .map(|c| c.id.clone())
+                        .collect(),
                     categories: vec![CategoryView {
                         id: CategoryId::new("cat1").unwrap(),
                         title: "Voix".into(),
