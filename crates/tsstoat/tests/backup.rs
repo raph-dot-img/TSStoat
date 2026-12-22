@@ -66,9 +66,9 @@ async fn profile(mock: &MockServer, user: &TestUser) -> tempfile::TempDir {
 }
 
 fn tsstoat(home: &Path, arguments: &[&str], input: &[&str]) -> Output {
-    let path =
-        std::env::var_os("TSSTOAT_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tsstoat").into());
-    let mut child = Command::new(path)
+    // Never the binary of the release: it refuses the `http` address of the
+    // simulated server that these profiles contain.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tsstoat"))
         .args(arguments)
         .env("HOME", home)
         .env("LOCALAPPDATA", home)
