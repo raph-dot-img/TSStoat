@@ -108,7 +108,11 @@ pub fn lines(messages: &[SecureMessage]) -> Result<Vec<Line>> {
     }
     // A change can come before its target, when the server mixes the order. Edits
     // are first, because one can take the place of a missing target.
-    changes.sort_by_key(|message| !matches!(message.content.body, Body::Edit { .. }));
+    // The server can also mix the edits, so the time of their author decides.
+    changes.sort_by_key(|message| match message.content.body {
+        Body::Edit { .. } => (false, message.content.sent_ms),
+        _ => (true, 0),
+    });
     for message in changes {
         let author = message.author()?;
         let known = places.entry(message.line()).or_default();
@@ -229,12 +233,12 @@ impl Secure {
     /// Deletes a line and its changes from this device, for example when its timer
     /// ends. The message keys are already gone, so it cannot come back.
     pub fn forget_line(&mut self, channel: &Id, author: &Id, id: LogicalId) -> Result<()> {
-        let mut keys = vec![message_key(channel, author, id)];
-        for message in self.messages(channel)? {
-            if message.line() == id && message.content.logical_id != id {
-                let author = message.author()?;
-                keys.push(message_key(channel, &author, message.content.logical_id));
-            }
+        let mut messages = self.messages(channel)?;
+        messages.retain(|message| message.line() == id);
+        let mut keys = Vec::new();
+        for message in parts(&messages, author) {
+            let author = message.author()?;
+            keys.push(message_key(channel, &author, message.content.logical_id));
         }
         self.commit(|batch| {
             for key in &keys {
@@ -251,6 +255,28 @@ impl Secure {
             .map(|stored| stored.periods)
             .unwrap_or_default())
     }
+}
+
+/// The messages that go away with the line of `author`, among all the ones about a
+/// logical ID. Another person can copy this ID: their line, their edits and its
+/// reactions stay (I6).
+pub(crate) fn parts<'a>(
+    messages: &'a [SecureMessage],
+    author: &'a Id,
+) -> impl Iterator<Item = &'a SecureMessage> {
+    let theirs = |message: &SecureMessage| {
+        let is_change = matches!(
+            message.content.body,
+            Body::Reaction { .. } | Body::ReactionRemoval { .. }
+        );
+        (!is_change).then(|| message.content.sender.user.as_str() == author.as_str())
+    };
+    let alone = messages
+        .iter()
+        .all(|message| theirs(message) != Some(false));
+    messages
+        .iter()
+        .filter(move |message| theirs(message).unwrap_or(alone))
 }
 
 pub(crate) fn sort(messages: &mut [SecureMessage]) {

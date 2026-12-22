@@ -96,6 +96,7 @@ impl Device {
         let (channel, action) = (channel(), HumanAction::from_click());
         let click = Click {
             channel: &channel,
+            kind: &self.kind.clone(),
             after: None,
             replaces: None,
             action: &action,
@@ -751,7 +752,10 @@ fn a_second_device_never_falls_back_to_clear_text() {
         laptop.privacy() == Privacy::Blocked
     };
     assert!(blocked(&mut laptop, number));
-    laptop.secure.allow_clear(&self::channel()).unwrap();
+    laptop
+        .secure
+        .allow_clear(&self::channel(), &laptop.kind.clone())
+        .unwrap();
     assert!(!blocked(&mut laptop, number), "the user already decided");
     let item = bob.send("newer").unwrap();
     let number = channel.publish(&mut bob, &item);
@@ -1043,4 +1047,270 @@ fn unreadable_messages_change_nothing() {
     assert!(matches!(show(&envelope), Incoming::Message { .. }));
     assert_eq!(bob.state(), ENCRYPTED);
     assert!(Envelope::decode(&envelope).is_ok());
+}
+
+// Findings of the review at the end of phase 7.
+
+/// A message ID of the year 10889.
+fn far_id() -> Id {
+    Id::parse("7ZZZZZZZZZ0000000000000000").unwrap()
+}
+
+#[test]
+fn i6_another_person_behind_the_channel_gets_nothing() {
+    let (mut alice, mut bob, mut channel) = private_pair();
+    connect(&mut alice, &mut bob, &mut channel);
+    alice.kind = Kind::Private { peer: id("CAR01") };
+    assert!(matches!(
+        alice.send("for Carol"),
+        Err(SecureError::AnotherConversation)
+    ));
+    let end = alice.click(|secure, click| secure.end_encryption(click));
+    assert!(matches!(end, Err(SecureError::AnotherConversation)));
+    assert!(alice.history().is_empty());
+}
+
+#[test]
+fn i3_an_acceptance_read_after_the_expiry_encrypts_the_conversation() {
+    let (mut alice, mut bob, mut channel) = private_pair();
+    let item = offer(&mut alice, &bob);
+    let number = channel.publish(&mut alice, &item);
+    channel.show(&mut bob, number);
+    bob.now += 6 * DAY;
+    let item = accept(&mut bob, number);
+    let answer = channel.publish(&mut bob, &item);
+    alice.now += 8 * DAY;
+    alice.secure.expire(alice.now).unwrap();
+    assert_eq!(alice.state(), State::Plain);
+    let shown = channel.show(&mut alice, answer);
+    assert!(matches!(shown, Incoming::Accepted { .. }), "{shown:?}");
+    assert_eq!(alice.state(), ENCRYPTED);
+}
+
+#[test]
+fn i3_a_withdrawn_end_does_not_count_as_a_confirmation() {
+    let (mut alice, mut bob, mut channel) = private_pair();
+    connect(&mut alice, &mut bob, &mut channel);
+    let end = |device: &mut Device| {
+        let sent = device.click(|secure, click| secure.end_encryption(click));
+        sent.unwrap().item
+    };
+    let item = end(&mut alice);
+    alice.secure.give_up(&item.nonce, NOW).unwrap();
+    assert_eq!(alice.state(), ENCRYPTED);
+    let item = end(&mut bob);
+    let number = channel.publish(&mut bob, &item);
+    channel.show(&mut alice, number);
+    let asked = State::Encrypted {
+        end: Some(Side::Peer),
+    };
+    assert_eq!(alice.state(), asked);
+    // The confirmation does not leave either: the conversation is still encrypted.
+    let item = end(&mut alice);
+    assert_eq!(alice.state(), State::Plain);
+    alice.secure.give_up(&item.nonce, NOW).unwrap();
+    assert_eq!(alice.state(), asked);
+    let item = alice.send("still here").unwrap();
+    let number = channel.publish(&mut alice, &item);
+    assert_eq!(channel.read(&mut bob, number), "still here");
+}
+
+/// The server forges an offer of a person, so its key seems to change.
+fn forge_offer(user: &Id, kind: &Kind, others: &BTreeSet<Id>, channel: &mut Channel) -> usize {
+    let mut forger = Device::new(user, kind.clone());
+    let item = match kind {
+        Kind::Private { peer } => forger.click(|secure, click| secure.offer_private(click, peer)),
+        Kind::Group => {
+            forger
+                .secure
+                .set_members(&self::channel(), others, NOW)
+                .unwrap();
+            forger.click(|secure, click| secure.offer_group(click))
+        }
+    };
+    channel.publish(&mut forger, &item.unwrap())
+}
+
+#[test]
+fn a_member_who_leaves_with_a_changed_key_does_not_block_the_group() {
+    let (mut devices, mut channel) = encrypted_group(&["A11CE", "B0B", "CAR01"]);
+    let all: BTreeSet<Id> = devices.iter().map(|d| d.user.clone()).collect();
+    let bob = devices[1].user.clone();
+    let number = forge_offer(&bob, &Kind::Group, &all, &mut channel);
+    let alice = &mut devices[0];
+    channel.show(alice, number);
+    assert_eq!(alice.state(), State::KeyChanged);
+    let mut fewer = all.clone();
+    fewer.remove(&bob);
+    let set = |alice: &mut Device, members: &BTreeSet<Id>| {
+        alice
+            .secure
+            .set_members(&self::channel(), members, NOW)
+            .unwrap();
+    };
+    set(alice, &fewer);
+    assert_eq!(alice.state(), ENCRYPTED);
+    alice.send("without Bob").unwrap();
+    // He comes back with the same undecided key (I5).
+    set(alice, &all);
+    assert_eq!(alice.state(), State::KeyChanged);
+    // The decision while he is absent is enough too.
+    set(alice, &fewer);
+    alice.secure.refuse_key(&bob, NOW).unwrap();
+    set(alice, &all);
+    assert_ne!(alice.state(), State::KeyChanged);
+    assert_eq!(alice.privacy(), Privacy::Blocked, "Bob is a new member");
+}
+
+/// Bob activated a group that Dave keeps in clear text. Then his key changes in
+/// another conversation.
+#[test]
+fn a_key_change_in_a_clear_group_returns_to_clear_after_the_decision() {
+    let (mut alice, mut bob, mut channel) = private_pair();
+    connect(&mut alice, &mut bob, &mut channel);
+    let group = id("GR0VP");
+    let members = BTreeSet::from([alice.user.clone(), bob.user.clone(), id("DAVE")]);
+    for device in [&mut alice, &mut bob] {
+        device.secure.set_members(&group, &members, NOW).unwrap();
+    }
+    let item = bob
+        .secure
+        .offer_group(&Click {
+            channel: &group,
+            kind: &Kind::Group,
+            after: None,
+            replaces: None,
+            action: &HumanAction::from_click(),
+            now: NOW,
+        })
+        .unwrap();
+    let envelope = item.envelope().unwrap();
+    let shown = alice.secure.receive(
+        &group,
+        &Kind::Group,
+        &bob.user,
+        &message_id(50),
+        envelope,
+        NOW,
+    );
+    assert!(matches!(shown, Ok(Incoming::GroupOffer { .. })));
+    assert_eq!(alice.secure.privacy(&group).unwrap(), Privacy::Clear);
+
+    let kind = bob.kind.clone();
+    let forged = forge_offer(&bob.user, &kind, &members, &mut channel);
+    channel.show(&mut alice, forged);
+    assert_eq!(alice.secure.privacy(&group).unwrap(), Privacy::Blocked);
+    alice.secure.refuse_key(&bob.user, NOW).unwrap();
+    assert_eq!(alice.secure.privacy(&group).unwrap(), Privacy::Clear);
+    // The private conversation was encrypted, so it stays closed (I3).
+    assert_eq!(alice.state(), State::NeedsRekey);
+}
+
+#[test]
+fn a_key_change_after_the_end_keeps_the_offer_of_the_new_key() {
+    let (mut alice, mut bob, mut channel) = private_pair();
+    connect(&mut alice, &mut bob, &mut channel);
+    for by_alice in [true, false] {
+        let (from, to) = match by_alice {
+            true => (&mut alice, &mut bob),
+            false => (&mut bob, &mut alice),
+        };
+        let item = from.click(|secure, click| secure.end_encryption(click));
+        let number = channel.publish(from, &item.unwrap().item);
+        channel.show(to, number);
+    }
+    assert_eq!(alice.state(), State::Plain);
+    bob.now += 1;
+    bob.secure.reset_identity(bob.now).unwrap();
+    let item = offer(&mut bob, &alice);
+    let number = channel.publish(&mut bob, &item);
+    channel.show(&mut alice, number);
+    assert_eq!(alice.state(), State::KeyChanged);
+    let now = NOW + 1;
+    alice.now = now;
+    let seen = alice.secure.proposed_safety_number(&bob.user, now).unwrap();
+    alice
+        .secure
+        .confirm_key(&bob.user, &seen.unwrap(), now)
+        .unwrap();
+    let offered = State::OfferReceived {
+        offer: message_id(number),
+    };
+    assert_eq!(alice.state(), offered);
+    accept(&mut alice, number);
+    assert_eq!(alice.state(), ENCRYPTED);
+}
+
+#[test]
+fn i6_a_message_id_from_the_future_moves_no_position() {
+    let (mut alice, mut bob, mut channel) = private_pair();
+    let kind = alice.kind.clone();
+    let item = offer(&mut bob, &alice);
+    let envelope = item.envelope().unwrap().to_vec();
+    channel.publish(&mut bob, &item);
+    let show = |alice: &mut Device, message: &Id, envelope: &[u8], author: &Id| {
+        alice
+            .secure
+            .receive(&self::channel(), &kind, author, message, envelope, NOW)
+            .unwrap()
+    };
+    show(&mut alice, &far_id(), &envelope, &bob.user);
+    alice
+        .secure
+        .decline_offer(&self::channel(), &far_id())
+        .unwrap();
+    // A later offer still counts.
+    bob.secure.cancel_offer(&self::channel(), NOW).unwrap();
+    let item = offer(&mut bob, &alice);
+    let envelope = item.envelope().unwrap().to_vec();
+    let next = Id::first_at(NOW + 1);
+    let shown = show(&mut alice, &next, &envelope, &bob.user);
+    assert!(matches!(shown, Incoming::Offer { .. }), "{shown:?}");
+
+    // The encryption does not start in the future.
+    alice
+        .click(|secure, click| secure.accept_offer(click, &next).map(|item| item.nonce))
+        .map(|nonce| alice.secure.delivered(&nonce, &far_id(), NOW))
+        .unwrap()
+        .unwrap();
+    let periods = alice.secure.periods(&self::channel()).unwrap();
+    assert!(periods[0].start <= next, "{periods:?}");
+}
+
+#[test]
+fn i6_the_server_cannot_choose_the_timer_or_the_edit() {
+    let (mut alice, mut bob, mut channel) = private_pair();
+    connect(&mut alice, &mut bob, &mut channel);
+    let timer = |bob: &mut Device, channel: &mut Channel, seconds| {
+        bob.now += 1_000;
+        let item = bob
+            .send_draft(Draft::new(Body::TimerChange(seconds)))
+            .unwrap();
+        channel.publish(bob, &item)
+    };
+    let old = timer(&mut bob, &mut channel, 3_600);
+    let new = timer(&mut bob, &mut channel, 60);
+    alice.now = bob.now;
+    channel.show(&mut alice, new);
+    channel.show(&mut alice, old);
+    let conversation = alice.secure.conversation(&self::channel()).unwrap();
+    assert_eq!(conversation.unwrap().timer_s, 60);
+
+    let item = bob.send("one").unwrap();
+    channel.publish(&mut bob, &item);
+    let messages = bob.secure.messages(&self::channel()).unwrap();
+    let original = messages.last().unwrap().clone();
+    let edit = |text: &str, after: u64, stoat: usize| {
+        let mut edit = original.clone();
+        edit.stoat_id = Some(message_id(stoat));
+        edit.content.logical_id.0[0] ^= u8::try_from(stoat).unwrap();
+        edit.content.sent_ms += after;
+        edit.content.body = Body::Edit {
+            target: original.content.logical_id,
+            text: text.into(),
+        };
+        edit
+    };
+    let shown = lines(&[original.clone(), edit("three", 2, 91), edit("two", 1, 92)]).unwrap();
+    assert_eq!(shown[0].body, LineBody::Text("three".into()));
 }

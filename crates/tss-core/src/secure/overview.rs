@@ -7,12 +7,16 @@ use crate::views::{handle, id};
 /// conversation, at one moment.
 #[derive(Clone, Debug)]
 pub struct Overview {
+    /// The person or the group that the keys are for.
+    pub kind: Kind,
     pub state: State,
     pub privacy: Privacy,
     pub security: ipc::ConversationSecurity,
     /// Stoat message with an offer that the user can accept.
     pub offer: Option<Id>,
     pub own_offer: bool,
+    /// The user, or both sides, chose clear text here.
+    pub clear_chosen: bool,
     pub periods: Vec<Period>,
 }
 
@@ -176,6 +180,8 @@ impl Secure {
             members_differ: false,
         };
         Ok(Overview {
+            clear_chosen: stored.ended || stored.elsewhere.as_ref().is_some_and(|e| e.allowed),
+            kind: stored.kind,
             state: stored.state,
             privacy,
             security,

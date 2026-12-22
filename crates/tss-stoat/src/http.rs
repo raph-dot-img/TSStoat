@@ -152,6 +152,8 @@ pub(crate) struct Http {
     client: reqwest::Client,
     limiter: Arc<RateLimiter>,
     pub(crate) config: Arc<ClientConfig>,
+    /// One try only, without any wait.
+    pub(crate) impatient: bool,
 }
 
 impl Http {
@@ -160,6 +162,7 @@ impl Http {
             client: client(&config, resolver)?,
             limiter: Arc::default(),
             config: Arc::new(config),
+            impatient: false,
         })
     }
 
@@ -251,7 +254,7 @@ impl Http {
                 Ok(answer) => return Ok(answer),
                 Err(error) => error,
             };
-            if retries == MAX_RETRIES {
+            if retries == MAX_RETRIES || self.impatient {
                 return Err(error);
             }
             retries += 1;
@@ -273,7 +276,7 @@ impl Http {
     }
 
     async fn wait_for_limit(&self, waited: &mut Duration, wait: Duration) -> Result<()> {
-        if waited.saturating_add(wait) > self.config.max_rate_limit_wait {
+        if self.impatient || waited.saturating_add(wait) > self.config.max_rate_limit_wait {
             return Err(Error::RateLimited { retry_after: wait });
         }
         *waited += wait;

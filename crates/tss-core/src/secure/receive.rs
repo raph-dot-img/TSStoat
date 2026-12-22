@@ -95,7 +95,7 @@ impl Secure {
             CryptoError::OwnMessage => Incoming::OwnMessage(None),
             CryptoError::NotForThisDevice => {
                 self.drop_used_offer(channel, author, message, &decoded)?;
-                self.note_elsewhere(channel, kind, message, &decoded)?;
+                self.note_elsewhere(channel, kind, &position(message, now), &decoded)?;
                 Incoming::NotForThisDevice
             }
             CryptoError::NoReservedKey => Incoming::NotForThisDevice,
@@ -195,10 +195,14 @@ impl Secure {
                         if stored.own_offer.as_ref().is_some_and(|o| !o.published) {
                             stored.notice(Event::OfferPublished(message.clone()));
                         }
+                        // A genuine acceptance proves that the peer encrypts, even if our
+                        // offer expired here since (I3).
+                        stored.notice(Event::EncryptedReceived);
+                        stored.before = None;
                         stored.notice(Event::AcceptanceReceived);
                         stored.own_offer = None;
                         stored.ended = false;
-                        stored.track(message);
+                        stored.track(message, now);
                         incoming = Some(Incoming::Accepted {
                             identity: identity.clone(),
                         });
@@ -215,8 +219,8 @@ impl Secure {
                     incoming = Some(Incoming::AlreadyKnown);
                     return Ok(());
                 }
-                apply_content(&mut stored, content, author == &me);
-                stored.track(message);
+                apply_content(&mut stored, content, author == &me, now);
+                stored.track(message, now);
                 put_conversation(batch, channel, &stored)?;
                 // The identity document is large, and it is stored elsewhere.
                 let mut content = content.clone();
@@ -297,7 +301,7 @@ impl Secure {
             expires_ms: info.expires_ms,
             offer: offer.encode(),
         };
-        stored.track(message);
+        stored.track(message, now);
         let key = match is_group {
             true => group_offer_key(channel, author, new.device),
             false => private_offer_key(channel),
@@ -317,7 +321,7 @@ impl Secure {
             {
                 return Ok(Incoming::AlreadyKnown);
             }
-            stored.last_offer = Some(message.clone());
+            stored.last_offer = Some(position(message, now));
         }
         if info.identity == IdentityStatus::KeyChanged {
             stored.notice(Event::IdentityChanged);
@@ -392,16 +396,21 @@ struct Offered<'a> {
 }
 
 /// What a decrypted message changes in its conversation.
-fn apply_content(stored: &mut StoredConversation, content: &Content, from_me: bool) {
+fn apply_content(stored: &mut StoredConversation, content: &Content, from_me: bool, now: u64) {
     if !stored.ended {
         stored.notice(Event::EncryptedReceived);
+        stored.before = None;
         if !from_me && stored.kind != Kind::Group && stored.state == State::NeedsRekey {
             // The peer has a session with us.
             stored.notice(Event::AcceptanceReceived);
         }
     }
     match content.body {
-        Body::TimerChange(timer) => stored.timer_s = timer,
+        // The messages can arrive in another order than the one of their authors.
+        Body::TimerChange(timer) if content.sent_ms >= stored.timer_ms => {
+            stored.timer_s = timer;
+            stored.timer_ms = content.sent_ms.min(now);
+        }
         Body::EndEncryption { .. } if from_me => stored.notice(Event::EndRequestedByUser),
         Body::EndEncryption { .. } => stored.notice(Event::EndReceived),
         _ => {}

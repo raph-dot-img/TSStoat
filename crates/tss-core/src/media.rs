@@ -26,7 +26,11 @@ pub enum MediaSource {
     /// File of a sealed message, on Stoat or not. The keys stay in the message.
     Sealed {
         channel: tss_stoat::Id,
-        remote_name: String,
+        author: tss_stoat::Id,
+        line: tss_crypto::wire::LogicalId,
+        /// SHA-256 of the encrypted file. Its name is not enough: another member can
+        /// copy it.
+        sha256: [u8; 32],
     },
 }
 

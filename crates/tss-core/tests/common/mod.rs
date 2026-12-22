@@ -1,6 +1,8 @@
 //! Helpers of the tests that run the whole program against the simulated server.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod person;
+
 use std::path::Path;
 use std::time::Duration;
 

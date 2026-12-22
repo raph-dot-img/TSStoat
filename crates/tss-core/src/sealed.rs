@@ -9,11 +9,11 @@ use std::time::{Duration, UNIX_EPOCH};
 use bytes::Bytes;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::oneshot;
-use tss_crypto::wire::{Attachment, LogicalId, WireError};
+use tss_crypto::wire::{Attachment, Body, LogicalId, WireError};
 use tss_crypto::{CryptoHandle, LinkRequest};
 use tss_ipc::{
-    self as ipc, Delivery, Event, MessageId, Protection, ReactionEmoji, RequestId, SystemNotice,
-    UndecryptableReason,
+    self as ipc, Delivery, Event, MessageId, Protection, ReactionEmoji, RequestId, SendBlock,
+    SystemNotice, UndecryptableReason,
 };
 use tss_stoat::Id;
 use tss_stoat::model::{Channel, File, Message};
@@ -81,8 +81,9 @@ pub(crate) struct Book {
     pub engine: Option<CryptoHandle<Secure>>,
     /// Wakes the orders that wait for these keys.
     pub ready: Arc<tokio::sync::Notify>,
-    /// The stored conversations cannot be read. Nothing leaves in clear text in a
-    /// private conversation, because it could be an encrypted one (I3).
+    /// The stored conversations cannot be read, or an import replaces them. Nothing
+    /// leaves in clear text in a private conversation, because it could be an
+    /// encrypted one (I3).
     pub broken: bool,
     overviews: HashMap<Id, Overview>,
     /// Turn of the engine that gave each overview: a late answer changes nothing.
@@ -151,10 +152,15 @@ pub(crate) fn form(message: &Message) -> Option<Form> {
 impl Book {
     /// The engine has other keys and another history: nothing known before is true.
     /// The work in progress stays, and the answers of the engine keep their order.
-    pub fn renew(&mut self) {
-        let old = std::mem::take(self);
+    /// `channels` are the conversations that exist now: their state is up to date.
+    pub fn renew(&mut self, channels: &BTreeSet<Id>) {
+        let mut old = std::mem::take(self);
+        old.overviews
+            .retain(|channel, _| channels.contains(channel));
         *self = Self {
             engine: old.engine,
+            ready: old.ready,
+            overviews: old.overviews,
             turns: old.turns,
             inbox: old.inbox,
             busy: old.busy,
@@ -184,33 +190,20 @@ impl Book {
         }
     }
 
-    pub fn security(&self) -> HashMap<Id, ipc::ConversationSecurity> {
-        self.overviews
-            .iter()
-            .map(|(channel, overview)| {
-                let mut security = overview.security.clone();
-                security.members_differ = self.differing.contains(channel);
-                (channel.clone(), security)
-            })
-            .collect()
-    }
-
-    pub fn security_of(&self, channel: &Id) -> ipc::ConversationSecurity {
-        let Some(overview) = self.overviews.get(channel) else {
-            return ipc::ConversationSecurity::default();
-        };
-        ipc::ConversationSecurity {
-            members_differ: self.differing.contains(channel),
-            ..overview.security.clone()
-        }
-    }
-
     pub fn set_differing(&mut self, channel: &Id, differing: bool) {
         if differing {
             self.differing.insert(channel.clone());
         } else {
             self.differing.remove(channel);
         }
+    }
+
+    /// Tells whether a conversation with the same person is encrypted. The instance
+    /// can replace its channel by a new one, which would start in clear text (I3).
+    fn is_encrypted_with(&self, kind: &Kind) -> bool {
+        self.overviews
+            .values()
+            .any(|o| o.kind == *kind && o.state.privacy() != Privacy::Clear)
     }
 
     // Decrypted messages.
@@ -279,9 +272,13 @@ impl Book {
         let Some(chat) = self.chats.get_mut(channel) else {
             return;
         };
-        if let Some(messages) = chat.lines.remove(&line.id) {
-            let ids = messages.into_iter().filter_map(|message| message.stoat_id);
-            for stoat in ids {
+        if let Some(messages) = chat.lines.get_mut(&line.id) {
+            let gone: Vec<SecureMessage> = secure::parts(messages, &line.author).cloned().collect();
+            messages.retain(|message| !gone.contains(message));
+            if messages.is_empty() {
+                chat.lines.remove(&line.id);
+            }
+            for stoat in gone.into_iter().filter_map(|message| message.stoat_id) {
                 chat.on_stoat.remove(&stoat);
                 // The ciphertext stays on Stoat, but nobody can read it any more.
                 self.shown.insert(stoat, Shown::Hidden);
@@ -344,12 +341,40 @@ impl Book {
             .collect()
     }
 
-    pub fn attachment(&self, channel: &Id, remote_name: &str) -> Option<Attachment> {
-        let messages = self.chats.get(channel)?.lines.values().flatten();
-        messages
-            .flat_map(|message| &message.content.attachments)
-            .find(|attachment| attachment.remote_name == remote_name)
-            .cloned()
+    pub fn attachment(
+        &self,
+        channel: &Id,
+        author: &Id,
+        line: LogicalId,
+        sha256: &[u8; 32],
+    ) -> Option<Attachment> {
+        let attachments = self.line(channel, author, line)?.attachments;
+        attachments
+            .into_iter()
+            .find(|attachment| attachment.ciphertext_sha256 == *sha256)
+    }
+
+    /// The Stoat messages of a line: the message, and the edits that have their own.
+    /// The message is last.
+    pub fn messages_of(&self, channel: &Id, line: &Line) -> Vec<Id> {
+        let chat = self.chats.get(channel);
+        let messages = chat.and_then(|chat| chat.lines.get(&line.id));
+        let mut ids: Vec<Id> = messages
+            .into_iter()
+            .flatten()
+            .filter(|m| m.content.sender.user.as_str() == line.author.as_str())
+            .filter(|m| {
+                !matches!(
+                    m.content.body,
+                    Body::Reaction { .. } | Body::ReactionRemoval { .. }
+                )
+            })
+            .filter_map(|message| message.stoat_id.clone())
+            .filter(|stoat| Some(stoat) != line.stoat_id.as_ref())
+            .collect();
+        ids.dedup();
+        ids.extend(line.stoat_id.clone());
+        ids
     }
 
     pub fn lines_in(&self, channel: Option<&Id>) -> Vec<(Id, Line)> {
@@ -425,6 +450,11 @@ impl Book {
     }
 
     // Inbox.
+
+    /// Every known channel waits for a new reading of its history.
+    pub fn disconnected(&mut self) {
+        self.gaps.extend(self.overviews.keys().cloned());
+    }
 
     /// Adds work, and tells whether a task has to start for this channel.
     #[must_use]
@@ -517,11 +547,58 @@ impl Link {
 
     /// What the next message of a channel will be (I4).
     pub fn privacy(&self, channel: &Id) -> Privacy {
-        match self.sealed.overview(channel) {
-            Some(overview) => overview.privacy,
-            None if self.sealed.broken && self.kind(channel).is_some() => Privacy::Blocked,
-            None => Privacy::Clear,
+        if self.block(channel).is_some() {
+            return Privacy::Blocked;
         }
+        self.sealed
+            .overview(channel)
+            .map_or(Privacy::Clear, |overview| overview.privacy)
+    }
+
+    /// Why nothing can be sent in a channel.
+    pub fn block(&self, channel: &Id) -> Option<SendBlock> {
+        let (overview, kind) = (self.sealed.overview(channel), self.kind(channel));
+        if let (Some(overview), Some(kind)) = (overview, &kind)
+            && overview.kind != *kind
+        {
+            return Some(SendBlock::PersonChanged);
+        }
+        if let Some(overview) = overview
+            && overview.privacy != Privacy::Clear
+        {
+            return overview.security.block.clone();
+        }
+        let is_public = self.state.channel(channel).is_some() && kind.is_none();
+        if self.closed || (self.sealed.broken && !is_public) {
+            return Some(SendBlock::Unavailable);
+        }
+        let chosen = overview.is_some_and(|overview| overview.clear_chosen);
+        let elsewhere = kind.filter(|kind| !chosen && *kind != Kind::Group);
+        elsewhere
+            .is_some_and(|kind| self.sealed.is_encrypted_with(&kind))
+            .then_some(SendBlock::EncryptedElsewhere)
+    }
+
+    /// State of the encryption of a conversation, for the page.
+    pub fn security(&self, channel: &Id) -> ipc::ConversationSecurity {
+        let mut security = match self.sealed.overview(channel) {
+            Some(overview) => overview.security.clone(),
+            None => ipc::ConversationSecurity::default(),
+        };
+        security.members_differ = self.sealed.differing.contains(channel);
+        security.block = self.block(channel);
+        if security.block == Some(SendBlock::PersonChanged) {
+            security.trust = ipc::Trust::Unverified;
+        }
+        security
+    }
+
+    pub fn securities(&self) -> HashMap<Id, ipc::ConversationSecurity> {
+        let private = self.state.channels().map(Channel::id).cloned();
+        private
+            .filter(|channel| self.kind(channel).is_some())
+            .map(|channel| (channel.clone(), self.security(&channel)))
+            .collect()
     }
 
     /// A sealed message that the engine has to read.
@@ -661,7 +738,9 @@ impl Link {
                 .map(|attachment| ipc::AttachmentView {
                     media: self.media.handle(MediaSource::Sealed {
                         channel: channel.clone(),
-                        remote_name: attachment.remote_name.clone(),
+                        author: line.author.clone(),
+                        line: line.id,
+                        sha256: attachment.ciphertext_sha256,
                     }),
                     name: attachment.name.clone(),
                     size: attachment.plaintext_size,
@@ -695,6 +774,19 @@ impl Link {
             Some(outgoing) => outgoing.delivery(),
             None => Delivery::Sent,
         }
+    }
+
+    /// The changes of the line that `stoat` makes, in the outbox, and whether each one
+    /// is leaving now.
+    pub fn waiting_changes(&self, channel: &Id, stoat: &Id) -> Vec<(MessageId, bool)> {
+        let Some(line) = self.sealed.line_on(channel, stoat) else {
+            return Vec::new();
+        };
+        let changes = self.sealed.pending_changes(channel, &line).into_iter();
+        changes
+            .filter_map(|change| self.timeline.carrier(channel, change))
+            .map(|outgoing| (name_of(&outgoing.item.nonce), outgoing.sending))
+            .collect()
     }
 
     fn failed_change(&self, channel: &Id, line: &Line) -> Option<&Outgoing> {
@@ -772,4 +864,121 @@ pub(crate) fn step(kind: SealedKind, author: &Id) -> Option<Shown> {
 pub(crate) fn now() -> u64 {
     let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH);
     u64::try_from(now.unwrap_or(Duration::ZERO).as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use tss_crypto::wire::{AccountId, Content, DeviceId};
+
+    use super::*;
+
+    fn at(number: u64) -> Id {
+        Id::first_at(number)
+    }
+
+    fn content(author: &Id, id: u8, body: Body) -> Content {
+        Content {
+            logical_id: LogicalId([id; 16]),
+            sender: AccountId {
+                instance: "stoat.test".parse().unwrap(),
+                user: author.as_str().parse().unwrap(),
+            },
+            sender_device: DeviceId::try_from(1).unwrap(),
+            channel: at(1).as_str().parse().unwrap(),
+            sent_ms: 0,
+            reply_to: None,
+            timer_s: 0,
+            attachments: Vec::new(),
+            identity_update: None,
+            identity_counter: 0,
+            known_counter: 0,
+            roster_hash: None,
+            body,
+        }
+    }
+
+    fn message(stoat: u64, content: Content) -> SecureMessage {
+        SecureMessage {
+            stoat_id: Some(at(stoat)),
+            content,
+        }
+    }
+
+    fn file(sha256: u8) -> Attachment {
+        Attachment {
+            remote_name: "same".into(),
+            name: "plan.txt".into(),
+            media_type: "text/plain".into(),
+            age_identity: String::new().into(),
+            ciphertext_sha256: [sha256; 32],
+            ciphertext_size: 1,
+            plaintext_size: 1,
+        }
+    }
+
+    #[test]
+    fn i6_a_copied_logical_id_erases_only_its_own_line() {
+        let (alice, mallory, channel) = (at(10), at(11), at(1));
+        let text = |text: &str| Body::Text(text.into());
+        let target = LogicalId([7; 16]);
+        let edit = Body::Edit {
+            target,
+            text: "corrected".into(),
+        };
+        let reaction = Body::Reaction {
+            target,
+            emoji: "🦦".into(),
+        };
+        let mut book = Book::default();
+        for message in [
+            message(20, content(&alice, 7, text("original"))),
+            message(21, content(&alice, 8, edit)),
+            message(22, content(&mallory, 9, reaction)),
+            message(23, content(&mallory, 7, text("copy"))),
+        ] {
+            book.insert(&channel, message);
+        }
+        let copy = book.line(&channel, &mallory, target).unwrap();
+        book.erase(&channel, &copy);
+        assert!(book.line(&channel, &mallory, target).is_none());
+        let line = book.line(&channel, &alice, target).unwrap();
+        assert_eq!(line.body, LineBody::Text("corrected".into()));
+        assert_eq!(line.reactions.len(), 1);
+        assert_eq!(book.messages_of(&channel, &line), [at(21), at(20)]);
+        book.erase(&channel, &line);
+        assert!(book.lines_in(None).is_empty());
+    }
+
+    #[test]
+    fn i6_a_copied_file_name_does_not_replace_the_file() {
+        let (alice, mallory, channel) = (at(10), at(11), at(1));
+        let mut book = Book::default();
+        for (number, author, hash) in [(7, &mallory, 2), (8, &alice, 1)] {
+            let mut content = content(author, number, Body::Text(String::new()));
+            content.attachments.push(file(hash));
+            book.insert(&channel, message(u64::from(number), content));
+        }
+        let find = |author, line, hash: u8| {
+            let line = LogicalId([line; 16]);
+            book.attachment(&channel, author, line, &[hash; 32])
+        };
+        assert_eq!(find(&alice, 8, 1).unwrap().ciphertext_sha256, [1; 32]);
+        assert!(find(&alice, 8, 2).is_none());
+        assert!(find(&mallory, 8, 1).is_none());
+    }
+
+    /// During an import, or when the vault cannot be read.
+    #[test]
+    fn i3_an_unknown_state_never_permits_clear_text() {
+        let mut link = Link::new(at(10));
+        assert_eq!(link.privacy(&at(1)), Privacy::Clear);
+        link.sealed.broken = true;
+        assert_eq!(link.privacy(&at(1)), Privacy::Blocked);
+        assert_eq!(link.block(&at(1)), Some(SendBlock::Unavailable));
+        link.sealed.renew(&BTreeSet::new());
+        assert_eq!(link.privacy(&at(1)), Privacy::Clear);
+        // The vault is locked while a message waits.
+        link.close();
+        assert_eq!(link.privacy(&at(1)), Privacy::Blocked);
+    }
 }

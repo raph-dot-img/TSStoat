@@ -746,6 +746,7 @@ async fn run_connection(
                 live.receive(&event);
             }
             GatewayEvent::Disconnected { retry_in } => {
+                lock(&link).sealed.disconnected();
                 let retry_in_ms = u64::try_from(retry_in.as_millis()).unwrap_or(u64::MAX);
                 set_connection(Connection::Offline { retry_in_ms });
             }

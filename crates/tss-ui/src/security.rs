@@ -154,6 +154,15 @@ pub fn notices(id: ChannelId, security: Memo<ConversationSecurity>) -> AnyView {
                         .into_any(),
                 );
             }
+            Some(block @ (SendBlock::PersonChanged | SendBlock::Unavailable)) => out.push(
+                p().class("notice danger")
+                    .role("alert")
+                    .child(match block {
+                        SendBlock::PersonChanged => t.person_changed,
+                        _ => t.state_unavailable,
+                    })
+                    .into_any(),
+            ),
             None => {}
         }
 

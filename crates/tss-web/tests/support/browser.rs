@@ -255,6 +255,17 @@ impl Browser {
     }
 
     async fn click_on(&mut self, find: &str) {
+        for _ in 0..5 {
+            self.aim_and_click(find).await;
+            if self.eval("window.clicked === true").await == true {
+                return;
+            }
+            // The page drew the element again under the mouse. A person clicks again.
+        }
+        panic!("each click missed {find}");
+    }
+
+    async fn aim_and_click(&mut self, find: &str) {
         // No animation, and two equal positions in a row: the element does not
         // move any more. One of them alone is not enough on a loaded machine.
         let point = self
@@ -270,7 +281,13 @@ impl Browser {
                     const p = at();
                     if (p[0] !== first[0] || p[1] !== first[1]) return null;
                     const hit = document.elementFromPoint(p[0], p[1]);
-                    return hit && (e.contains(hit) || hit.contains(e)) ? p : null;
+                    if (!hit || !(e.contains(hit) || hit.contains(e))) return null;
+                    window.clicked = false;
+                    document.addEventListener('click', event => {{
+                        const now = {find};
+                        window.clicked = !!now && (now.contains(event.target) || event.target.contains(now));
+                    }}, {{capture: true, once: true}});
+                    return p;
                 }})()"
             ))
             .await;

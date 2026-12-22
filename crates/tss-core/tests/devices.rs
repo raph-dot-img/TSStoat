@@ -112,8 +112,10 @@ impl Device {
 
     fn click<T>(&mut self, now: u64, run: impl FnOnce(&mut Secure, &Click<'_>) -> T) -> T {
         let (channel, action) = (channel(), HumanAction::from_click());
+        let kind = Kind::Private { peer: self.peer() };
         let click = Click {
             channel: &channel,
+            kind: &kind,
             after: None,
             replaces: None,
             action: &action,

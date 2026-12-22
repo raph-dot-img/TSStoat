@@ -41,10 +41,8 @@ impl Secure {
             .group
             .confirmed
             .retain(|user, _| members.contains(user));
-        for member in &stored.group.members {
-            if self.proposed_key(member)?.is_some() {
-                stored.state = stored.state.next(Event::IdentityChanged)?;
-            }
+        if self.has_changed_key(&stored, None)? {
+            stored.notice(Event::IdentityChanged);
         }
         self.commit(|batch| put_conversation(batch, channel, &stored))?;
         self.refresh(channel, now)?;
@@ -199,7 +197,7 @@ impl Secure {
         if seen != Privacy::Encrypted || self.privacy_of(&stored)? != Privacy::Encrypted {
             return Err(NotAllowed.into());
         }
-        let draft = self.prepare(click.channel, &mut stored, draft)?;
+        let draft = self.prepare(click, &mut stored, draft)?;
         let mut members = Vec::new();
         for user in &stored.group.members {
             let confirmed = stored.group.confirmed.get(user).ok_or(NotAllowed)?;
@@ -234,8 +232,16 @@ impl Secure {
         let Some(mut stored) = self.load(channel)? else {
             return Ok(());
         };
+        if stored.kind != Kind::Group {
+            return Ok(());
+        }
+        // The member with the changed key can leave before the decision of the user.
+        if stored.state == State::KeyChanged && !self.has_changed_key(&stored, None)? {
+            stored.key_decided(Event::NewKeyRefused, None);
+            self.commit(|batch| put_conversation(batch, channel, &stored))?;
+        }
         let group = &stored.group;
-        if stored.kind != Kind::Group || group.members.is_empty() {
+        if group.members.is_empty() {
             return Ok(());
         }
         let event = match stored.state {

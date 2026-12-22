@@ -10,14 +10,14 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use tss_crypto::wire::limits::{MAX_ENVELOPE, MAX_TEXT, MAX_TIMER_S};
-use tss_crypto::wire::{Attachment, Body, Envelope, WireError};
+use tss_crypto::wire::{Attachment, Body, Envelope, LogicalId, WireError};
 use tss_crypto::{CryptoError, CryptoHandle, Draft, files};
 use tss_ipc::{
     self as ipc, Command, ErrorCode, Event, MessageId, QrComparison, ReactionEmoji, Reply,
-    RequestId, UndecryptableReason,
+    RequestId, SendBlock, UndecryptableReason,
 };
 use tss_stoat::media::Upload;
-use tss_stoat::model::Message;
+use tss_stoat::model::{File, Message};
 use tss_stoat::{HumanAction, Id, MessageQuery, Nonce};
 use tss_store::{Batch, Space};
 
@@ -38,6 +38,12 @@ use crate::views;
 const CURSORS: Space = Space::new("sealed_cursor");
 const KEYS_WAIT: Duration = Duration::from_secs(20);
 const TICK: Duration = Duration::from_secs(5);
+/// Waits after each failure to read a missed message.
+const TRIES: [Duration; 3] = [
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::ZERO,
+];
 const HOUR_MS: u64 = 3_600_000;
 
 /// Order of the answers of the engine.
@@ -80,6 +86,14 @@ pub(crate) fn error(error: &SecureError) -> ErrorCode {
         | SecureError::InvalidId
         | SecureError::AnotherConversation => ErrorCode::Internal,
     }
+}
+
+/// Another try can work, without any change of the message.
+fn is_passing(code: ErrorCode) -> bool {
+    matches!(
+        code,
+        ErrorCode::Offline | ErrorCode::RateLimited | ErrorCode::Locked
+    )
 }
 
 /// Which conversations a job can change.
@@ -264,15 +278,12 @@ impl Live {
             .map_err(|_| ErrorCode::Internal)?;
         let mut link = self.lock()?;
         let channels: Vec<Id> = overviews.keys().cloned().collect();
-        let before: Vec<_> = channels
-            .iter()
-            .map(|c| link.sealed.security_of(c))
-            .collect();
+        let before: Vec<_> = channels.iter().map(|c| link.security(c)).collect();
         link.sealed.update(turn, overviews);
         let changed = channels
             .iter()
             .zip(before)
-            .filter(|(channel, before)| link.sealed.security_of(channel) != *before);
+            .filter(|(channel, before)| link.security(channel) != *before);
         let events: Vec<Event> = changed
             .map(|(channel, _)| link.channel_event(channel))
             .collect();
@@ -334,6 +345,9 @@ impl Live {
 
     /// Gives the members of the group to the engine, if they changed.
     async fn give_members(&self, channel: &Id) -> Result<()> {
+        // One at a time, or an old list could arrive last.
+        let turn = Arc::clone(&self.lock()?.members_turn);
+        let _turn = turn.lock().await;
         let members = {
             let link = self.lock()?;
             if link.kind(channel) != Some(Kind::Group) {
@@ -401,7 +415,8 @@ impl Live {
             let Ok(client) = self.lock().and_then(|link| link.client()) else {
                 return;
             };
-            let query = MessageQuery::After(cursor.clone());
+            let start = cursor.clone();
+            let query = MessageQuery::After(start.clone());
             let Ok(mut page) = client.fetch_messages(channel, &query).await else {
                 return;
             };
@@ -421,7 +436,7 @@ impl Live {
                     Some(delivered) => self.settle(delivered).await,
                     None if is_new => {
                         found = true;
-                        if self.read_envelope(&message).await.is_err() {
+                        if self.insist(&message).await.is_err() {
                             return;
                         }
                     }
@@ -431,7 +446,8 @@ impl Live {
             self.clone()
                 .save_cursor((channel.clone(), cursor.clone()))
                 .await;
-            if !full {
+            // The instance can give the same page for ever.
+            if !full || cursor == start {
                 break;
             }
         }
@@ -442,11 +458,39 @@ impl Live {
         }
     }
 
+    /// Reads a missed message. If it still fails with a working connection, it counts
+    /// as damaged, because it must not hide the ones that follow. The page can ask for
+    /// it again.
+    async fn insist(&self, message: &Message) -> Result<()> {
+        for wait in TRIES {
+            match self.read_envelope(message).await {
+                Ok(()) => return Ok(()),
+                Err(error) if is_passing(error.code) => return Err(error),
+                Err(_) => tokio::time::sleep(wait).await,
+            }
+        }
+        let mut link = self.lock()?;
+        let damaged = Shown::Unreadable(UndecryptableReason::Damaged);
+        link.sealed.note(message, Some(damaged));
+        Ok(())
+    }
+
+    /// Only the reader of the channel moves the position: a message that this program
+    /// sent says nothing about the ones before it.
     async fn save_cursor(self, (channel, message): (Id, Id)) {
+        self.move_cursor(channel, message, true).await;
+    }
+
+    async fn start_cursor(self, (channel, message): (Id, Id)) {
+        self.move_cursor(channel, message, false).await;
+    }
+
+    async fn move_cursor(&self, channel: Id, message: Id, advance: bool) {
+        let message = secure::position(&message, now());
         let saved = with_database(&self.open.database, move |database| {
             let key = channel.as_str().as_bytes();
             let known = database.get(CURSORS, key)?;
-            if known.is_none_or(|known| known.as_slice() < message.as_str().as_bytes()) {
+            if known.is_none_or(|known| advance && known.as_slice() < message.as_str().as_bytes()) {
                 let mut batch = Batch::new();
                 batch.put(CURSORS, key, message.as_str().as_bytes());
                 database.commit(&batch)?;
@@ -729,11 +773,7 @@ impl Live {
 
     async fn seal(&self, channel: &Id, to_seal: ToSeal) -> Result<MessageId> {
         self.give_members(channel).await?;
-        let (kind, after) = {
-            let link = self.lock()?;
-            (link.kind(channel), last_message(&link, channel))
-        };
-        let kind = kind.ok_or(ErrorCode::BadRequest)?;
+        let (kind, after) = self.lock()?.place(channel)?;
         let ToSeal {
             draft,
             uploads,
@@ -754,12 +794,13 @@ impl Live {
             .change(Scope::One(channel.clone()), move |secure| {
                 let click = Click {
                     channel: &place,
+                    kind: &kind,
                     after: after.as_ref(),
                     replaces: replaces.as_ref(),
                     action: &HumanAction::from_click(),
                     now: now(),
                 };
-                match kind {
+                match &kind {
                     Kind::Private { .. } => {
                         secure.send_private(&click, Privacy::Encrypted, draft, slots)
                     }
@@ -919,10 +960,8 @@ impl Live {
             link.sealed.note(&message, step(kind, &me));
             let events = link.message_events(&message);
             self.emit(&link, events);
-            if !link.sealed.gaps.contains(&message.channel) {
-                let position = (message.channel.clone(), message.id.clone());
-                self.spawn(Self::save_cursor, position);
-            }
+            let position = (message.channel.clone(), message.id.clone());
+            self.spawn(Self::start_cursor, position);
         }
         if let Err(error) = outbox::forget(&self.open.database, &nonce).await {
             tracing::warn!(%error, "a delivered message stays in the outbox");
@@ -939,11 +978,10 @@ impl Live {
                 // crossed it, the older one would win.
                 self.read_latest(&channel).await?;
                 self.give_members(&channel).await?;
-                let kind = self.lock()?.kind(&channel).ok_or(ErrorCode::BadRequest)?;
                 self.publish(
                     &channel,
                     SealedKind::Offer,
-                    move |secure, click| match &kind {
+                    move |secure, click| match click.kind {
                         Kind::Private { peer } => secure.offer_private(click, peer),
                         Kind::Group => secure.offer_group(click),
                     },
@@ -965,8 +1003,15 @@ impl Live {
             Command::AllowClear { channel } => {
                 let channel = stoat(&channel)?;
                 let place = channel.clone();
+                let kind = {
+                    let link = self.lock()?;
+                    if link.block(&channel) != Some(SendBlock::EncryptedElsewhere) {
+                        return Err(ErrorCode::Conflict.into());
+                    }
+                    link.kind(&channel).ok_or(ErrorCode::BadRequest)?
+                };
                 self.change(Scope::One(channel), move |secure| {
-                    secure.allow_clear(&place)
+                    secure.allow_clear(&place, &kind)
                 })
                 .await?;
                 Ok(Reply::Done)
@@ -1058,12 +1103,13 @@ impl Live {
             }
             Command::EndEncryption { channel } => {
                 let channel = stoat(&channel)?;
-                let after = last_message(&*self.lock()?, &channel);
+                let (kind, after) = self.lock()?.place(&channel)?;
                 let place = channel.clone();
                 let sent = self
                     .change(Scope::One(channel.clone()), move |secure| {
                         secure.end_encryption(&Click {
                             channel: &place,
+                            kind: &kind,
                             after: after.as_ref(),
                             replaces: None,
                             action: &HumanAction::from_click(),
@@ -1095,12 +1141,13 @@ impl Live {
         kind: SealedKind,
         job: impl FnOnce(&mut Secure, &Click<'_>) -> secure::Result<Item> + Send + 'static,
     ) -> Result<Reply> {
-        let after = last_message(&*self.lock()?, channel);
+        let (who, after) = self.lock()?.place(channel)?;
         let place = channel.clone();
         let item = self
             .change(Scope::One(channel.clone()), move |secure| {
                 let click = Click {
                     channel: &place,
+                    kind: &who,
                     after: after.as_ref(),
                     replaces: None,
                     action: &HumanAction::from_click(),
@@ -1176,47 +1223,64 @@ impl Live {
     }
 
     /// Decrypts a file of a sealed message.
-    pub async fn sealed_file(&self, channel: &Id, remote_name: &str) -> Result<Bytes> {
-        let (attachment, local, file, client) = {
+    pub async fn sealed_file(
+        &self,
+        channel: &Id,
+        author: &Id,
+        line: LogicalId,
+        sha256: &[u8; 32],
+    ) -> Result<Bytes> {
+        let (attachment, local, found, client) = {
             let link = self.lock()?;
-            let attachment = link.sealed.attachment(channel, remote_name);
+            let attachment = link.sealed.attachment(channel, author, line, sha256);
             let attachment = attachment.ok_or(ErrorCode::NotFound)?;
             let mut waiting = link.timeline.waiting(channel).into_iter();
             let local = waiting
-                .find_map(|o| o.files.iter().find(|file| file.name == remote_name))
+                .find_map(|o| {
+                    o.files
+                        .iter()
+                        .find(|file| file.name == attachment.remote_name)
+                })
                 .map(|file| file.bytes.clone());
-            let file = link
+            // Another member can publish a file with the same name.
+            let found: Vec<File> = link
                 .timeline
                 .all_seen()
-                .filter(|message| message.channel == *channel)
+                .filter(|message| message.channel == *channel && message.author == *author)
                 .flat_map(|message| &message.attachments)
-                .find(|file| file.filename.as_str() == remote_name)
-                .cloned();
-            (attachment, local, file, link.client())
+                .filter(|file| file.filename.as_str() == attachment.remote_name)
+                .cloned()
+                .collect();
+            (attachment, local, found, link.client())
         };
-        let bytes = match (local, file) {
-            (Some(bytes), _) => bytes,
-            (None, Some(file)) => {
-                let media = client?
-                    .media()
-                    .original(&file, attachment.ciphertext_size)
-                    .await;
-                media.map_err(failed)?.bytes
+        if let Some(bytes) = local {
+            return open_file(&attachment, bytes).await;
+        }
+        let client = client?.media();
+        let mut result = Err(ErrorCode::NotFound.into());
+        for file in found {
+            result = match client.original(&file, attachment.ciphertext_size).await {
+                Ok(media) => open_file(&attachment, media.bytes).await,
+                Err(error) => Err(failed(error)),
+            };
+            if result.is_ok() {
+                break;
             }
-            (None, None) => return Err(ErrorCode::NotFound.into()),
-        };
-        let opened = tokio::task::spawn_blocking(move || {
-            let mut clear = Vec::new();
-            files::decrypt(
-                std::io::Cursor::new(bytes),
-                &files::FileSecret::from(&attachment),
-                &mut clear,
-            )
-            .map(|()| Bytes::from(clear))
-        });
-        let opened = opened.await.map_err(|_| ErrorCode::Internal)?;
-        opened.map_err(|_| ErrorCode::EncryptionFailed.into())
+        }
+        result
     }
+}
+
+/// Checks the hash of a file, then decrypts it.
+async fn open_file(attachment: &Attachment, bytes: Bytes) -> Result<Bytes> {
+    let secret = files::FileSecret::from(attachment);
+    let opened = tokio::task::spawn_blocking(move || {
+        let mut clear = Vec::new();
+        files::decrypt(std::io::Cursor::new(bytes), &secret, &mut clear)
+            .map(|()| Bytes::from(clear))
+    });
+    let opened = opened.await.map_err(|_| ErrorCode::Internal)?;
+    opened.map_err(|_| ErrorCode::EncryptionFailed.into())
 }
 
 /// A message of the outbox that Stoat has.
@@ -1228,10 +1292,6 @@ pub(crate) struct Delivered {
 
 fn kind_is_group(link: &Link, channel: &Id) -> bool {
     link.kind(channel) == Some(Kind::Group)
-}
-
-fn last_message(link: &Link, channel: &Id) -> Option<Id> {
-    link.state.channel(channel)?.last_message_id().cloned()
 }
 
 fn seal_file(file: &Upload, limit: u64) -> Result<(Attachment, Upload), files::FileError> {
@@ -1269,6 +1329,14 @@ impl Link {
             message,
             sealed,
         })
+    }
+
+    /// Who is in a private conversation now, and its last known message.
+    fn place(&self, channel: &Id) -> Result<(Kind, Option<Id>)> {
+        let kind = self.kind(channel).ok_or(ErrorCode::BadRequest)?;
+        let last = self.state.channel(channel);
+        let last = last.and_then(|channel| channel.last_message_id().cloned());
+        Ok((kind, last))
     }
 
     /// The decrypted line behind a name of the page, on Stoat or not.

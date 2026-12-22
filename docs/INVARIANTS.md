@@ -22,6 +22,8 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 - Test, states: `i3_protected_states_never_become_clear_alone`, `i3_clear_text_needs_a_clear_state_that_the_user_saw`.
 - Test, engine and conversations: `i3_never_sends_plaintext_in_encrypted_conversation` (in `tss-crypto` and in `tss-core`), `a_second_device_never_falls_back_to_clear_text`, `i8_a_restored_backup_uses_no_old_key`.
 - Test, outbox: `i3_a_clear_item_is_not_sent_once_the_conversation_is_protected`.
+- Test, whole programs: `i3_i4_two_people_write_and_the_server_reads_nothing`, `i3_a_clear_message_that_waits_for_the_rate_limit_does_not_leave_after_the_acceptance`, `i3_a_new_channel_with_the_same_person_asks_before_clear_text`, `i3_a_clear_message_that_arrives_while_the_program_is_closed_gets_a_warning`.
+- Test, late or withdrawn steps: `i3_an_acceptance_read_after_the_expiry_encrypts_the_conversation`, `i3_a_withdrawn_end_does_not_count_as_a_confirmation`, `i3_an_unknown_state_never_permits_clear_text`.
 - Test, interface: `i3_a_clear_message_cannot_be_retried_once_encrypted`, `i3_words_written_encrypted_do_not_leave_in_clear`, `i3_words_written_encrypted_need_a_decision_in_clear`.
 
 ## I4. The state is always visible
@@ -39,6 +41,8 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 ## I6. The Stoat server is hostile
 
 - Test, moved, modified or forged messages: `i6_a_message_moved_to_another_place_is_refused`, `i6_a_group_message_moved_to_another_place_is_refused`, `i6_every_modified_byte_is_refused`, `i6_the_server_cannot_move_a_message`, `i6_forged_authors_and_channels_are_refused`, `i6_only_the_author_edits_a_text`, `i6_nobody_else_can_be_me`, `i6_ciphertext_and_forged_previews_are_not_shown`.
+- Test, another person or a copied name: `i6_a_channel_that_changes_its_person_sends_nothing`, `i6_another_person_behind_the_channel_gets_nothing`, `i6_a_copied_logical_id_erases_only_its_own_line`, `i6_a_copied_file_name_does_not_replace_the_file`.
+- Test, history: `i6_a_message_id_from_the_future_moves_no_position`, `i6_a_page_without_progress_ends_the_catch_up`, `i6_one_broken_file_does_not_hide_the_next_messages`, `i6_the_server_cannot_choose_the_timer_or_the_edit`.
 - Test, members: `i6_a_phantom_member_or_device_blocks_the_message`, `i6_a_new_member_blocks_the_group_until_the_confirmation`, `i6_different_member_lists_give_a_warning`, `i6_an_added_member_is_visible`.
 - Test, order: `i6_dropped_events_are_found_in_the_history`, `i6_replayed_and_reordered_events_are_visible_to_the_caller`, `i6_catch_up_ends_when_the_server_repeats_a_page`, `i6_any_order_of_events_keeps_the_state_consistent`.
 - Test, size and format: `i6_giant_answers_are_cut`, `i6_nested_groups_are_bounded`, `i6_random_bytes_never_panic`, `i6_arbitrary_events_do_not_stop_the_client`, `i6_no_text_makes_the_parser_panic`.
@@ -67,7 +71,7 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 - Test: `i9_a_write_route_needs_a_human_action`, `i9_reading_and_receiving_write_nothing`, `i9_nothing_leaves_by_itself_after_a_restart`, `i8_i9_writes_are_never_repeated_after_a_doubt`.
 - Structure: each write of `tss-stoat` takes a `HumanAction`. `Secure::receive` returns no message to send.
-- **Gap**: any crate can make a `HumanAction`. The compiler does not prove that a click exists. Each call of `HumanAction::from_click` needs a review, and the review of `tss-core/src/live.rs` is not done.
+- **Gap**: any crate can make a `HumanAction`. The compiler does not prove that a click exists. Each call of `HumanAction::from_click` needs a review. The independent review of phase 7 read the ones of `tss-core`: receiving, reconnecting and restarting write nothing.
 
 ## I10. No telemetry
 

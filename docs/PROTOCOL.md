@@ -201,17 +201,26 @@ Each device publishes its own offer. A device in an identity document that has n
 | `OfferReceived` | user declines, or the offer expires | `Plain` |
 | `OfferReceived` | newer valid offer received | `OfferReceived`, with the newer offer |
 | `Encrypted` | valid offer received (new device or renewal) | `Encrypted`, offer shown |
-| `Encrypted` | user accepts that offer | `Encrypted` |
+| `Encrypted` | user accepts that offer, or an acceptance is received | `Encrypted`, and an older request to end does not count any more |
+| `Encrypted` | the message that asks to end, or that confirms it, never left, and the user discards it | `Encrypted`, as before this message |
 | `Encrypted` | no usable session is left | `NeedsRekey` |
 | `Encrypted` | the peer asks to end, and the user confirms | `Plain` |
 | `Encrypted` | the user asked to end, and the confirmation (or a crossed request) arrives | `Plain` |
 | `NeedsRekey` | user sends a renewal offer | `NeedsRekey` |
 | `NeedsRekey` | valid acceptance received, or user accepts an offer | `Encrypted` |
 | any | identity key differs from the stored key | `KeyChanged` |
-| `KeyChanged` | user confirms the new key, or refuses it and keeps the old one | `NeedsRekey` |
+| `KeyChanged` | user confirms the new key, or refuses it and keeps the old one | `NeedsRekey`, or the clear state of before the key change |
+| `KeyChanged` (group) | no member with a changed key is left | the same |
 | `Plain`, `OfferSent`, `OfferReceived` | a genuine encrypted message arrives | `NeedsRekey` |
+| `Plain`, `OfferReceived` | a valid acceptance of our offer arrives, for example after its local expiry | `Encrypted` |
 
-The last line protects a device whose account uses encryption on another device. It does not apply to late messages after both sides ended the encryption, until a new offer is accepted. If the message came from the peer, there is a session, so the state then becomes `Encrypted`.
+A conversation that sent clear text before the key change returns there after the decision. If not, one forged offer would block it for ever. If a genuine encrypted message arrived, it does not return there.
+
+The keys belong to a person, not to a channel. If the server shows another person in the channel, nothing can be sent. If it makes a new channel with the same person, clear text waits for an explicit action of the user.
+
+The server chooses the message IDs. A client that stores an ID to compare it with later ones replaces an ID from the future (more than 10 minutes) by the present time.
+
+The line about the genuine encrypted message protects a device whose account uses encryption on another device. It does not apply to late messages after both sides ended the encryption, until a new offer is accepted. If the message came from the peer, there is a session, so the state then becomes `Encrypted`.
 
 A device can also see an encrypted message or an acceptance that has no part for it, while its own state sends clear text. Nothing proves that this message is genuine, so the state does not change. But the device blocks clear text until the user offers encryption, or chooses clear text with an explicit action. That choice is valid until a newer message of this type arrives.
 
@@ -267,6 +276,8 @@ With one recipient device, a content of up to 1,023 bytes fits in the short form
 Attachments and `reply_to` are allowed only with `text` and `edit`.
 
 **Edit.** An edit is a complete, separate message: new text, attachments and reply. A receiver accepts it only if the target has the same author and the type `text`. If the envelope fits in the short form and the original Stoat message was also short, the client replaces the content of that Stoat message. Stoat cannot replace an attachment, so in any other case the client publishes a new Stoat message.
+
+If a receiver never read the target, the edit takes its place, because it is complete. When there are several edits, or several timer changes, the one with the latest `sent_ms` wins, not the last to arrive. When the user deletes a message, the client also deletes the Stoat messages of its edits.
 
 **End of encryption.** One side sends `confirm = false`. The other side sends `confirm = true` after a click, and goes back to clear text. The server cannot cause this. If it hides the confirmation, the first side stays encrypted.
 

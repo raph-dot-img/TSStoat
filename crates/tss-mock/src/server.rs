@@ -186,6 +186,10 @@ async fn api(State(shared): State<Shared>, request: HttpRequest) -> Response {
                     json!({ "type": "InternalError", "location": "fault" }),
                 ));
             }
+            Some(Fault::Limited(millis)) => {
+                let answer = json!({ "retry_after": millis });
+                return (StatusCode::TOO_MANY_REQUESTS, Json(answer)).into_response();
+            }
             Some(Fault::LostRequest) => return broken(),
             Some(Fault::Redirect(address)) => {
                 return (StatusCode::FOUND, [(header::LOCATION, address.clone())]).into_response();
@@ -456,7 +460,13 @@ async fn preview(
 ) -> Response {
     let mut world = lock(&shared);
     no_token(&mut world, &headers);
-    if let Some(Fault::Redirect(address)) = world.fault("DOWNLOAD") {
+    let fault = world.fault("DOWNLOAD");
+    if let Some(Fault::Status(status)) = fault {
+        return StatusCode::from_u16(status)
+            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+            .into_response();
+    }
+    if let Some(Fault::Redirect(address)) = fault {
         return (
             StatusCode::PERMANENT_REDIRECT,
             [(header::LOCATION, address)],
@@ -497,6 +507,11 @@ async fn original(
 ) -> Response {
     let mut world = lock(&shared);
     no_token(&mut world, &headers);
+    if let Some(Fault::Status(status)) = world.fault("DOWNLOAD") {
+        return StatusCode::from_u16(status)
+            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+            .into_response();
+    }
     match file(&mut world, &tag, &id, uri.to_string()) {
         Some((object, bytes)) if object["filename"] == name => serve(&object, bytes),
         _ => StatusCode::NOT_FOUND.into_response(),

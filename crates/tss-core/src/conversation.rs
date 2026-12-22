@@ -128,11 +128,11 @@ impl State {
                 Self::Encrypted { .. },
                 Event::OfferPublished(_)
                 | Event::OfferReceived(_)
-                | Event::OfferAccepted
                 | Event::OfferDropped
-                | Event::OfferExpired
-                | Event::AcceptanceReceived,
+                | Event::OfferExpired,
             ) => self.clone(),
+            // A request to end the encryption was about the keys before.
+            (Self::Encrypted { .. }, Event::OfferAccepted | Event::AcceptanceReceived) => ENCRYPTED,
             (Self::Encrypted { .. }, Event::NoUsableSession) => Self::NeedsRekey,
             (
                 Self::Encrypted {
@@ -286,9 +286,9 @@ mod tests {
                 same.clone(),
                 same.clone(),
                 same.clone(),
-                same.clone(),
-                same.clone(),
                 same,
+                Some(encrypted(None)),
+                Some(encrypted(None)),
                 Some(rekey.clone()),
                 Some(changed.clone()),
                 None,

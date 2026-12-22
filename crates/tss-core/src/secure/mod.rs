@@ -31,8 +31,8 @@ mod private;
 mod receive;
 
 pub use group::{GroupStatus, Member};
-pub(crate) use history::sort;
 pub use history::{Line, LineBody, Period, lines, note_delivery};
+pub(crate) use history::{parts, sort};
 pub use overview::{Overview, SealedKind, members_ref};
 pub use private::Sent;
 pub use receive::Incoming;
@@ -91,6 +91,9 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug)]
 pub struct Click<'a> {
     pub channel: &'a Id,
+    /// The person, or the group, that the user sees in this channel. The server can
+    /// change it, and then nothing is encrypted for somebody else (I6).
+    pub kind: &'a Kind,
     /// Last known message of the channel: see [`Item::sealed`].
     pub after: Option<&'a Id>,
     /// For an edit: the Stoat message to replace. `None` makes a new message.
@@ -145,9 +148,14 @@ struct StoredMessage {
 struct StoredConversation {
     kind: Kind,
     state: State,
+    /// The clear state before a key change, if the conversation was not encrypted.
+    /// It comes back after the decision of the user.
+    before: Option<State>,
     /// Both sides ended the encryption. Late encrypted messages do not start it.
     ended: bool,
     timer_s: u32,
+    /// When the author of the last timer change made it.
+    timer_ms: u64,
     own_offer: Option<OwnOffer>,
     elsewhere: Option<Elsewhere>,
     periods: Vec<Period>,
@@ -216,8 +224,10 @@ impl StoredConversation {
         Self {
             kind,
             state: State::Plain,
+            before: None,
             ended: false,
             timer_s: 0,
+            timer_ms: 0,
             own_offer: None,
             elsewhere: None,
             periods: Vec::new(),
@@ -236,14 +246,36 @@ impl StoredConversation {
     /// Applies an event that comes from outside. If it is not possible in this
     /// state, nothing changes.
     fn notice(&mut self, event: Event) {
-        if let Ok(next) = self.state.next(event) {
-            self.state = next;
+        let Ok(next) = self.state.next(event) else {
+            return;
+        };
+        if next == State::KeyChanged && self.state.privacy() == Privacy::Clear {
+            self.before = Some(std::mem::replace(&mut self.state, next));
+            return;
         }
+        self.state = next;
+    }
+
+    /// The user decided about the last changed key. A conversation that was in clear
+    /// text returns there, because nothing says that the other side uses encryption:
+    /// if not, one forged offer would block it for ever. `offer` is the offer of the
+    /// peer that the user can still accept.
+    fn key_decided(&mut self, event: Event, offer: Option<Id>) {
+        if self.state != State::KeyChanged {
+            return;
+        }
+        self.notice(event);
+        self.state = match self.before.take() {
+            None => return,
+            Some(sent @ State::OfferSent { .. }) if self.own_offer.is_some() => sent,
+            Some(_) => offer.map_or(State::Plain, |offer| State::OfferReceived { offer }),
+        };
     }
 
     /// Notes a message of TSStoat that Stoat has, and where the encryption starts or
     /// ends. Call it after the change of the state.
-    fn track(&mut self, message: &Id) {
+    fn track(&mut self, message: &Id, now: u64) {
+        let message = &position(message, now);
         if self.latest.as_ref().is_none_or(|latest| latest < message) {
             self.latest = Some(message.clone());
         }
@@ -264,6 +296,23 @@ impl StoredConversation {
             && let Some(start) = self.latest.clone()
         {
             self.periods.push(Period { start, end: None });
+        }
+    }
+
+    /// Our request to end the encryption, or our confirmation, never left. It does not
+    /// count any more (I3).
+    fn end_withdrawn(&mut self) {
+        match &self.state {
+            State::Encrypted {
+                end: Some(Side::Local),
+            } => self.state = State::Encrypted { end: None },
+            State::Plain if self.ended => {
+                self.state = State::Encrypted {
+                    end: Some(Side::Peer),
+                };
+                self.ended = false;
+            }
+            _ => {}
         }
     }
 
@@ -300,6 +349,14 @@ impl StoredConversation {
             Kind::Group => {
                 self.group.members.contains(user) || self.group.confirmed.contains_key(user)
             }
+        }
+    }
+
+    /// The server can put another person behind the same channel (I6).
+    fn require_kind(&self, kind: &Kind) -> Result<()> {
+        match &self.kind == kind {
+            true => Ok(()),
+            false => Err(SecureError::AnotherConversation),
         }
     }
 }
@@ -410,14 +467,21 @@ impl Secure {
     }
 
     /// The user chooses clear text, although there are encrypted messages for other
-    /// devices. A newer one blocks again.
-    pub fn allow_clear(&mut self, channel: &Id) -> Result<()> {
-        let mut stored = self.load(channel)?.ok_or(NotAllowed)?;
-        if !stored.encrypted_elsewhere() {
+    /// devices, or an encrypted conversation in another channel. A newer message blocks
+    /// again.
+    pub fn allow_clear(&mut self, channel: &Id, kind: &Kind) -> Result<()> {
+        let mut stored = self.load_or_new(channel, kind)?;
+        if stored.state.privacy() != Privacy::Clear {
             return Err(NotAllowed.into());
         }
-        if let Some(elsewhere) = &mut stored.elsewhere {
-            elsewhere.allowed = true;
+        match &mut stored.elsewhere {
+            Some(elsewhere) => elsewhere.allowed = true,
+            None => {
+                stored.elsewhere = Some(Elsewhere {
+                    message: channel.clone(),
+                    allowed: true,
+                });
+            }
         }
         self.commit(|batch| put_conversation(batch, channel, &stored))
     }
@@ -453,7 +517,7 @@ impl Secure {
         match &outgoing.what {
             Sealed::Acceptance => {
                 let mut stored = self.load(&outgoing.channel)?.ok_or(SecureError::Damaged)?;
-                stored.track(message);
+                stored.track(message, now);
                 self.commit(|batch| {
                     batch.delete(OUTGOING, key);
                     put_conversation(batch, &outgoing.channel, &stored)
@@ -462,7 +526,7 @@ impl Secure {
             Sealed::Message { key: message_key } => {
                 let stored = self.read::<StoredMessage>(MESSAGES, message_key)?;
                 let mut conversation = self.load(&outgoing.channel)?.ok_or(SecureError::Damaged)?;
-                conversation.track(message);
+                conversation.track(message, now);
                 self.commit(|batch| {
                     batch.delete(OUTGOING, key);
                     put_conversation(batch, &outgoing.channel, &conversation)?;
@@ -479,7 +543,7 @@ impl Secure {
                     offer.published = true;
                     stored.notice(Event::OfferPublished(message.clone()));
                 }
-                stored.track(message);
+                stored.track(message, now);
                 self.settle(&outgoing.channel, stored, now, |batch| {
                     batch.delete(OUTGOING, key);
                     Ok(())
@@ -519,7 +583,17 @@ impl Secure {
             }
             // The peer never gets our session.
             Some(Sealed::Acceptance) => stored.notice(Event::NoUsableSession),
-            Some(Sealed::Message { .. }) | None => {}
+            Some(Sealed::Message { key }) => {
+                let message = self.read::<StoredMessage>(MESSAGES, key)?;
+                let body = match &message {
+                    Some(message) => Some(open_message(message)?.content.body),
+                    None => None,
+                };
+                if let Some(Body::EndEncryption { .. }) = body {
+                    stored.end_withdrawn();
+                }
+            }
+            None => {}
         }
         self.save_and_cancel(&item.channel, &stored, cancelled.as_ref(), forget)?;
         self.refresh(&item.channel, now)
@@ -628,7 +702,7 @@ impl Secure {
             return Err(SecureError::Outdated);
         }
         let proposed = self.proposed_key(user)?.ok_or(SecureError::Outdated)?;
-        let conversations = self.decide_key(user, Event::NewKeyConfirmed)?;
+        let conversations = self.decide_key(user, &Event::NewKeyConfirmed, &[])?;
         let contact = stoat_id(user)?;
         transact(
             &mut self.engine,
@@ -647,11 +721,10 @@ impl Secure {
         if self.proposed_key(user)?.is_none() {
             return Err(SecureError::Outdated);
         }
-        let conversations = self.decide_key(user, Event::NewKeyRefused)?;
         let known = self.engine.contact(&stoat_id(user)?)?;
         let mut forged = Vec::new();
-        for (channel, _) in &conversations {
-            for (key, offer) in self.offers(channel)? {
+        for (channel, _) in self.load_all()? {
+            for (key, offer) in self.offers(&channel)? {
                 let identity = document_of(&offer)?.signal_identity;
                 if &offer.author == user
                     && known.as_ref().map(|k| k.signal_identity) != Some(identity)
@@ -660,6 +733,7 @@ impl Secure {
                 }
             }
         }
+        let conversations = self.decide_key(user, &Event::NewKeyRefused, &forged)?;
         self.commit(|batch| {
             batch.delete(PROPOSED_KEYS, user.as_str().as_bytes());
             for key in &forged {
@@ -674,24 +748,42 @@ impl Secure {
     }
 
     /// The conversations with `user` after the decision about its new key. One
-    /// that has another changed key stays blocked.
-    fn decide_key(&self, user: &Id, event: Event) -> Result<Vec<(Id, StoredConversation)>> {
+    /// that has another changed key stays blocked. `forged` are the records of the
+    /// offers that the user refused.
+    fn decide_key(
+        &self,
+        user: &Id,
+        event: &Event,
+        forged: &[Vec<u8>],
+    ) -> Result<Vec<(Id, StoredConversation)>> {
         let mut conversations = Vec::new();
         for (channel, mut stored) in self.load_all()? {
             if !stored.involves(user) {
                 continue;
             }
             stored.group.confirmed.remove(user);
-            let mut others = false;
-            for member in stored.group.members.iter().filter(|m| *m != user) {
-                others |= self.proposed_key(member)?.is_some();
-            }
-            if !others {
-                stored.notice(event.clone());
+            if !self.has_changed_key(&stored, Some(user))? {
+                let offer = match stored.kind {
+                    Kind::Private { .. } if !forged.contains(&private_offer_key(&channel)) => {
+                        self.offer_of_peer(&channel)?.map(|offer| offer.message)
+                    }
+                    _ => None,
+                };
+                stored.key_decided(event.clone(), offer);
             }
             conversations.push((channel, stored));
         }
         Ok(conversations)
+    }
+
+    /// Tells whether the key of a member waits for a decision.
+    fn has_changed_key(&self, stored: &StoredConversation, except: Option<&Id>) -> Result<bool> {
+        for member in &stored.group.members {
+            if Some(member) != except && self.proposed_key(member)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Replaces the keys of this account, after the theft of a device. The contacts
@@ -965,6 +1057,23 @@ fn put_outgoing(batch: &mut Batch, item: &Item, envelope: &[u8], what: Sealed) -
     let key = item.nonce.as_str().as_bytes();
     batch.put(OUTGOING, key, &to_json(&outgoing)?);
     Ok(())
+}
+
+/// How much later than our clock the date of a message can be.
+const MAX_AHEAD_MS: u64 = 600_000;
+
+/// A Stoat message ID, to compare with later ones. The server chooses the IDs, and one
+/// from the future would hide everything that follows: the time now replaces it (I6).
+pub(crate) fn position(message: &Id, now: u64) -> Id {
+    match created_ms(message) > now.saturating_add(MAX_AHEAD_MS) {
+        true => Id::first_at(now),
+        false => message.clone(),
+    }
+}
+
+fn created_ms(message: &Id) -> u64 {
+    let time = message.created_at().duration_since(std::time::UNIX_EPOCH);
+    u64::try_from(time.unwrap_or_default().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// A logical ID is unique only for its author and its channel.

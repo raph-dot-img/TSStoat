@@ -97,6 +97,15 @@ impl fmt::Debug for Client {
 }
 
 impl Client {
+    /// A client that tries each call once and never waits for a rate limit. Use it
+    /// when the caller has to check something just before the call leaves.
+    #[must_use]
+    pub fn without_waiting(&self) -> Self {
+        let mut client = self.clone();
+        client.connector.http.impatient = true;
+        client
+    }
+
     pub fn instance(&self) -> &Instance {
         &self.connector.instance
     }

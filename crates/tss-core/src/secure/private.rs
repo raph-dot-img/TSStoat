@@ -101,6 +101,7 @@ impl Secure {
     /// encrypted from now on.
     pub fn accept_offer(&mut self, click: &Click<'_>, seen: &Id) -> Result<Item> {
         let mut stored = self.load(click.channel)?.ok_or(SecureError::NoOffer)?;
+        stored.require_kind(click.kind)?;
         let offer = self.seen_offer(click.channel, seen)?;
         let peer = stoat_id(stored.peer()?)?;
         stored.apply(Event::OfferAccepted)?;
@@ -188,12 +189,13 @@ impl Secure {
         draft: Draft,
         files: Vec<FileSlot>,
     ) -> Result<Sent> {
+        stored.require_kind(click.kind)?;
         let peer = stored.peer()?.clone();
         // An accepted end is already in `stored`, so the check uses the database.
         if seen != Privacy::Encrypted || self.privacy(click.channel)? != Privacy::Encrypted {
             return Err(NotAllowed.into());
         }
-        let draft = self.prepare(click.channel, &mut stored, draft)?;
+        let draft = self.prepare(click, &mut stored, draft)?;
         let (recipient, channel) = (stoat_id(&peer)?, stoat_id(click.channel)?);
         let result = seal(
             &mut self.engine,
@@ -221,14 +223,14 @@ impl Secure {
     /// Applies the timer of the conversation, and checks an edit.
     pub(super) fn prepare(
         &self,
-        channel: &Id,
+        click: &Click<'_>,
         stored: &mut StoredConversation,
         mut draft: Draft,
     ) -> Result<Draft> {
         match &draft.body {
             Body::Text(_) => draft.timer_s = stored.timer_s,
             Body::Edit { target, .. } => {
-                let key = message_key(channel, &self.me, *target);
+                let key = message_key(click.channel, &self.me, *target);
                 let target = self.read::<StoredMessage>(MESSAGES, &key)?;
                 let target = target.ok_or(SecureError::NotEditable)?;
                 if !matches!(open_message(&target)?.content.body, Body::Text(_)) {
@@ -236,7 +238,10 @@ impl Secure {
                 }
                 draft.timer_s = stored.timer_s;
             }
-            Body::TimerChange(timer) => stored.timer_s = *timer,
+            Body::TimerChange(timer) => {
+                stored.timer_s = *timer;
+                stored.timer_ms = click.now;
+            }
             _ => {}
         }
         Ok(draft)

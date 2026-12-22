@@ -105,7 +105,7 @@ impl World {
             &self.client,
             &self.database,
             nonce,
-            privacy,
+            || privacy,
             |message, batch| {
                 batch.put(HISTORY, message.id.as_str().as_bytes(), b"line");
             },

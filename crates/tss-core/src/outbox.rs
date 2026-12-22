@@ -362,8 +362,9 @@ pub async fn set_file(
 
 /// Tries to send one item once.
 ///
-/// `privacy` is the state of the conversation now. A clear item is refused if
-/// the conversation changed since the request (I3). `finish` adds changes to the
+/// `privacy` gives the state of the conversation now. A clear item is refused if
+/// the conversation changed since the request (I3). It never waits for a rate limit
+/// here, because the state can change during the wait. `finish` adds changes to the
 /// batch that removes the item, such as the new line of the history.
 ///
 /// Run one delivery at a time for each channel, or the order changes.
@@ -371,7 +372,7 @@ pub async fn deliver(
     client: &Client,
     database: &SharedDatabase,
     nonce: &Nonce,
-    privacy: Privacy,
+    privacy: impl Fn() -> Privacy,
     finish: impl FnOnce(&Message, &mut Batch) + Send + 'static,
 ) -> Result<Outcome> {
     let wanted = nonce.clone();
@@ -397,9 +398,15 @@ pub async fn deliver(
             Err(error) => return Ok(Outcome::Kept(Status::Unknown, error)),
         }
     }
-    if item.is_clear() && privacy != Privacy::Clear {
+    let is_clear = item.is_clear();
+    let permitted = || !is_clear || privacy() == Privacy::Clear;
+    if !permitted() {
         return Err(OutboxError::NoLongerClear);
     }
+    let client = &match is_clear {
+        true => client.without_waiting(),
+        false => client.clone(),
+    };
 
     let action = item.action();
     let message = match prepare(client, database, &mut item, limit, &action).await? {
@@ -417,6 +424,11 @@ pub async fn deliver(
     // From here, a crash leaves `Unknown` on the disk.
     item.status = Status::Unknown;
     save(database, &item).await?;
+    if !permitted() {
+        item.status = Status::Waiting;
+        save(database, &item).await?;
+        return Err(OutboxError::NoLongerClear);
+    }
     match client.send_message(&item.channel, &message, &action).await {
         Ok(sent) => complete(database, item, sent, finish).await,
         Err(error) => {

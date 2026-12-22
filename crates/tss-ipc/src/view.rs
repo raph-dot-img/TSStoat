@@ -275,7 +275,14 @@ pub enum SendBlock {
     NeedsRekey,
     /// Encrypted messages for other devices arrive in this conversation, which is
     /// in clear text here. The user offers encryption, or allows clear text.
+    /// The same for a new channel with a person who has an encrypted conversation in
+    /// another channel.
     EncryptedElsewhere,
+    /// The instance now shows another person, or a group, in this channel. The keys
+    /// are for the person of before.
+    PersonChanged,
+    /// The program cannot read the state of the encryption now.
+    Unavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

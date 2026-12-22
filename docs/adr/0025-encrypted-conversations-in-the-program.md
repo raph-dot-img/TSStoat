@@ -17,6 +17,13 @@ Status: accepted.
 - An encrypted file stays in memory until Stoat has it. After a restart, the message says that its file is lost.
 - When the user or the instance deletes a message, its text is also deleted here. The instance can thus erase lines, but it cannot change or read them.
 
+- Before each try, a clear message checks the state again. It uses a client that never waits (`Client::without_waiting`), because the state can change during a wait for the rate limit.
+- Only the ordered reader moves the position in the history. A message that this program sent says nothing about the ones before it.
+- A missed message that still fails after three tries, with a working connection, counts as damaged. It must not hide the next ones. The page can ask for it again.
+- During an import, and when the vault cannot be read, private conversations refuse clear text.
+
+These four rules, and the ones about key changes in `docs/PROTOCOL.md`, section 4.5, come from the independent review at the end of phase 7. Its 18 findings have their tests in `crates/tss-core/tests/hostile.rs`, `crates/tss-core/tests/secure.rs` and `crates/tss-core/src/sealed.rs`.
+
 ## Consequences
 
 - All the decrypted messages are in memory while the vault is open.

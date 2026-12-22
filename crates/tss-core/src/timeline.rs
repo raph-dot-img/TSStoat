@@ -182,13 +182,6 @@ impl Timeline {
         name
     }
 
-    /// The message was never saved: the user can send it again.
-    pub fn abandon(&mut self, request: &RequestId) {
-        if let Some(name) = self.requests.remove(request) {
-            self.outgoing.remove(&name);
-        }
-    }
-
     pub fn outgoing(&self, name: &MessageId) -> Option<&Outgoing> {
         self.outgoing.get(name)
     }

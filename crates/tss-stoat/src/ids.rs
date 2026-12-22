@@ -95,6 +95,15 @@ impl Id {
         Self("0".repeat(26))
     }
 
+    /// The first identifier of a millisecond, for comparisons.
+    pub fn first_at(millis: u64) -> Self {
+        let date = (0..10).rev().map(|place| {
+            let digit = (millis.min((1 << 48) - 1) >> (5 * place)) & 31;
+            char::from(ULID_ALPHABET[usize::try_from(digit).unwrap_or_default()])
+        });
+        Self(date.chain(std::iter::repeat_n('0', 16)).collect())
+    }
+
     /// Creation date that the identifier carries. The server chooses it, so it is a hint.
     pub fn created_at(&self) -> SystemTime {
         let millis = self.0.bytes().take(10).fold(0u64, |acc, byte| {
@@ -143,5 +152,9 @@ mod tests {
             id.created_at(),
             UNIX_EPOCH + Duration::from_millis(1_469_922_850_259)
         );
+        let first = Id::first_at(1_469_922_850_259);
+        assert_eq!(first.as_str(), "01ARZ3NDEK0000000000000000");
+        assert!(first < id);
+        assert!(Id::parse(Id::first_at(u64::MAX).as_str()).is_ok());
     }
 }

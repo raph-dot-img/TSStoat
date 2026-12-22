@@ -38,6 +38,8 @@ pub(crate) const PAGE: usize = 100;
 const MAX_QUOTED: usize = 5;
 const MAX_FOUND: usize = 100;
 const FIRST_WAIT: Duration = Duration::from_secs(1);
+/// How long an order can wait, for example for the rate limit.
+const LONGEST_ORDER: Duration = Duration::from_secs(20);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// Small versions of images, and files whose size the instance does not say.
 const MAX_IMAGE: u64 = 16 * 1024 * 1024;
@@ -58,6 +60,8 @@ pub(crate) struct Link {
     pub timeline: Timeline,
     /// The encrypted conversations.
     pub sealed: Book,
+    /// Only one task at a time gives the members of a group to the engine.
+    pub members_turn: Arc<tokio::sync::Mutex<()>>,
     /// The connection came back: tasks that wait try again now.
     pub back: Arc<tokio::sync::Notify>,
     /// The vault is locked or the session is over. Nothing goes to the page.
@@ -76,6 +80,7 @@ impl Link {
             media: Arc::default(),
             timeline: Timeline::default(),
             sealed: Book::default(),
+            members_turn: Arc::default(),
             back: Arc::default(),
             closed: false,
         }
@@ -93,7 +98,7 @@ impl Link {
         job(&Views {
             state: &self.state,
             media: &self.media,
-            security: &|channel| self.sealed.security_of(channel),
+            security: &|channel| self.security(channel),
             now: SystemTime::now(),
         })
     }
@@ -659,18 +664,7 @@ impl Live {
                 content,
                 expected_privacy,
             } => self.edit(&message, content, expected_privacy).await,
-            Command::DeleteMessage { message } => {
-                let (client, channel, message) = self.on_stoat(&message)?;
-                client
-                    .delete_message(&channel, &message, &HumanAction::from_click())
-                    .await
-                    .map_err(failed)?;
-                self.receive(&ServerEvent::MessageDelete {
-                    id: message,
-                    channel,
-                });
-                Ok(Reply::Done)
-            }
+            Command::DeleteMessage { message } => self.delete(&message).await,
             Command::SetReaction {
                 message,
                 emoji,
@@ -761,7 +755,7 @@ impl Live {
                 link.state.clone(),
                 Arc::clone(&link.media),
                 link.session.clone(),
-                link.sealed.security(),
+                link.securities(),
             )
         };
         let action = HumanAction::from_click();
@@ -1052,44 +1046,45 @@ impl Live {
                 .channel(&draft.channel)
                 .ok_or(ErrorCode::NotFound)?;
             link.check_privacy(&draft.channel, expected)?;
-            if expected == ipc::Privacy::Encrypted && !link.sealed.preparing.insert(request.clone())
-            {
-                return Err(ErrorCode::Conflict.into());
-            }
-        }
-        if expected == ipc::Privacy::Encrypted {
-            let sent = self.send_sealed(request.clone(), draft).await;
-            self.lock()?.sealed.preparing.remove(&request);
-            return sent;
-        }
-        let (item, view) = {
-            let mut link = self.lock()?;
             // The same request can come twice at the same time.
-            if link.timeline.known_request(&request).is_some() {
+            if !link.sealed.preparing.insert(request.clone()) {
                 return Err(ErrorCode::Conflict.into());
             }
-            let outgoing = self.prepare(&link, &draft, expected)?;
-            let item = outgoing.item.clone();
-            let name = link.timeline.queue(Some(request.clone()), outgoing);
-            let view = link.named_view(&name).ok_or(ErrorCode::Internal)?;
-            (item, view)
-        };
-        // On the disk before the first network call (I8).
-        let mut batch = Batch::new();
-        let saved = match item.save(&mut batch) {
-            Ok(()) => self.open.commit(batch).await,
-            Err(error) => Err(outbox_error(&error)),
-        };
-        let mut link = self.lock()?;
-        if let Err(error) = saved {
-            link.timeline.abandon(&request);
-            return Err(error);
         }
+        let sent = match expected {
+            ipc::Privacy::Encrypted => self.send_sealed(request.clone(), draft).await,
+            _ => self.send_clear(request.clone(), draft, expected).await,
+        };
+        self.lock()?.sealed.preparing.remove(&request);
+        sent
+    }
+
+    async fn send_clear(
+        &self,
+        request: RequestId,
+        draft: Draft,
+        expected: ipc::Privacy,
+    ) -> Result<Reply> {
+        let outgoing = {
+            let link = self.lock()?;
+            self.prepare(&link, &draft, expected)?
+        };
+        // On the disk before the first network call (I8), and before the task that
+        // sends can see it.
+        let mut batch = Batch::new();
+        outgoing
+            .item
+            .save(&mut batch)
+            .map_err(|error| outbox_error(&error))?;
+        self.open.commit(batch).await?;
+        let mut link = self.lock()?;
         for upload in &draft.uploads {
             self.open.uploads().remove(upload);
         }
+        let name = link.timeline.queue(Some(request), outgoing);
+        let view = link.named_view(&name).ok_or(ErrorCode::Internal)?;
         self.emit(&link, [Event::Message(Box::new(view.clone()))]);
-        self.start_lane(&mut link, &item.channel);
+        self.start_lane(&mut link, &draft.channel);
         Ok(Reply::Queued(Box::new(view)))
     }
 
@@ -1235,6 +1230,53 @@ impl Live {
         Ok(Reply::Done)
     }
 
+    /// Deletes a message of Stoat. A long edit is a message of its own: it must not
+    /// survive. The message is last, so that the user can try again after a failure.
+    async fn delete(&self, name: &MessageId) -> Result<Reply> {
+        let (client, channel, message) = self.on_stoat(name)?;
+        self.stop_changes(&channel, &message).await?;
+        let messages = {
+            let link = self.lock()?;
+            match link.sealed.line_on(&channel, &message) {
+                Some(line) => link.sealed.messages_of(&channel, &line),
+                None => vec![message],
+            }
+        };
+        for message in messages {
+            let action = HumanAction::from_click();
+            let deleted = client.delete_message(&channel, &message, &action).await;
+            deleted.map_err(failed)?;
+            self.receive(&ServerEvent::MessageDelete {
+                id: message,
+                channel: channel.clone(),
+            });
+        }
+        Ok(Reply::Done)
+    }
+
+    /// Gives up the changes of a line that wait in the outbox. One that is leaving now
+    /// has to arrive first.
+    async fn stop_changes(&self, channel: &Id, message: &Id) -> Result<()> {
+        let end = tokio::time::Instant::now() + LONGEST_ORDER;
+        while tokio::time::Instant::now() < end {
+            let changes = self.lock()?.waiting_changes(channel, message);
+            if changes.is_empty() {
+                return Ok(());
+            }
+            for (name, sending) in changes {
+                if !sending && let Err(error) = self.discard(&name).await {
+                    // Its delivery started or ended since.
+                    let is_late = matches!(error.code, ErrorCode::Conflict | ErrorCode::NotFound);
+                    if !is_late {
+                        return Err(error);
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Err(ErrorCode::Conflict.into())
+    }
+
     /// Finds a message that is on Stoat, with its channel.
     fn on_stoat(&self, name: &MessageId) -> Result<(Client, Id, Id)> {
         let link = self.lock()?;
@@ -1258,15 +1300,18 @@ impl Live {
             return self.edit_sealed(name, content).await;
         }
         self.refuse_sealed(&message)?;
-        let edited = client
-            .edit_message(
-                &channel,
-                &message,
-                &Text::from(content),
-                &HumanAction::from_click(),
-            )
-            .await
-            .map_err(failed)?;
+        let text = Text::from(content);
+        let edited = self
+            .write_clear(&channel, &client, |client| {
+                let (channel, message, text) = (channel.clone(), message.clone(), text.clone());
+                async move {
+                    let action = HumanAction::from_click();
+                    client
+                        .edit_message(&channel, &message, &text, &action)
+                        .await
+                }
+            })
+            .await?;
         let mut link = self.lock()?;
         let events = link.change_message(&message, |message| *message = edited);
         self.emit(&link, events);
@@ -1287,33 +1332,68 @@ impl Live {
         }
         self.refuse_sealed(&message)?;
         let emoji = emoji_ref(emoji)?;
-        let action = HumanAction::from_click();
+        self.write_clear(&channel, &client, |client| {
+            let (channel, message, emoji) = (channel.clone(), message.clone(), emoji.clone());
+            async move {
+                let action = HumanAction::from_click();
+                match on {
+                    true => {
+                        client
+                            .add_reaction(&channel, &message, &emoji, &action)
+                            .await
+                    }
+                    false => {
+                        client
+                            .remove_reaction(&channel, &message, &emoji, &action)
+                            .await
+                    }
+                }
+            }
+        })
+        .await?;
+        let (id, channel_id, emoji_id) = (message, channel, emoji);
         let user_id = client.user_id().clone();
-        let event = if on {
-            client
-                .add_reaction(&channel, &message, &emoji, &action)
-                .await
-                .map_err(failed)?;
-            ServerEvent::MessageReact {
-                id: message,
-                channel_id: channel,
+        let event = match on {
+            true => ServerEvent::MessageReact {
+                id,
+                channel_id,
                 user_id,
-                emoji_id: emoji,
-            }
-        } else {
-            client
-                .remove_reaction(&channel, &message, &emoji, &action)
-                .await
-                .map_err(failed)?;
-            ServerEvent::MessageUnreact {
-                id: message,
-                channel_id: channel,
+                emoji_id,
+            },
+            false => ServerEvent::MessageUnreact {
+                id,
+                channel_id,
                 user_id,
-                emoji_id: emoji,
-            }
+                emoji_id,
+            },
         };
         self.receive(&event);
         Ok(Reply::Done)
+    }
+
+    /// Changes a clear message. The conversation can become encrypted during a wait
+    /// for the rate limit, so each try checks it again (I3).
+    async fn write_clear<T, F>(
+        &self,
+        channel: &Id,
+        client: &Client,
+        call: impl Fn(Client) -> F,
+    ) -> Result<T>
+    where
+        F: Future<Output = tss_stoat::Result<T>>,
+    {
+        let client = client.without_waiting();
+        let mut left = LONGEST_ORDER;
+        loop {
+            self.lock()?.check_privacy(channel, ipc::Privacy::Clear)?;
+            match call(client.clone()).await {
+                Err(tss_stoat::Error::RateLimited { retry_after }) if retry_after <= left => {
+                    left -= retry_after;
+                    tokio::time::sleep(retry_after).await;
+                }
+                result => return result.map_err(failed),
+            }
+        }
     }
 
     /// After the end of the encryption, a clear edit or a clear reaction would
@@ -1403,12 +1483,14 @@ impl Live {
 
     async fn try_once(&self, client: &Client, nonce: &Nonce) -> Result<Outcome, OutboxError> {
         self.upload_files(client, nonce).await?;
-        let (privacy, sealed) = {
+        let (channel, sealed) = {
             let link = lock(&self.link);
             let outgoing = link.timeline.outgoing(&name_of(nonce));
             let outgoing = outgoing.ok_or(OutboxError::Missing)?;
-            (link.privacy(&outgoing.item.channel), outgoing.sealed)
+            (outgoing.item.channel.clone(), outgoing.sealed)
         };
+        let live = self.clone();
+        let privacy = move || lock(&live.link).privacy(&channel);
         let noted = nonce.clone();
         let finish = move |message: &Message, batch: &mut Batch| {
             if sealed.is_some() {
@@ -1422,6 +1504,8 @@ impl Live {
     /// the message exists.
     async fn upload_files(&self, client: &Client, nonce: &Nonce) -> Result<(), OutboxError> {
         let name = name_of(nonce);
+        // The state of the conversation is checked before each file.
+        let client = client.without_waiting();
         let mut before = 0;
         for index in 0.. {
             let (file, action, permitted) = {
@@ -1574,10 +1658,12 @@ impl Live {
         };
         if let MediaSource::Sealed {
             channel,
-            remote_name,
+            author,
+            line,
+            sha256,
         } = &source
         {
-            return self.sealed_file(channel, remote_name).await;
+            return self.sealed_file(channel, author, *line, sha256).await;
         }
         let media = match &source {
             MediaSource::Image { tag, id } => client.preview(tag, id, MAX_IMAGE).await,

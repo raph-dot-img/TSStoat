@@ -170,7 +170,9 @@ texts! {
     new_members_body: "La liste vient du serveur. Confirme seulement si tu attendais ces personnes :", "The list comes from the server. Confirm only if you expected these people:";
     new_members_accept: "Confirmer ces membres", "Confirm these members";
     needs_rekey: "La session ne marche plus. Aucun message ne part avant son renouvellement.", "The session no longer works. No message is sent until it is renewed.";
-    encrypted_elsewhere: "Des messages chiffrés pour un autre appareil arrivent ici. Rien ne part en clair sans ton accord. Active le chiffrement, ou choisis le clair.", "Encrypted messages for another device arrive here. Nothing leaves in clear text without your consent. Enable encryption, or choose clear text.";
+    encrypted_elsewhere: "Tu utilises déjà le chiffrement avec ces personnes, sur un autre appareil ou dans une autre conversation. Rien ne part en clair sans ton accord. Active le chiffrement, ou choisis le clair.", "You already use encryption with these people, on another device or in another conversation. Nothing leaves in clear text without your consent. Enable encryption, or choose clear text.";
+    person_changed: "Le serveur montre maintenant une autre personne dans cette conversation chiffrée. L'envoi est bloqué. Cela peut être une attaque : préviens ton contact par un autre moyen.", "The server now shows another person in this encrypted conversation. Sending is blocked. This can be an attack: tell your contact by another channel.";
+    state_unavailable: "L'état du chiffrement n'est pas lisible pour le moment. Aucun message ne part. Si cela dure, redémarre TSStoat.", "The state of the encryption cannot be read now. No message is sent. If this lasts, restart TSStoat.";
     allow_clear: "Écrire en clair ici", "Write in clear text here";
     renew_session: "Renouveler la session", "Renew the session";
     safety_number: "Numéro de sécurité", "Safety number";

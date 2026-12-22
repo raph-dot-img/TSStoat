@@ -1,6 +1,7 @@
 //! Orders about the devices and the backups of the account. The files that this
 //! makes are for the user to save: they never go to Stoat by themselves.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -8,6 +9,7 @@ use secrecy::SecretString;
 use tss_crypto::wire::DeviceId;
 use tss_crypto::{BackupError, BackupTrust, LinkRequest, passphrase};
 use tss_ipc::{self as ipc, BackupSignature, Command, ErrorCode, Event, Reply, Settings, UploadId};
+use tss_stoat::Id;
 use zeroize::Zeroizing;
 
 use crate::exchange::{Refusal, Scope, error};
@@ -189,16 +191,31 @@ impl Live {
         &self,
         job: impl FnOnce(&mut Secure) -> Result<Zeroizing<Vec<u8>>, DeviceError> + Send + 'static,
     ) -> Result<()> {
-        let settings = self.change(Scope::All, job).await?;
-        self.lock()?.sealed.renew();
-        let messages = self
-            .change(Scope::All, |secure| secure.all_messages())
-            .await?;
-        {
+        // The conversations of the import are not known here before the end of the job.
+        // Until then, nothing leaves in clear text (I3).
+        let before = std::mem::replace(&mut self.lock()?.sealed.broken, true);
+        let installed = self
+            .change(Scope::All, |secure| {
+                let settings = job(secure)?;
+                let channels: BTreeSet<Id> = secure.overviews()?.into_keys().collect();
+                Ok::<_, DeviceError>((settings, channels, secure.all_messages()?))
+            })
+            .await;
+        let settings = {
             let mut link = self.lock()?;
+            let (settings, channels, messages) = match installed {
+                Ok(installed) => installed,
+                Err(error) => {
+                    link.sealed.broken = before;
+                    return Err(error);
+                }
+            };
+            // The new book is not broken: `change` gave it the state.
+            link.sealed.renew(&channels);
             link.sealed.load(messages);
             self.emit(&link, [Event::Resync]);
-        }
+            settings
+        };
         if let Ok(settings) = serde_json::from_slice::<Settings>(&settings) {
             // The ones of this version only. If not, the user sets them again.
             let _ = self.sessions.dispatch(Command::SetSettings(settings)).await;

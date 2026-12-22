@@ -146,6 +146,8 @@ pub struct Hostility {
 pub enum Fault {
     /// Error answer. The call has no effect.
     Status(u16),
+    /// Rate limit, for this number of milliseconds. The call has no effect.
+    Limited(u64),
     /// The connection breaks before the call has an effect.
     LostRequest,
     /// The call has its effect, then the connection breaks.
