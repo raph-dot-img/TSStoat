@@ -43,8 +43,8 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 - Test, order: `i6_dropped_events_are_found_in_the_history`, `i6_replayed_and_reordered_events_are_visible_to_the_caller`, `i6_catch_up_ends_when_the_server_repeats_a_page`, `i6_any_order_of_events_keeps_the_state_consistent`.
 - Test, size and format: `i6_giant_answers_are_cut`, `i6_nested_groups_are_bounded`, `i6_random_bytes_never_panic`, `i6_arbitrary_events_do_not_stop_the_client`, `i6_no_text_makes_the_parser_panic`.
 - Test, network: `i6_a_download_never_leaves_the_file_server`, `i6_a_redirect_cannot_leave_the_file_server`, `i6_a_public_instance_cannot_point_at_the_local_network`, `i6_private_addresses_are_recognised`.
-- Fuzzing: envelope, identity document, passphrase file, backup, link package and archive data (`crates/tss-crypto/fuzz`, `crates/tss-core/fuzz`).
-- **Gap**: the fuzz targets for Stoat events and Markdown do not exist. The 10 minutes for each target of phase 11 are not done: the longest run is 2 minutes.
+- Fuzzing: envelope, identity document, passphrase file, backup, link package and archive data (`crates/tss-crypto/fuzz`, `crates/tss-core/fuzz`). Stoat events (`crates/tss-stoat/fuzz`): 2.9 million runs in 10 minutes on 2026-12-22, no crash. This target also checks that an account outside a channel gets no permission in it.
+- **Gap**: the fuzz target for Markdown does not exist. The 10 minutes of phase 11 are done only for the Stoat events: the longest run of the other targets is 2 minutes.
 - **Gap**: a server that deletes or delays messages is not always visible.
 
 ## I7. Nothing sensitive at rest in clear
