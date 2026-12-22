@@ -376,6 +376,34 @@ async fn new_terms_and_the_audit_log() {
     no_problem(b);
 }
 
+#[tokio::test]
+async fn a_message_sent_twice_in_one_moment_still_changes() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    b.click("Alice").await;
+    b.wait_text("On y va samedi ?").await;
+    // A slow request keeps the events, and applies them again together: the
+    // message gets its two dates in one moment.
+    demo.state().answer_delay = Duration::from_millis(700);
+    b.click("Messages épinglés").await;
+    let at = b.eval("Date.now()").await.as_i64().unwrap();
+    demo.receive(message("twice", "alice", "alice", at - 10, "deux dates"));
+    demo.emit(Event::Message(Box::new(message(
+        "twice",
+        "alice",
+        "alice",
+        at,
+        "deux dates",
+    ))));
+    b.wait_text("deux dates").await;
+    pause(1_200).await;
+    let mut last = message("twice", "alice", "alice", at, "changé");
+    last.edited_at = Some(at);
+    demo.emit(Event::Message(Box::new(last)));
+    b.wait("[...document.querySelectorAll('.message .text')].pop().innerText.includes('changé')")
+        .await;
+}
+
 fn message_id(number: i64) -> MessageId {
     message(&format!("n{number:04}"), "salon000", "bob", 0, "").id
 }

@@ -72,6 +72,9 @@ impl Eq for ConfirmCommand {}
 pub struct Row {
     pub id: MessageId,
     pub at: TimestampMs,
+    /// Another row for the same message is another element of the page. Without
+    /// this, the element would keep the signal of the first row.
+    pub serial: u64,
     pub message: ArcRwSignal<MessageView>,
 }
 
@@ -622,6 +625,7 @@ impl Ui {
                     _ => new.push(Row {
                         id: message.id.clone(),
                         at: message.created_at,
+                        serial: self.next_key(),
                         message: ArcRwSignal::new(message),
                     }),
                 }

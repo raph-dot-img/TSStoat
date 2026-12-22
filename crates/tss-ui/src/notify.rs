@@ -1,4 +1,5 @@
 //! Notification rules of a server or of a channel.
+use crate::api;
 use crate::i18n::fill;
 use crate::state::ui;
 use crate::widgets::*;
@@ -30,9 +31,17 @@ pub fn rule_editor(target: NotificationTarget) -> AnyView {
     let mute = move || rule.get().mute.filter(|mute| mute.is_active(now()));
     let target = StoredValue::new(target);
     let save = move |rule| {
-        ui.act(Command::SetNotificationRule {
-            target: target.get_value(),
-            rule,
+        // A second choice can come before the answer to the first one, and must
+        // not undo it.
+        let old = ui.rules.get_untracked();
+        let target = target.get_value();
+        ui.rules.update(|rules| rules.set(&target, rule));
+        ui.spawn(async move {
+            let command = Command::SetNotificationRule { target, rule };
+            if let Err(error) = api::send(ui, command).await {
+                ui.rules.set(old);
+                ui.refused(&error);
+            }
         });
     };
     section()

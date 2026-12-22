@@ -392,7 +392,7 @@ fn timeline(id: ChannelId) -> AnyView {
             },
             For(ForProps::builder()
                 .each(move || ui.rows.with(|rows| place(rows)))
-                .key(|p| (p.row.id.clone(), p.row.at, p.new_day, p.first))
+                .key(|p| (p.row.serial, p.new_day, p.first))
                 .children(message_row)
                 .build()),
             move || {
