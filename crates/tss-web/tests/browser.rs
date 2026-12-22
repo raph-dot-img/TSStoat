@@ -1217,8 +1217,12 @@ async fn other_site(page: String) -> String {
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{page}",
                 page.len()
             );
-            let _ = stream.read(&mut [0; 4096]).await;
-            let _ = stream.write_all(answer.as_bytes()).await;
+            // The browser can open a second connection and send nothing on it. It must
+            // not block the first one.
+            tokio::spawn(async move {
+                let _ = stream.read(&mut [0; 4096]).await;
+                let _ = stream.write_all(answer.as_bytes()).await;
+            });
         }
     });
     format!("http://localhost:{port}/")
