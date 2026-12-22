@@ -1,109 +1,109 @@
-# Recherche : Stoat (phase 0)
+# Research: Stoat (phase 0)
 
-Date : 21 décembre 2026.
+Date: 21 December 2026.
 
-Sources lues :
+Sources read:
 
-| Source | Version ou commit |
+| Source | Version or commit |
 |---|---|
-| Production : `https://api.stoat.chat/` et `https://stoat.chat/api/openapi.json` | 0.16.6, lue le 21 décembre 2026 |
-| Serveur `stoatchat/stoatchat`, étiquette `v0.16.6` | `f54341ae4d5b9b4414543a2cbdd55f26b4a26ffe` (11 décembre 2026) |
-| Serveur, branche de développement | `442669ac82d2e661c1c19611c4441575836be29b` (18 décembre 2026) |
-| Charte et conditions, `stoat.chat` | versions du 11 février 2025 et du 30 juin 2026 |
-| Documentation : `docs/` du dépôt serveur | même commit que le serveur |
-| Client officiel `stoatchat/for-web` | `8470299be770289ac9ebb59be2bf7536c6992ae8` |
+| Production: `https://api.stoat.chat/` and `https://stoat.chat/api/openapi.json` | 0.16.6, read on 21 December 2026 |
+| Server `stoatchat/stoatchat`, tag `v0.16.6` | `f54341ae4d5b9b4414543a2cbdd55f26b4a26ffe` (11 December 2026) |
+| Server, development branch | `442669ac82d2e661c1c19611c4441575836be29b` (18 December 2026) |
+| Policy and terms, `stoat.chat` | versions of 11 February 2025 and 30 June 2026 |
+| Documentation: `docs/` of the server repository | same commit as the server |
+| Official client `stoatchat/for-web` | `8470299be770289ac9ebb59be2bf7536c6992ae8` |
 | SDK `stoatchat/javascript-client-sdk` | `869f60b5e3daf484e7bd4266f401f63bb761c54d` |
 
-Les chemins cités sont relatifs au dépôt serveur. Le code de `v0.16.6` fait foi. La branche de développement est en avance sur la production, même si elle affiche le numéro 0.16.0.
+The quoted paths are relative to the server repository. The code of `v0.16.6` is authoritative. The development branch is ahead of production, even though it shows the number 0.16.0.
 
-## 1. Confirmé en ligne
+## 1. Confirmed online
 
-- **`GET https://api.stoat.chat/`** annonce la version 0.16.6. Fichiers : `https://cdn.stoatusercontent.com`. Proxy : `https://proxy.stoatusercontent.com`. Événements : `wss://events.stoat.chat`. Captcha et vérification de l'e-mail : actifs.
-- **Limites en service** : 2 000 pour un message, 5 pièces jointes, 100 membres par groupe, 20 000 000 octets par requête. Un compte de moins de 72 h a 50 serveurs et 5 demandes d'ami. Les autres ont 100 serveurs et 10 demandes.
-- **OpenAPI** : 131 points d'API. `docs/vendor/stoat/openapi.json` est la copie exacte de ce fichier.
-- **Activité automatique (base de I9)**, charte de la communauté : « Automated activity from user accounts that is performed without explicit, manual initiation by the account holder is forbidden. » La charte interdit aussi la collecte automatique de messages, de membres et de profils sans permission.
-- **Conditions d'utilisation** : une recherche par mots-clés n'a trouvé aucune clause sur les clients tiers ni sur le chiffrement. Ce n'est pas un avis juridique.
+- **`GET https://api.stoat.chat/`** announces version 0.16.6. Files: `https://cdn.stoatusercontent.com`. Proxy: `https://proxy.stoatusercontent.com`. Events: `wss://events.stoat.chat`. Captcha and e-mail verification: active.
+- **Limits in service**: 2,000 for a message, 5 attachments, 100 members per group, 20,000,000 bytes per request. An account less than 72 h old has 50 servers and 5 friend requests. The others have 100 servers and 10 requests.
+- **OpenAPI**: 131 API endpoints. `docs/vendor/stoat/openapi.json` is the exact copy of this file.
+- **Automated activity (basis of I9)**, community policy: "Automated activity from user accounts that is performed without explicit, manual initiation by the account holder is forbidden." The policy also forbids the automatic collection of messages, members and profiles without permission.
+- **Terms of use**: a keyword search found no clause about third-party clients or about encryption. This is not legal advice.
 
-La branche de développement ajoute des points qui n'existent pas en production : réglage des notifications par salon et par serveur, `GET /users/@me/entitlements`, compte système officiel, débits configurables. TSStoat ne les utilise pas.
+The development branch adds endpoints that do not exist in production: notification settings per channel and per server, `GET /users/@me/entitlements`, official system account, configurable rates. TSStoat does not use them.
 
-**Notifications.** En production, le client officiel garde ces réglages dans les réglages synchronisés, clé `notifications` : `{server, channel, server_mutes, channel_mutes}`. Une valeur est `all`, `mention` ou `none`. Un silence est `{until?: millisecondes}` (`for-web`, `NotificationOptions.ts`). TSStoat y accède avec `fetch_settings` et `set_settings`.
+**Notifications.** In production, the official client keeps these settings in the synchronised settings, key `notifications`: `{server, channel, server_mutes, channel_mutes}`. A value is `all`, `mention` or `none`. A mute is `{until?: milliseconds}` (`for-web`, `NotificationOptions.ts`). TSStoat reaches them with `fetch_settings` and `set_settings`.
 
-## 2. Faits de la section 3, contrôlés
+## 2. Facts of section 3, checked
 
-| Fait de la spec | Résultat | Source |
+| Fact of the spec | Result | Source |
 |---|---|---|
-| API `https://api.stoat.chat`, événements `wss://events.stoat.chat` | Confirmé par la documentation | `docs/docs/developers/endpoints.md` |
-| `GET /` donne la configuration | Confirmé. `features.autumn.url` : fichiers. `features.january.url` : proxy. `ws` : événements. `features.limits` : limites | `crates/delta/src/routes/root.rs` |
-| En-tête `X-Session-Token`, MFA possible | Confirmé | `docs/docs/developers/api/authentication.md`, `routes/session/login.rs` |
-| WebSocket `version=1`, `json` ou `msgpack` | Confirmé | `crates/bonfire/src/config.rs` |
-| Jeton dans la trame `Authenticate` | Confirmé. Le SDK officiel met le jeton dans l'URL. TSStoat ne le fait pas | `crates/bonfire/src/websocket.rs` |
-| Ping toutes les 10 à 30 s | Confirmé par la documentation. Le SDK officiel utilise 30 s et attend le Pong 10 s | `events/establishing.md`, SDK `EventClient.ts` |
-| 2 000 caractères par message | **Inexact : 2 000 octets UTF-8.** Le serveur utilise `len()`. Les descriptions d'embeds comptent aussi | `Message::validate_sum` |
-| 5 pièces jointes, 20 Mo, 100 membres | Confirmé : valeurs par défaut, 20 000 000 octets | `crates/core/config/Revolt.toml` |
-| Fenêtre de débit de 10 s | Confirmé en 0.16.6. La branche de développement rend la fenêtre configurable. Le client lit la fenêtre dans les en-têtes, donc il accepte les deux | `crates/core/ratelimits/src/ratelimiter.rs` |
-| 429 avec `retry_after` en millisecondes | Confirmé, avec une exception : `InSlowmode.retry_after` est en secondes | `ratelimits/src/rocket.rs`, `message_send.rs` |
-| Pas d'E2EE, pas de serveur de clés | Confirmé : aucune route de ce type dans l'OpenAPI | `docs/vendor/stoat/openapi.json` |
-| Un client personnalisé doit avertir des risques | Confirmé : « In regards to custom clients, provide a warning of any potential risks or clear it with us » | `docs/docs/faq.md` |
+| API `https://api.stoat.chat`, events `wss://events.stoat.chat` | Confirmed by the documentation | `docs/docs/developers/endpoints.md` |
+| `GET /` gives the configuration | Confirmed. `features.autumn.url`: files. `features.january.url`: proxy. `ws`: events. `features.limits`: limits | `crates/delta/src/routes/root.rs` |
+| `X-Session-Token` header, MFA possible | Confirmed | `docs/docs/developers/api/authentication.md`, `routes/session/login.rs` |
+| WebSocket `version=1`, `json` or `msgpack` | Confirmed | `crates/bonfire/src/config.rs` |
+| Token in the `Authenticate` frame | Confirmed. The official SDK puts the token in the URL. TSStoat does not | `crates/bonfire/src/websocket.rs` |
+| Ping every 10 to 30 s | Confirmed by the documentation. The official SDK uses 30 s and waits 10 s for the Pong | `events/establishing.md`, SDK `EventClient.ts` |
+| 2,000 characters per message | **Inaccurate: 2,000 UTF-8 bytes.** The server uses `len()`. The descriptions of embeds count too | `Message::validate_sum` |
+| 5 attachments, 20 MB, 100 members | Confirmed: default values, 20,000,000 bytes | `crates/core/config/Revolt.toml` |
+| Rate limit window of 10 s | Confirmed in 0.16.6. The development branch makes the window configurable. The client reads the window in the headers, so it accepts both | `crates/core/ratelimits/src/ratelimiter.rs` |
+| 429 with `retry_after` in milliseconds | Confirmed, with one exception: `InSlowmode.retry_after` is in seconds | `ratelimits/src/rocket.rs`, `message_send.rs` |
+| No E2EE, no key server | Confirmed: no route of this kind in the OpenAPI | `docs/vendor/stoat/openapi.json` |
+| A custom client must warn of the risks | Confirmed: "In regards to custom clients, provide a warning of any potential risks or clear it with us" | `docs/docs/faq.md` |
 
-## 3. Écarts entre la documentation et le code
+## 3. Differences between the documentation and the code
 
-- **Trame `Error` du WebSocket.** La documentation montre `{"type":"Error","error":"…"}`. Le code envoie `{"type":"Error","data":{"type":"InvalidSession"}}`. TSStoat accepte les deux.
-- **`ready=user_settings[clé]`.** Le code compare le texte entier à `user_settings`. La forme avec une clé n'est donc jamais reconnue. TSStoat utilise `POST /sync/settings/fetch`.
-- **`user_settings` dans `Ready`** est un objet `{clé: [horodatage, texte]}`, pas un tableau.
-- **`UserRelationship`** ne contient pas `status`. L'état est dans `user.relationship`.
-- **Événements non documentés** : `BulkMessageDelete`, `ServerRoleRanksUpdate`, `UserSettingsUpdate`, `UserSlowmodes`, `Webhook*`, `Voice*`, `ReportCreate`.
-- **`channel_unreads`** arrive dans `Ready` seulement sur demande. Dès qu'un paramètre `ready` existe, tous les champs non cités disparaissent.
+- **`Error` frame of the WebSocket.** The documentation shows `{"type":"Error","error":"…"}`. The code sends `{"type":"Error","data":{"type":"InvalidSession"}}`. TSStoat accepts both.
+- **`ready=user_settings[key]`.** The code compares the whole text with `user_settings`. So the form with a key is never recognised. TSStoat uses `POST /sync/settings/fetch`.
+- **`user_settings` in `Ready`** is an object `{key: [timestamp, text]}`, not an array.
+- **`UserRelationship`** does not contain `status`. The state is in `user.relationship`.
+- **Undocumented events**: `BulkMessageDelete`, `ServerRoleRanksUpdate`, `UserSettingsUpdate`, `UserSlowmodes`, `Webhook*`, `Voice*`, `ReportCreate`.
+- **`channel_unreads`** arrives in `Ready` only on request. As soon as one `ready` parameter exists, all the fields that are not named disappear.
 
-## 4. Débits par défaut
+## 4. Default rates
 
-Source : `crates/delta/src/util/ratelimits.rs` en 0.16.6. Chaque fenêtre dure 10 s. Ces valeurs vont changer avec la prochaine version : l'envoi de messages passera par exemple à 7 appels en 7 s.
+Source: `crates/delta/src/util/ratelimits.rs` in 0.16.6. Each window lasts 10 s. These values will change with the next version: for example, sending messages will go to 7 calls in 7 s.
 
-| Compartiment | Appels |
+| Bucket | Calls |
 |---|---|
 | `users` | 20 |
-| `users` en PATCH, par cible | 2 |
+| `users` in PATCH, per target | 2 |
 | `users/<id>/default_avatar` | 255 |
-| `POST` de `channels/<id>/messages` | 10 |
+| `POST` of `channels/<id>/messages` | 10 |
 | `channels/<id>` | 15 |
-| `servers/<id>`, modération comprise | 5 |
+| `servers/<id>`, moderation included | 5 |
 | `auth` | 15 |
-| `auth` en DELETE | 255 |
+| `auth` in DELETE | 255 |
 | `safety/report` | 3 |
-| autre | 20 |
-| envoi de fichier (Autumn) | 10 |
+| other | 20 |
+| file upload (Autumn) | 10 |
 
-Un appel refusé par la limite n'est jamais exécuté. Un nouvel essai est donc sûr.
+A call refused by the limit is never executed. So a new attempt is safe.
 
-## 5. Faits qui changent la conception
+## 5. Facts that change the design
 
-1. **Une édition ne peut pas changer les pièces jointes.** `DataEditMessage` contient `content` et `embeds` seulement. Une édition chiffrée au format long ne peut pas remplacer le message d'origine.
-2. **Le nonce ne suffit pas contre les doublons.** Le serveur garde les 1 000 derniers nonces dans la mémoire d'un processus. Un doublon renvoie `InvalidOperation` (400). Le nonce est enregistré avec le message : après une coupure, il faut relire l'historique et chercher le nonce.
-3. **Une pièce jointe sert une seule fois.** Elle doit venir du même compte. Un fichier non attaché répond 404.
-4. **Un fichier est public pour qui connaît son URL.** Autumn ne demande aucun jeton en lecture.
-5. **Autumn réencode les images** JPEG, PNG, AVIF et TIFF pour retirer l'EXIF. Un fichier age n'est pas reconnu comme image. Il reste intact.
-6. **`body_limit_size` vaut 20 000 000 octets** et couvre toute la requête multipart. Un fichier de 20 000 000 octets exactement échoue donc. Il faut une marge.
-7. **`GET /users/{id}/dm` crée le salon** s'il n'existe pas. C'est une écriture au sens de I9.
-8. **Un message privé demande d'être amis.** Sinon, le salon est en lecture seule (`calculate_user_permissions`).
-9. **Révoquer une session demande un ticket MFA** (`X-MFA-Ticket`), même sans MFA active. Le mot de passe sert alors de preuve.
-10. **Supprimer un serveur ne demande pas de ticket** en 0.16.6. La prochaine version en demandera un au propriétaire, si la MFA est active.
-11. **Connexion** : un compte sans MFA reçoit `Success`. Avec MFA, il reçoit `MFA` et un ticket. Après 3 codes TOTP faux, le ticket est supprimé.
-12. **Les invitations peuvent contenir un code** qui est l'ID du serveur, pour un serveur public.
-13. **La limite de longueur dépend de l'âge du compte** (`new_user` pendant `new_user_hours`, puis `default`). TSStoat prend la limite du compte, calculée avec la date de son ULID.
-14. **Un champ `clear`** accompagne les événements de mise à jour. Le serveur applique `data`, puis efface les champs de `clear`. TSStoat garde cet ordre.
-15. **Un nouveau compte (moins de 12 h)** ne peut pas mentionner sur un serveur public.
-16. **La spec OpenAPI se trompe sur `GET /servers/{id}?include_channels=true`.** Elle annonce une liste d'ID. Le code envoie des objets `Channel` (`models/src/v0/servers.rs`). Le champ `channels` est même écrit deux fois dans le JSON : les ID, puis les objets. Le client garde le dernier. Le serveur simulé corrige la spec sur ce seul point.
-17. **`GET /` contient `stoat` et `revolt`**, avec la même version. Le client lit les deux noms.
+1. **An edit cannot change the attachments.** `DataEditMessage` contains only `content` and `embeds`. An encrypted edit in the long format cannot replace the original message.
+2. **The nonce is not enough against duplicates.** The server keeps the last 1,000 nonces in the memory of one process. A duplicate returns `InvalidOperation` (400). The nonce is saved with the message: after a disconnection, read the history again and look for the nonce.
+3. **An attachment is used only once.** It must come from the same account. A file that is not attached answers 404.
+4. **A file is public for anyone who knows its URL.** Autumn asks for no token for reading.
+5. **Autumn re-encodes images** in JPEG, PNG, AVIF and TIFF to remove the EXIF data. An age file is not recognised as an image. It stays intact.
+6. **`body_limit_size` is 20,000,000 bytes** and covers the whole multipart request. So a file of exactly 20,000,000 bytes fails. A margin is necessary.
+7. **`GET /users/{id}/dm` creates the channel** if it does not exist. It is a write in the sense of I9.
+8. **A private message requires a friendship.** Otherwise, the channel is read-only (`calculate_user_permissions`).
+9. **Revoking a session requires an MFA ticket** (`X-MFA-Ticket`), even without active MFA. The password is then the proof.
+10. **Deleting a server requires no ticket** in 0.16.6. The next version will ask the owner for one, if MFA is active.
+11. **Login**: an account without MFA receives `Success`. With MFA, it receives `MFA` and a ticket. After 3 wrong TOTP codes, the ticket is deleted.
+12. **Invitations can contain a code** that is the ID of the server, for a public server.
+13. **The length limit depends on the age of the account** (`new_user` during `new_user_hours`, then `default`). TSStoat takes the limit of the account, calculated with the date of its ULID.
+14. **A `clear` field** comes with the update events. The server applies `data`, then erases the fields of `clear`. TSStoat keeps this order.
+15. **A new account (less than 12 h)** cannot mention on a public server.
+16. **The OpenAPI spec is wrong about `GET /servers/{id}?include_channels=true`.** It announces a list of IDs. The code sends `Channel` objects (`models/src/v0/servers.rs`). The `channels` field is even written twice in the JSON: the IDs, then the objects. The client keeps the last one. The simulated server corrects the spec on this point only.
+17. **`GET /` contains `stoat` and `revolt`**, with the same version. The client reads both names.
 
-## 6. Bibliothèques Rust communautaires
+## 6. Community Rust libraries
 
-Critère de la spec : maintenue, compte utilisateur, audit des dépendances.
+Criterion of the spec: maintained, user account, dependency audit.
 
-| Bibliothèque | Version, date | Compte utilisateur | Verdict |
+| Library | Version, date | User account | Verdict |
 |---|---|---|---|
-| [`stoat-rs`](https://github.com/zomatree/rust-stoat-sdk) | 0.2.5, dernier commit du 20 juillet 2026 | Oui, par `X-Session-Token` ; aucune connexion ni MFA | Refusée. `native-tls` tire OpenSSL sous Linux. Dépend de `revolt-database` et, par défaut, de LiveKit |
-| [`kaho`](https://github.com/reinacchi/kaho) | 0.0.5, 26 septembre 2026 | Points d'API MFA nommés | Refusée. Version 0.0.x, un seul auteur, aucune borne sur les réponses |
-| [`mutiny-rs`](https://github.com/arsabutispik/mutiny-rs) | 0.5.1, 12 décembre 2025 | Non : `x-bot-token` seulement | Refusée. `native-tls`, inactive depuis un an |
-| `rive`, `revolt-rs`, `ruvolt`, `ataraxia`, `revolt_api`, `reywen` | 2022 à 2024 (`rive-http` : février 2026) | Variable | Refusées. API Revolt ancienne |
-| [`revolt-models`](https://github.com/stoatchat/stoatchat) (officiel) | 0.16.6, 11 décembre 2026, MIT | Types seulement | Refusée. Énumérations fermées : une valeur nouvelle du serveur ferait échouer l'analyse. Tire `revolt-config` |
+| [`stoat-rs`](https://github.com/zomatree/rust-stoat-sdk) | 0.2.5, last commit on 20 July 2026 | Yes, through `X-Session-Token`; no login and no MFA | Refused. `native-tls` pulls in OpenSSL on Linux. Depends on `revolt-database` and, by default, on LiveKit |
+| [`kaho`](https://github.com/reinacchi/kaho) | 0.0.5, 26 September 2026 | MFA endpoints are named | Refused. Version 0.0.x, a single author, no bound on the answers |
+| [`mutiny-rs`](https://github.com/arsabutispik/mutiny-rs) | 0.5.1, 12 December 2025 | No: `x-bot-token` only | Refused. `native-tls`, inactive for a year |
+| `rive`, `revolt-rs`, `ruvolt`, `ataraxia`, `revolt_api`, `reywen` | 2022 to 2024 (`rive-http`: February 2026) | Variable | Refused. Old Revolt API |
+| [`revolt-models`](https://github.com/stoatchat/stoatchat) (official) | 0.16.6, 11 December 2026, MIT | Types only | Refused. Closed enumerations: a new value from the server would make parsing fail. Pulls in `revolt-config` |
 
-Décision : client maison, avec des types tolérants aux valeurs inconnues. Des tests comparent ces types et chaque route avec la spec figée. Voir `docs/adr/0100-stoat-client.md`.
+Decision: in-house client, with types that tolerate unknown values. Tests compare these types and each route with the frozen spec. See `docs/adr/0100-stoat-client.md`.

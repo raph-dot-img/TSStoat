@@ -31,7 +31,7 @@ async fn plain_message_arrives_at_the_other_side() {
     let mut bob = Live::connect(&pair.bob).await;
     let sent = pair
         .alice
-        .send_message(&pair.dm, &text_message("bonjour"), &click())
+        .send_message(&pair.dm, &text_message("hello"), &click())
         .await
         .unwrap();
     assert_eq!(&sent.author, pair.alice.user_id());
@@ -45,7 +45,7 @@ async fn plain_message_arrives_at_the_other_side() {
     .await;
     assert!(bob.state.is_unread(&dm));
     let read = pair.bob.fetch_message(&dm, &sent_id).await.unwrap();
-    assert_eq!(read.content.unwrap().as_str(), "bonjour");
+    assert_eq!(read.content.unwrap().as_str(), "hello");
 
     pair.bob.ack_message(&dm, &sent_id, &click()).await.unwrap();
     bob.state_until(|state| !state.is_unread(&dm)).await;

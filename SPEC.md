@@ -1,404 +1,404 @@
-# TSStoat : spécification et mission
+# TSStoat: specification and mission
 
 ## 1. Mission
 
-Développe **TSStoat** (« Truly Safe Stoat ») de A à Z, dans ce dépôt, de manière autonome.
+Develop **TSStoat** ("Truly Safe Stoat") from A to Z, in this repository, autonomously.
 
-TSStoat est un client non officiel pour Stoat (ex-Revolt). C'est un binaire unique, écrit en Rust. L'utilisateur lance le binaire. Le binaire ouvre une interface web locale protégée. L'interface envoie des ordres. Le binaire exécute toutes les actions : réseau, cryptographie, stockage.
+TSStoat is an unofficial client for Stoat (formerly Revolt). It is a single binary, written in Rust. The user starts the binary. The binary opens a protected local web interface. The interface sends orders. The binary does all the actions: network, cryptography, storage.
 
-TSStoat ajoute le chiffrement de bout en bout (E2EE) avec trois outils :
+TSStoat adds end-to-end encryption (E2EE) with three tools:
 
-- **libsignal** pour les messages ;
-- **age** pour les fichiers, le coffre local et les sauvegardes ;
-- **minisign** pour les signatures d'identité, de sauvegarde et de release.
+- **libsignal** for messages;
+- **age** for files, the local vault and backups;
+- **minisign** for the signatures of identities, backups and releases.
 
-TSStoat parle aussi en clair avec les personnes qui utilisent un autre client Stoat.
+TSStoat also talks in clear with people who use another Stoat client.
 
-Sois ambitieux : je veux un client complet et utilisable au quotidien, pas une démo. La sécurité passe avant les fonctions. Les fonctions passent avant l'esthétique.
+Be ambitious: I want a complete client for daily use, not a demo. Security comes before functions. Functions come before looks.
 
-## 2. Méthode de travail
+## 2. Working method
 
-1. Lis ce fichier en entier. Il fait autorité.
-2. Fais la phase 0 (section 14) avant d'écrire du code produit.
-3. Crée `PROGRESS.md`. Note la phase en cours, les critères validés avec leur preuve, et la prochaine action. Mets-le à jour à chaque commit. Relis `SPEC.md` et `PROGRESS.md` après chaque reprise ou compaction.
-4. Crée un `CLAUDE.md` court : commandes de vérification, pièges, décisions invisibles dans le code.
-5. Avance phase par phase. Ne commence pas une phase si `cargo xtask verify` échoue.
-6. Fais un commit local par unité logique. Ne pousse rien. Ne publie rien.
-7. Consigne chaque décision d'architecture dans `docs/adr/`.
-8. À la fin des phases 3, 5, 7 et 11, fais relire le code par un sous-agent qui n'a pas vu son écriture. Donne-lui cette spec et le diff. Demande seulement les écarts qui touchent la sécurité ou l'exactitude. Corrige-les, avec un test de non-régression.
+1. Read this file in full. It is the authority.
+2. Do phase 0 (section 14) before you write product code.
+3. Create `PROGRESS.md`. Record the current phase, the validated criteria with their proof, and the next action. Update it at each commit. Read `SPEC.md` and `PROGRESS.md` again after each resume or compaction.
+4. Create a short `CLAUDE.md`: verification commands, traps, decisions that the code does not show.
+5. Go phase by phase. Do not start a phase if `cargo xtask verify` fails.
+6. Make one local commit per logical unit. Push nothing. Publish nothing.
+7. Record each architecture decision in `docs/adr/`.
+8. At the end of phases 3, 5, 7 and 11, have the code reviewed by a subagent that did not see it being written. Give it this spec and the diff. Ask only for the deviations that affect security or correctness. Fix them, with a regression test.
 
-### Autonomie
+### Autonomy
 
-- Ne me pose pas de question si un choix raisonnable existe. Choisis, écris un ADR, continue.
-- Si une API réelle contredit cette spec, l'API réelle gagne pour les détails techniques. Les invariants de la section 4 gagnent toujours.
-- Si un point est bloqué, note-le dans `docs/BLOCKERS.md` avec ce que tu as essayé. Continue sur le reste.
-- Si un invariant est impossible à tenir, désactive la fonction concernée. N'affaiblis jamais l'invariant en silence.
+- Do not ask me a question if a reasonable choice exists. Choose, write an ADR, continue.
+- If a real API contradicts this spec, the real API wins for technical details. The invariants of section 4 always win.
+- If a point is blocked, write it in `docs/BLOCKERS.md` with what you tried. Continue with the rest.
+- If an invariant is impossible to hold, disable the function concerned. Never weaken the invariant silently.
 
-### Interdits pendant le développement
+### Forbidden during development
 
-- Aucun `todo!()`, `unimplemented!()`, bouton sans effet ou fausse réponse dans le code livré.
-- Aucun test supprimé, ignoré ou affaibli pour obtenir un résultat vert.
-- Aucun test contre l'instance de production `stoat.chat`. Ne crée aucun compte. Utilise le serveur simulé (section 12) ou une instance auto-hébergée locale. La lecture de la documentation publique et du code source est permise.
-- Aucune clé, aucun jeton et aucun mot de passe réel dans le dépôt.
-- Aucune affirmation « ça marche » sans la commande et sa sortie.
+- No `todo!()`, `unimplemented!()`, button without effect or fake answer in the delivered code.
+- No test deleted, ignored or weakened to get a green result.
+- No test against the production instance `stoat.chat`. Do not create any account. Use the simulated server (section 12) or a local self-hosted instance. Reading the public documentation and the source code is permitted.
+- No real key, token or password in the repository.
+- No "it works" claim without the command and its output.
 
-## 3. Faits vérifiés et points à revérifier
+## 3. Verified facts and points to verify again
 
-Ces faits datent de fin 2026. Revérifie-les en phase 0. Écris le résultat dans `docs/research.md`, avec les liens et les versions ou commits exacts.
+These facts date from late 2026. Verify them again in phase 0. Write the result in `docs/research.md`, with the links and the exact versions or commits.
 
 ### Stoat
 
-- API : `https://api.stoat.chat`. Événements : `wss://events.stoat.chat`. Documentation : `https://developers.stoat.chat`.
-- `GET /` à la racine de l'API donne la configuration de l'instance (WebSocket, fichiers, proxy, limites). Utilise cette découverte. Ne code aucune URL de service en dur, sauf l'API par défaut.
-- Spec OpenAPI : probablement `https://stoat.chat/api/openapi.json`. Code serveur : `github.com/stoatchat/stoatchat`. En cas de doute, le code serveur fait foi. Fige une copie de la spec dans le dépôt.
-- Jeton utilisateur : en-tête `X-Session-Token`. La connexion peut demander un MFA.
-- WebSocket : `version=1`, format `json` ou `msgpack`, Ping toutes les 10 à 30 s. Envoie le jeton dans la trame `Authenticate`, jamais dans l'URL.
-- Limites constatées : 2 000 caractères par message, 5 pièces jointes, 20 Mo par pièce jointe, 100 membres par groupe. Lis toujours les limites réelles de l'instance.
-- Limitation de débit : fenêtre fixe de 10 s, en-têtes `X-RateLimit-*`, réponse 429 avec `retry_after` en millisecondes.
-- Stoat n'offre pas d'E2EE ni de serveur de clés. TSStoat doit donc transporter les clés dans des messages normaux.
-- **La charte interdit l'activité automatique d'un compte utilisateur sans action manuelle explicite du titulaire.** Cette règle structure le protocole (invariant I9).
-- La charte interdit aussi l'usage abusif des ressources du serveur. Reste sobre en requêtes et en fichiers.
+- API: `https://api.stoat.chat`. Events: `wss://events.stoat.chat`. Documentation: `https://developers.stoat.chat`.
+- `GET /` at the root of the API gives the configuration of the instance (WebSocket, files, proxy, limits). Use this discovery. Do not hard-code any service URL, except the default API.
+- OpenAPI spec: probably `https://stoat.chat/api/openapi.json`. Server code: `github.com/stoatchat/stoatchat`. In case of doubt, the server code is authoritative. Freeze a copy of the spec in the repository.
+- User token: `X-Session-Token` header. Login can ask for MFA.
+- WebSocket: `version=1`, `json` or `msgpack` format, Ping every 10 to 30 s. Send the token in the `Authenticate` frame, never in the URL.
+- Observed limits: 2,000 characters per message, 5 attachments, 20 MB per attachment, 100 members per group. Always read the real limits of the instance.
+- Rate limiting: fixed window of 10 s, `X-RateLimit-*` headers, 429 answer with `retry_after` in milliseconds.
+- Stoat has no E2EE and no key server. TSStoat must therefore carry the keys in normal messages.
+- **The acceptable use policy forbids automated activity of a user account without explicit, manual action by its holder.** This rule shapes the protocol (invariant I9).
+- The policy also forbids abusive use of the server's resources. Stay sparing with requests and files.
 
 ### libsignal
 
-- Dépôt : `github.com/signalapp/libsignal`. Crate : `libsignal-protocol`. Licence : AGPL-3.0-only.
-- Signal ne supporte pas l'usage externe. L'API change sans préavis. Fige un tag exact, et isole libsignal dans un seul crate.
-- Le crate n'est pas une dépendance crates.io normale. Utilise une dépendance git avec `tag`. Recopie les sections `[patch.crates-io]` nécessaires (BoringSSL). Un patch du workspace amont ne se propage pas.
-- Outils de build : Clang, libclang, CMake, protoc. Le tag impose une version de Rust minimale : aligne `rust-toolchain.toml`.
-- Éléments attendus : `process_prekey_bundle`, `message_encrypt`, `message_decrypt`, `group_encrypt`, `group_decrypt`, `SenderKeyDistributionMessage`, `Fingerprint`, les traits de store, PQXDH avec Kyber, et le ratchet post-quantique (SPQR). Lis leurs signatures dans le tag choisi. Ne les devine pas.
-- **Piège probable** : les futures des stores ne sont pas `Send`. Place toute la cryptographie dans un acteur dédié, sur un thread avec un runtime `current_thread`.
-- **Piège probable** : libsignal lie BoringSSL. Une seconde libssl liée statiquement (OpenSSL via SQLCipher, libwebrtc) peut créer des conflits de symboles. N'ajoute ni OpenSSL ni SQLCipher.
+- Repository: `github.com/signalapp/libsignal`. Crate: `libsignal-protocol`. Licence: AGPL-3.0-only.
+- Signal does not support external use. The API changes without notice. Pin an exact tag, and isolate libsignal in a single crate.
+- The crate is not a normal crates.io dependency. Use a git dependency with `tag`. Copy the necessary `[patch.crates-io]` sections (BoringSSL). A patch in the upstream workspace does not propagate.
+- Build tools: Clang, libclang, CMake, protoc. The tag sets a minimum Rust version: align `rust-toolchain.toml`.
+- Expected items: `process_prekey_bundle`, `message_encrypt`, `message_decrypt`, `group_encrypt`, `group_decrypt`, `SenderKeyDistributionMessage`, `Fingerprint`, the store traits, PQXDH with Kyber, and the post-quantum ratchet (SPQR). Read their signatures in the chosen tag. Do not guess them.
+- **Probable trap**: the futures of the stores are not `Send`. Put all the cryptography in a dedicated actor, on a thread with a `current_thread` runtime.
+- **Probable trap**: libsignal links BoringSSL. A second statically linked libssl (OpenSSL through SQLCipher, libwebrtc) can create symbol conflicts. Add neither OpenSSL nor SQLCipher.
 
-### age et minisign
+### age and minisign
 
-- `age` : crate de str4d (projet rage). Vérifie la dernière version, ses avis de sécurité, et l'état du support post-quantique natif. N'utilise pas de fork.
-- `minisign` : crate de jedisct1, pour signer et vérifier. `minisign-verify` suffit pour vérifier seulement.
-- **Utilise minisign 2 avec SLH-DSA-SHA2-128s (post-quantique) partout** : comptes, sauvegardes et releases. Versions constatées en décembre 2026 : `minisign` 0.11.0 et `minisign-verify` 0.3.2. Ces versions sont récentes : lis leur code et leurs avis de sécurité en phase 0.
-- Refuse les clés et signatures Ed25519 de minisign. Aucun repli silencieux vers cet algorithme.
-- Les signatures portent l'extension `.minisig2`. L'outil officiel `minisign` 2.0 ou plus récent doit les vérifier. Les versions 0.12 et antérieures ne le peuvent pas.
-- Une signature SLH-DSA pèse environ 8 Ko. Elle ne tient pas dans un message Stoat : utilise le format long. Fais la signature hors du thread asynchrone, car elle est plus lente qu'Ed25519.
-- Utilise ces bibliothèques dans le processus. Ne lance pas de commandes externes.
+- `age`: crate by str4d (rage project). Check the latest version, its security advisories, and the state of native post-quantum support. Do not use a fork.
+- `minisign`: crate by jedisct1, to sign and verify. `minisign-verify` is enough to verify only.
+- **Use minisign 2 with SLH-DSA-SHA2-128s (post-quantum) everywhere**: accounts, backups and releases. Versions observed in December 2026: `minisign` 0.11.0 and `minisign-verify` 0.3.2. These versions are recent: read their code and their security advisories in phase 0.
+- Refuse the Ed25519 keys and signatures of minisign. No silent fallback to that algorithm.
+- Signatures have the `.minisig2` extension. The official `minisign` tool, 2.0 or later, must verify them. Versions 0.12 and earlier cannot.
+- An SLH-DSA signature weighs about 8 KB. It does not fit in a Stoat message: use the long format. Sign outside the asynchronous thread, because it is slower than Ed25519.
+- Use these libraries in the process. Do not run external commands.
 
-## 4. Invariants de sécurité
+## 4. Security invariants
 
-Ces règles n'ont pas d'exception. Chacune a au moins un test nommé avec son numéro (par exemple `i3_never_sends_plaintext_in_encrypted_conversation`).
+These rules have no exception. Each one has at least one test named with its number (for example `i3_never_sends_plaintext_in_encrypted_conversation`).
 
-- **I1. Aucune cryptographie maison.** Compose les bibliothèques existantes. N'écris ni primitive, ni ratchet, ni échange de clés.
-- **I2. Les secrets restent dans le binaire.** Le navigateur ne reçoit jamais une clé privée, un état de session ou le jeton Stoat. Seule exception : la phrase secrète que l'utilisateur tape lui-même dans l'interface.
-- **I3. Pas de repli en clair.** Une conversation chiffrée le reste. Si le chiffrement échoue, l'envoi échoue. Aucun chemin de code n'envoie alors du texte clair.
-- **I4. L'état est toujours visible.** L'interface montre, près de la zone de saisie, si le prochain message part chiffré ou en clair.
-- **I5. Un changement de clé bloque l'envoi.** L'envoi reprend après une confirmation explicite.
-- **I6. Le serveur Stoat est hostile.** Valide tout ce qu'il envoie : auteur, canal, membres, ordre, taille, type.
-- **I7. Rien de sensible au repos en clair.** Cela inclut la base, les fichiers temporaires, les journaux et les rapports d'erreur.
-- **I8. Une clé de message ne sert qu'une fois.** Enregistre l'état du ratchet avant l'envoi réseau. Un nouvel essai renvoie le même chiffré, jamais un nouveau chiffrement avec un ancien état.
-- **I9. Une action humaine précède chaque écriture sur Stoat.** Offre de clés, acceptation, renouvellement, réaction : chaque publication part d'un clic. Le binaire peut recevoir, déchiffrer, se reconnecter et finir un envoi demandé. Il ne répond jamais seul.
-- **I10. Aucune télémétrie.** Le binaire contacte seulement l'instance Stoat choisie. Seule exception : la vérification manuelle des mises à jour.
-- **I11. `#![forbid(unsafe_code)]`** dans tous nos crates.
-- **I12. Honnêteté.** L'interface et la documentation n'annoncent aucune protection qui n'existe pas.
+- **I1. No home-made cryptography.** Compose existing libraries. Write no primitive, no ratchet, no key exchange.
+- **I2. Secrets stay in the binary.** The browser never receives a private key, a session state or the Stoat token. Only exception: the passphrase that the user types in the interface.
+- **I3. No fallback to clear text.** An encrypted conversation stays encrypted. If encryption fails, sending fails. No code path then sends clear text.
+- **I4. The state is always visible.** The interface shows, near the input area, whether the next message leaves encrypted or in clear.
+- **I5. A key change blocks sending.** Sending resumes after an explicit confirmation.
+- **I6. The Stoat server is hostile.** Validate everything it sends: author, channel, members, order, size, type.
+- **I7. Nothing sensitive at rest in clear.** This includes the database, temporary files, logs and error reports.
+- **I8. A message key is used only once.** Save the ratchet state before the network send. A retry sends the same ciphertext again, never a new encryption with an old state.
+- **I9. A human action precedes each write on Stoat.** Key offer, acceptance, renewal, reaction: each publication starts from a click. The binary can receive, decrypt, reconnect and finish a requested send. It never answers on its own.
+- **I10. No telemetry.** The binary contacts only the chosen Stoat instance. Only exception: the manual check for updates.
+- **I11. `#![forbid(unsafe_code)]`** in all our crates.
+- **I12. Honesty.** The interface and the documentation announce no protection that does not exist.
 
-## 5. Modèle de menace
+## 5. Threat model
 
-Écris `docs/THREAT_MODEL.md` en phase 1.
+Write `docs/THREAT_MODEL.md` in phase 1.
 
-**Adversaires couverts :**
+**Adversaries covered:**
 
-- l'instance Stoat, passive ou active (lecture, modification, rejeu, suppression, faux membres) ;
-- un observateur du réseau, y compris s'il stocke le trafic pour une attaque quantique future ;
-- un site web malveillant ouvert dans le même navigateur ;
-- un autre utilisateur de la même machine ;
-- un voleur du disque, machine éteinte ou coffre verrouillé ;
-- un correspondant qui envoie des données malformées ou hostiles.
+- the Stoat instance, passive or active (reading, modification, replay, deletion, fake members);
+- an observer of the network, even one who stores the traffic for a future quantum attack;
+- a malicious website open in the same browser;
+- another user of the same machine;
+- a thief of the disk, with the machine off or the vault locked;
+- a correspondent who sends malformed or hostile data.
 
-**Limites à écrire clairement, dans la documentation et l'aide de l'interface :**
+**Limits to write clearly, in the documentation and in the help of the interface:**
 
-- Stoat voit toujours les métadonnées : qui parle à qui, quand, taille approchée, membres des groupes.
-- La première prise de contact est du type TOFU. Une instance active peut s'interposer tant que les personnes n'ont pas comparé leur numéro de sécurité par un autre moyen. Une signature minisign reçue par Stoat ne règle pas ce problème seule.
-- Une machine compromise, une extension de navigateur malveillante ou un correspondant qui copie les messages ne sont pas couverts.
-- Les salons de serveur et les conversations en clair ne sont pas protégés.
-- Le logiciel n'a pas d'audit externe.
+- Stoat always sees the metadata: who talks to whom, when, approximate size, members of groups.
+- First contact is of the TOFU type. An active instance can stand in the middle as long as the people have not compared their safety number through another channel. A minisign signature received through Stoat does not solve this problem alone.
+- A compromised machine, a malicious browser extension or a correspondent who copies the messages are not covered.
+- Server channels and conversations in clear are not protected.
+- The software has had no external audit.
 
 ## 6. Architecture
 
-Workspace Cargo :
+Cargo workspace:
 
-| Crate | Rôle |
+| Crate | Role |
 |---|---|
-| `tsstoat` | Binaire, CLI, cycle de vie, assemblage |
-| `tss-core` | Logique métier, machines à états, outbox, synchronisation |
-| `tss-crypto` | Seul crate qui dépend de libsignal, age et minisign |
-| `tss-wire` | Formats Protobuf versionnés, analyse stricte et bornée |
-| `tss-store` | Coffre et base locale chiffrée |
-| `tss-stoat` | Client REST, WebSocket et fichiers de Stoat |
-| `tss-web` | Serveur HTTP local, API interne, fichiers embarqués |
-| `tss-ui` | Interface en Rust, compilée en WebAssembly |
-| `tss-ipc` | Types partagés entre `tss-web` et `tss-ui` |
-| `tss-mock` | Serveur Stoat simulé, pour les tests seulement |
-| `xtask` | Construction, vérification, release |
+| `tsstoat` | Binary, CLI, life cycle, assembly |
+| `tss-core` | Business logic, state machines, outbox, synchronisation |
+| `tss-crypto` | Only crate that depends on libsignal, age and minisign |
+| `tss-wire` | Versioned Protobuf formats, strict and bounded parsing |
+| `tss-store` | Vault and encrypted local database |
+| `tss-stoat` | REST, WebSocket and file client for Stoat |
+| `tss-web` | Local HTTP server, internal API, embedded files |
+| `tss-ui` | Interface in Rust, compiled to WebAssembly |
+| `tss-ipc` | Types shared between `tss-web` and `tss-ui` |
+| `tss-mock` | Simulated Stoat server, for tests only |
+| `xtask` | Build, verification, release |
 
-Choix par défaut. Tu peux les changer avec un ADR argumenté :
+Default choices. You can change them with a reasoned ADR:
 
-- Asynchrone : `tokio`. Serveur local : `axum`. Client HTTP : `reqwest` avec `rustls`, sans OpenSSL.
-- Interface : **Leptos en rendu client (CSR)**. Toute l'application reste en Rust, sans npm dans le produit. Les fichiers sont embarqués dans le binaire.
-- Base : SQLite (`rusqlite`, version embarquée), avec chiffrement applicatif des enregistrements.
-- Client Stoat : code maison, typé depuis OpenAPI. Évalue d'abord les bibliothèques Rust communautaires. Garde-en une seulement si elle est maintenue, couvre les comptes utilisateur et passe l'audit des dépendances.
-- Erreurs : `thiserror` dans les bibliothèques. Aucun `unwrap()` ou `expect()` sur une donnée externe.
+- Asynchronous: `tokio`. Local server: `axum`. HTTP client: `reqwest` with `rustls`, without OpenSSL.
+- Interface: **Leptos with client-side rendering (CSR)**. The whole application stays in Rust, without npm in the product. The files are embedded in the binary.
+- Database: SQLite (`rusqlite`, bundled version), with application-level encryption of the records.
+- Stoat client: in-house code, typed from OpenAPI. First evaluate the community Rust libraries. Keep one only if it is maintained, covers user accounts and passes the dependency audit.
+- Errors: `thiserror` in the libraries. No `unwrap()` or `expect()` on external data.
 
-Règle de dépendance : `tss-crypto` ne connaît pas Stoat. `tss-stoat` ne connaît pas la cryptographie. `tss-core` les relie.
+Dependency rule: `tss-crypto` does not know Stoat. `tss-stoat` does not know cryptography. `tss-core` links them.
 
-Rends l'état de confidentialité impossible à confondre dans les types. Par exemple, `PlaintextOutbound` et `SealedOutbound` sont deux types distincts. Seule la politique de conversation de `tss-core` peut produire un `PlaintextOutbound`.
+Make the confidentiality state impossible to confuse in the types. For example, `PlaintextOutbound` and `SealedOutbound` are two distinct types. Only the conversation policy of `tss-core` can produce a `PlaintextOutbound`.
 
-## 7. Protocole cryptographique
+## 7. Cryptographic protocol
 
-Écris `docs/PROTOCOL.md` avant le code. Le document doit permettre une implémentation indépendante.
+Write `docs/PROTOCOL.md` before the code. The document must permit an independent implementation.
 
-### 7.1 Clés d'un compte
+### 7.1 Keys of an account
 
-- Une **clé d'identité libsignal**, commune aux appareils du compte. C'est le modèle de Signal.
-- Une **clé de signature minisign 2 (SLH-DSA)**, propre au compte et créée par TSStoat. Elle est distincte de la clé de release du mainteneur.
-- Un **identifiant d'appareil** par installation, avec ses prekeys et ses sessions.
+- One **libsignal identity key**, common to the devices of the account. This is Signal's model.
+- One **minisign 2 signing key (SLH-DSA)**, specific to the account and created by TSStoat. It is distinct from the maintainer's release key.
+- One **device identifier** per installation, with its prekeys and its sessions.
 
-Le **document d'identité** contient : version, hôte de l'instance, ID utilisateur Stoat, clé d'identité libsignal, clé publique minisign, liste des appareils, compteur croissant, date.
+The **identity document** contains: version, host of the instance, Stoat user ID, libsignal identity key, minisign public key, list of devices, increasing counter, date.
 
-- La clé minisign signe le document.
-- La clé d'identité libsignal signe la clé publique minisign.
-- Le lien est donc mutuel. La vérification du numéro de sécurité couvre alors les deux clés.
-- Refuse un document si l'hôte ou l'ID utilisateur ne correspond pas à l'auteur Stoat. Refuse un compteur en baisse.
+- The minisign key signs the document.
+- The libsignal identity key signs the minisign public key.
+- The link is therefore mutual. The verification of the safety number then covers both keys.
+- Refuse a document if the host or the user ID does not match the Stoat author. Refuse a counter that goes down.
 
-Préfixe toute donnée signée avec un contexte unique (`TSStoat/v1/identity`, `TSStoat/v1/backup`, etc.). Vérifie la signature sur les octets reçus, avant de les décoder. Ne resérialise pas pour vérifier.
+Prefix all signed data with a unique context (`TSStoat/v1/identity`, `TSStoat/v1/backup`, etc.). Verify the signature on the received bytes, before you decode them. Do not serialise again to verify.
 
-### 7.2 Échange de clés en message privé
+### 7.2 Key exchange in a private message
 
-Stoat n'a pas de serveur de clés. Les clés passent donc dans la conversation :
+Stoat has no key server. The keys therefore travel in the conversation:
 
-1. Alice clique sur « Activer le chiffrement ». TSStoat publie une **offre** : document d'identité et prekey bundle réservé à Bob. Le bundle contient une prekey signée, une prekey à usage unique et une prekey Kyber à usage unique.
-2. Le message Stoat contient une phrase lisible pour un client normal. Exemple : « 🔒 Je propose une conversation chiffrée avec TSStoat (client non officiel). » N'ajoute pas de lien.
-3. Le TSStoat de Bob vérifie l'offre et montre un bouton « Accepter ».
-4. Bob clique. Son client lance PQXDH et publie l'**acceptation** dans un `PreKeySignalMessage`. Le contenu chiffré porte son document d'identité.
-5. Le client d'Alice vérifie l'acceptation, supprime les prekeys utilisées et passe la conversation en mode chiffré.
+1. Alice clicks "Enable encryption". TSStoat publishes an **offer**: identity document and prekey bundle reserved for Bob. The bundle contains a signed prekey, a one-time prekey and a one-time Kyber prekey.
+2. The Stoat message contains a sentence that is readable in a normal client. Example: "🔒 I propose an encrypted conversation with TSStoat (unofficial client)." Do not add a link.
+3. Bob's TSStoat verifies the offer and shows an "Accept" button.
+4. Bob clicks. His client runs PQXDH and publishes the **acceptance** in a `PreKeySignalMessage`. The encrypted content carries his identity document.
+5. Alice's client verifies the acceptance, deletes the used prekeys and moves the conversation to encrypted mode.
 
-Règles :
+Rules:
 
-- L'offre est liée à l'instance, au canal, au destinataire et à une date d'expiration (7 jours par défaut).
-- Si deux offres se croisent, une règle déterministe choisit l'offre avec l'ID de message Stoat le plus petit.
-- Tant que l'acceptation n'est pas arrivée, la conversation reste en clair et l'interface le dit.
-- PQXDH et le ratchet post-quantique sont obligatoires. Refuse une session sans eux. Écris un test qui prouve qu'ils sont actifs.
-- L'utilisateur peut annuler une offre ou refuser.
+- The offer is bound to the instance, the channel, the recipient and an expiry date (7 days by default).
+- If two offers cross, a deterministic rule chooses the offer with the smallest Stoat message ID.
+- As long as the acceptance has not arrived, the conversation stays in clear and the interface says so.
+- PQXDH and the post-quantum ratchet are mandatory. Refuse a session without them. Write a test that proves that they are active.
+- The user can cancel an offer or refuse it.
 
-États : `Plain`, `OfferSent`, `OfferReceived`, `Encrypted`, `KeyChanged`, `NeedsRekey`. Écris la table complète des transitions. Teste chaque transition, permise ou interdite.
+States: `Plain`, `OfferSent`, `OfferReceived`, `Encrypted`, `KeyChanged`, `NeedsRekey`. Write the complete table of transitions. Test each transition, permitted or forbidden.
 
-### 7.3 Messages privés
+### 7.3 Private messages
 
-- Chaque message est chiffré pour chaque appareil actif du destinataire et pour les autres appareils de l'expéditeur.
-- Le contenu chiffré porte : version, type, ID logique aléatoire, instance, canal, expéditeur, date, corps, réponse à, minuteur, pièces jointes, bourrage.
-- Après déchiffrement, compare l'instance, le canal et l'expéditeur avec le contexte Stoat réel. Rejette toute différence. Cela bloque le transfert d'un message vers un autre canal.
-- Bourre le contenu par paliers de taille. Documente les paliers.
-- Types minimum : texte, édition, réaction, retrait de réaction, contrôle de groupe, changement de minuteur, fin du chiffrement.
-- Les réponses, mentions et réactions d'une conversation chiffrée passent dans le contenu chiffré, pas dans les champs natifs de Stoat.
-- Une édition remplace le message Stoat par un nouveau chiffré autonome. Accepte-la seulement si l'auteur est le même. N'autorise pas l'édition d'un message de contrôle.
+- Each message is encrypted for each active device of the recipient and for the other devices of the sender.
+- The encrypted content carries: version, type, random logical ID, instance, channel, sender, date, body, reply-to, timer, attachments, padding.
+- After decryption, compare the instance, the channel and the sender with the real Stoat context. Reject any difference. This blocks the transfer of a message to another channel.
+- Pad the content in size steps. Document the steps.
+- Minimum types: text, edit, reaction, reaction removal, group control, timer change, end of encryption.
+- The replies, mentions and reactions of an encrypted conversation go in the encrypted content, not in the native fields of Stoat.
+- An edit replaces the Stoat message with a new self-contained ciphertext. Accept it only if the author is the same. Do not allow the edit of a control message.
 
-### 7.4 Groupes privés
+### 7.4 Private groups
 
-- Utilise les Sender Keys de libsignal. Distribue-les par les sessions deux à deux.
-- L'activation demande un clic de chaque membre. Le bundle de groupe contient une prekey à usage unique et une prekey Kyber pour **chaque membre connu**. Il contient aussi une prekey Kyber de dernier recours pour un membre ajouté plus tard. Détecte et refuse la réutilisation d'une clé de base avec la clé de dernier recours.
-- Mets les messages de distribution pour tous les membres dans une seule pièce jointe. Ne publie pas un message par membre.
-- Un groupe devient chiffré quand tous ses membres ont activé TSStoat. Montre la liste des membres manquants. Avant cela, il reste en clair. Il n'y a pas de mode mixte dans un même groupe.
-- La liste des membres vient du serveur, donc elle n'est pas fiable. À chaque nouveau membre ou appareil, bloque l'envoi jusqu'à la confirmation de l'utilisateur.
-- Change la Sender Key après un départ, un changement d'appareil, 7 jours ou 500 messages. Fais la rotation au prochain envoi demandé par l'utilisateur.
-- Documente que les Sender Keys offrent moins de récupération après compromission que les sessions à deux.
+- Use the Sender Keys of libsignal. Distribute them through the pairwise sessions.
+- Activation requires a click from each member. The group bundle contains a one-time prekey and a Kyber prekey for **each known member**. It also contains a last-resort Kyber prekey for a member added later. Detect and refuse the reuse of a base key with the last-resort key.
+- Put the distribution messages for all the members in a single attachment. Do not publish one message per member.
+- A group becomes encrypted when all its members have activated TSStoat. Show the list of missing members. Before that, it stays in clear. There is no mixed mode in one group.
+- The list of members comes from the server, so it is not trustworthy. At each new member or device, block sending until the user confirms.
+- Change the Sender Key after a departure, a device change, 7 days or 500 messages. Do the rotation at the next send that the user requests.
+- Document that Sender Keys offer less recovery after a compromise than pairwise sessions.
 
-### 7.5 Transport sur Stoat
+### 7.5 Transport on Stoat
 
-- Format court : `🔒 TSStoat · message chiffré` puis `TSS1:<base64url>`. Utilise-le si le message entier tient dans la limite de l'instance.
-- Format long : la même phrase, avec une pièce jointe `message.tss`. L'offre, l'acceptation et la distribution de groupe utilisent en général ce format.
-- L'enveloppe porte une version, un type et une liste de chiffrés par destinataire et appareil.
-- Traite toute entrée comme hostile. Fixe des bornes strictes de taille, de nombre et de profondeur. Une version inconnue donne « Mets TSStoat à jour », sans plantage.
+- Short format: `🔒 TSStoat · encrypted message` then `TSS1:<base64url>`. Use it if the whole message fits in the limit of the instance.
+- Long format: the same sentence, with an attachment `message.tss`. The offer, the acceptance and the group distribution generally use this format.
+- The envelope carries a version, a type and a list of ciphertexts per recipient and device.
+- Treat all input as hostile. Set strict bounds for size, number and depth. An unknown version gives "Update TSStoat", without a crash.
 
-### 7.6 Fichiers avec age
+### 7.6 Files with age
 
-1. Crée une identité age X25519 neuve pour chaque fichier.
-2. Retire les métadonnées des images (EXIF, GPS) par défaut. Permets de les garder par un choix explicite. Si le format n'est pas géré, préviens avant l'envoi.
-3. Bourre le contenu, puis chiffre-le en flux avec age.
-4. Envoie le fichier sous un nom aléatoire et un type générique.
-5. Mets dans le message Signal : l'identité age, le SHA-256 du chiffré, les tailles, le vrai nom et le vrai type.
+1. Create a new age X25519 identity for each file.
+2. Remove the metadata of images (EXIF, GPS) by default. Permit keeping them through an explicit choice. If the format is not supported, warn before sending.
+3. Pad the content, then encrypt it as a stream with age.
+4. Send the file under a random name and a generic type.
+5. Put in the Signal message: the age identity, the SHA-256 of the ciphertext, the sizes, the real name and the real type.
 
-Ne publie jamais le destinataire (clé publique) de cette identité, même dans un journal. Il fait partie du secret face à une attaque quantique future. Vérifie le SHA-256 avant le déchiffrement. Tiens compte du bourrage et de l'en-tête age dans la limite de 20 Mo. Montre une erreur claire si le fichier est trop gros.
+Never publish the recipient (public key) of this identity, not even in a log. It is part of the secret against a future quantum attack. Verify the SHA-256 before decryption. Take the padding and the age header into account in the 20 MB limit. Show a clear error if the file is too large.
 
-### 7.7 Vérification et changement de clé
+### 7.7 Verification and key change
 
-- Affiche le numéro de sécurité de libsignal (60 chiffres) et son QR code. Permets la comparaison par import d'une image de QR. La caméra est optionnelle.
-- États d'un contact : `Non vérifié`, `Vérifié`, `Clé changée`.
-- Un changement de clé retire l'état vérifié, bloque l'envoi et explique les causes possibles. Il ne propose pas « Continuer » comme choix par défaut.
-- Un message en clair reçu dans une conversation chiffrée porte une alerte rouge.
-- La fin du chiffrement se demande dans un message chiffré. Le serveur ne peut pas la provoquer. Chaque côté confirme.
+- Show the libsignal safety number (60 digits) and its QR code. Permit comparison by importing an image of a QR code. The camera is optional.
+- States of a contact: `Not verified`, `Verified`, `Key changed`.
+- A key change removes the verified state, blocks sending and explains the possible causes. It does not propose "Continue" as the default choice.
+- A clear message received in an encrypted conversation carries a red alert.
+- The end of encryption is requested in an encrypted message. The server cannot cause it. Each side confirms.
 
-### 7.8 Appareils, sauvegardes et pannes
+### 7.8 Devices, backups and failures
 
-- **Ajout d'un appareil** : le nouvel appareil affiche un destinataire age temporaire. L'ancien chiffre un paquet de liaison pour lui. L'utilisateur transporte ce paquet lui-même. Il ne passe pas par Stoat. Limite : 5 appareils.
-- Un appareil volé connaît la clé d'identité. La révocation propose donc une nouvelle identité et prévient les contacts au prochain message.
-- **Sauvegarde** : fichier age protégé par phrase secrète, avec une signature minisign. Il contient les identités, les contacts vérifiés, les réglages et l'historique. **Il ne contient ni sessions, ni prekeys, ni Sender Keys**, car leur restauration réutiliserait des clés. Après restauration, l'installation prend un nouvel ID d'appareil et refait ses échanges.
-- La signature d'une sauvegarde est contrôlée après son déchiffrement, avec la clé publique du compte si elle est connue. Dis clairement quand cette clé n'est pas encore connue.
-- **Message illisible** : montre un état clair et un bouton « Renouveler la session ». N'envoie rien automatiquement.
+- **Adding a device**: the new device shows a temporary age recipient. The old one encrypts a link package for it. The user carries this package themselves. It does not go through Stoat. Limit: 5 devices.
+- A stolen device knows the identity key. Revocation therefore proposes a new identity and warns the contacts at the next message.
+- **Backup**: age file protected by a passphrase, with a minisign signature. It contains the identities, the verified contacts, the settings and the history. **It contains no sessions, no prekeys and no Sender Keys**, because restoring them would reuse keys. After a restore, the installation takes a new device ID and does its exchanges again.
+- The signature of a backup is checked after its decryption, with the public key of the account if it is known. Say clearly when this key is not known yet.
+- **Unreadable message**: show a clear state and a "Renew the session" button. Send nothing automatically.
 
-## 8. Stockage local
+## 8. Local storage
 
-- `vault.age` : fichier age avec phrase secrète. Il contient une clé maître aléatoire de 256 bits. Règle le facteur scrypt pour viser environ une seconde, avec un minimum documenté.
-- Dérive des sous-clés distinctes par usage avec HKDF.
-- Chiffre chaque enregistrement SQLite avec XChaCha20-Poly1305 et un nonce aléatoire. Lie la table, la clé primaire et la version comme données associées. Une copie d'un enregistrement vers une autre ligne doit échouer.
-- Remplace les identifiants indexés sensibles par un HMAC.
-- Écris dans **une seule transaction** le nouvel état du ratchet et le message déchiffré. Une panne entre les deux ferait perdre le message.
-- Conserve le texte des messages envoyés. Leur auteur ne peut pas les déchiffrer depuis Stoat.
-- Fais la recherche avec un index en mémoire, construit après le déverrouillage.
-- Phrase secrète : 12 caractères minimum, estimation de robustesse, et générateur de phrase. Aucun moyen de récupération caché. Avertis l'utilisateur.
-- Verrouillage manuel, et automatique après 15 minutes d'inactivité par défaut. Efface alors les clés de la mémoire, coupe le WebSocket et vide l'interface.
-- Droits : `0700` pour les dossiers et `0600` pour les fichiers sous Unix. ACL limitée à l'utilisateur sous Windows. Écriture atomique. Une seule instance par profil.
-- Utilise `zeroize` et `secrecy`. Désactive les core dumps si une API sûre existe. Documente la limite du swap et de l'hibernation.
-- Prévois des migrations de schéma, avec un test depuis chaque ancienne version.
+- `vault.age`: age file with a passphrase. It contains a random 256-bit master key. Set the scrypt factor to aim for about one second, with a documented minimum.
+- Derive distinct subkeys per use with HKDF.
+- Encrypt each SQLite record with XChaCha20-Poly1305 and a random nonce. Bind the table, the primary key and the version as associated data. A copy of a record to another row must fail.
+- Replace sensitive indexed identifiers with an HMAC.
+- Write the new ratchet state and the decrypted message in **a single transaction**. A crash between the two would lose the message.
+- Keep the text of sent messages. Their author cannot decrypt them from Stoat.
+- Do the search with an in-memory index, built after the unlock.
+- Passphrase: 12 characters minimum, strength estimate, and passphrase generator. No hidden recovery method. Warn the user.
+- Manual lock, and automatic lock after 15 minutes of inactivity by default. Then erase the keys from memory, close the WebSocket and empty the interface.
+- Rights: `0700` for directories and `0600` for files on Unix. ACL limited to the user on Windows. Atomic writes. Only one instance per profile.
+- Use `zeroize` and `secrecy`. Disable core dumps if a safe API exists. Document the limit of swap and hibernation.
+- Provide schema migrations, with a test from each old version.
 
-## 9. Interface web locale
+## 9. Local web interface
 
-### Accès
+### Access
 
-- Écoute seulement sur `127.0.0.1`, port aléatoire par défaut. N'offre aucune option pour écouter sur une autre adresse.
-- Au lancement, crée un jeton d'amorçage de 256 bits, à usage unique, valable 60 secondes. **Ne le passe pas dans les arguments du navigateur**, car les autres utilisateurs peuvent voir la liste des processus. Écris un fichier de redirection local en `0600`, ouvre-le, puis supprime-le. Le jeton est dans le fragment de l'URL. Efface le fragment après lecture.
-- L'interface échange ce jeton contre un jeton de session. Envoie-le dans l'en-tête `Authorization`, et dans la première trame du WebSocket local. **N'utilise pas de cookie** : les cookies ne sont pas isolés par port sur localhost. Garde le jeton dans `sessionStorage`.
-- Demande ensuite la phrase secrète. Le jeton seul ne donne accès à aucune donnée. Limite les essais avec un délai croissant.
+- Listen only on `127.0.0.1`, random port by default. Offer no option to listen on another address.
+- At launch, create a 256-bit bootstrap token, for a single use, valid for 60 seconds. **Do not pass it in the arguments of the browser**, because the other users can see the list of processes. Write a local redirect file in `0600`, open it, then delete it. The token is in the fragment of the URL. Erase the fragment after reading it.
+- The interface exchanges this token for a session token. Send it in the `Authorization` header, and in the first frame of the local WebSocket. **Do not use a cookie**: cookies are not isolated by port on localhost. Keep the token in `sessionStorage`.
+- Then ask for the passphrase. The token alone gives access to no data. Limit the attempts with an increasing delay.
 
 ### Protection
 
-- Vérifie `Host` exactement, contre le DNS rebinding. Vérifie `Origin` sur le WebSocket et sur chaque écriture. N'active pas CORS.
-- CSP : `default-src 'none'`, puis le strict nécessaire en `'self'`. WebAssembly demande `'wasm-unsafe-eval'`. N'utilise ni `'unsafe-inline'`, ni `'unsafe-eval'`. Attention au script en ligne que Trunk peut générer : place-le dans un fichier ou utilise son hash.
-- Ajoute Trusted Types si compatible, `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy: no-referrer`, COOP, CORP, `Cache-Control: no-store` et une `Permissions-Policy` minimale.
-- Aucune ressource externe. Le binaire relaie avatars, emojis et images de l'instance. Le relais accepte seulement les hôtes annoncés par l'instance. Bloque les adresses privées, les redirections vers un autre hôte et les réponses trop grosses.
-- Dans une conversation chiffrée, ne génère aucun aperçu de lien.
-- Analyse le Markdown en nœuds typés. N'injecte jamais de HTML (`inner_html` interdit). Autorise seulement les liens `http`, `https` et `mailto`. Montre l'adresse réelle avant d'ouvrir un lien externe.
-- Affiche en ligne seulement les images matricielles, l'audio et la vidéo d'une liste permise. SVG, HTML et PDF sont des téléchargements.
-- Signale les caractères bidirectionnels et invisibles trompeurs dans les noms.
-- Les notifications du système masquent le contenu par défaut.
+- Check `Host` exactly, against DNS rebinding. Check `Origin` on the WebSocket and on each write. Do not enable CORS.
+- CSP: `default-src 'none'`, then only what is strictly necessary in `'self'`. WebAssembly requires `'wasm-unsafe-eval'`. Use neither `'unsafe-inline'` nor `'unsafe-eval'`. Beware of the inline script that Trunk can generate: put it in a file or use its hash.
+- Add Trusted Types if compatible, `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy: no-referrer`, COOP, CORP, `Cache-Control: no-store` and a minimal `Permissions-Policy`.
+- No external resource. The binary relays the avatars, emojis and images of the instance. The relay accepts only the hosts announced by the instance. Block private addresses, redirects to another host and answers that are too large.
+- In an encrypted conversation, generate no link preview.
+- Parse Markdown into typed nodes. Never inject HTML (`inner_html` forbidden). Permit only `http`, `https` and `mailto` links. Show the real address before opening an external link.
+- Display inline only raster images, audio and video from a permitted list. SVG, HTML and PDF are downloads.
+- Flag misleading bidirectional and invisible characters in names.
+- System notifications hide the content by default.
 
-### Ergonomie
+### Ergonomics
 
-- Disposition familière : serveurs, salons, messages, membres. Crée une identité visuelle propre. Ne copie pas le logo Stoat.
-- Un badge permanent montre « Chiffré et vérifié », « Chiffré, non vérifié » ou « En clair ». Utilise une icône et un texte, pas seulement une couleur.
-- Français et anglais, thèmes clair et sombre, navigation au clavier, WCAG 2.2 AA, adaptation aux petits écrans.
-- Traite les états vide, chargement, hors ligne, erreur et limite de débit.
-- L'assistant de premier lancement crée le coffre, explique les limites, puis connecte le compte.
+- Familiar layout: servers, channels, messages, members. Create a visual identity of its own. Do not copy the Stoat logo.
+- A permanent badge shows "Encrypted and verified", "Encrypted, not verified" or "Not encrypted". Use an icon and a text, not only a colour.
+- French and English, light and dark themes, keyboard navigation, WCAG 2.2 AA, adaptation to small screens.
+- Handle the empty, loading, offline, error and rate limit states.
+- The first-launch assistant creates the vault, explains the limits, then connects the account.
 
-## 10. Fonctions du client Stoat
+## 10. Functions of the Stoat client
 
-Le client doit couvrir :
+The client must cover:
 
-- connexion par e-mail et mot de passe, MFA (TOTP et code de récupération), import d'un jeton, déconnexion, liste et révocation des sessions ;
-- instance officielle ou auto-hébergée, en HTTPS. HTTP n'est permis que pour un hôte de boucle locale, en build de test ;
-- plusieurs comptes, avec un profil et un coffre isolés pour chacun ;
-- amis : demandes, acceptation, retrait, blocage ;
-- messages privés, groupes, serveurs, catégories, salons, rôles et permissions ;
-- envoi, édition, suppression, réponse, mention, réaction, épinglage, recherche, Markdown et emojis ;
-- pièces jointes multiples, avec progression et annulation ;
-- non-lus, accusé de lecture Stoat, indicateur de saisie, statut et présence ;
-- profils, avatars, invitations ;
-- gestion des serveurs et modération, selon les permissions réelles ;
-- signalement d'un contenu avec l'API Stoat. Avant le signalement d'un message chiffré, dis exactement ce qui sera révélé ;
-- messages éphémères, avec effacement local. Dis que ce minuteur n'efface pas la copie chiffrée du serveur ;
-- reconnexion avec attente croissante et aléatoire, rattrapage de l'historique et suppression des doublons.
+- login by e-mail and password, MFA (TOTP and recovery code), import of a token, logout, list and revocation of sessions;
+- official or self-hosted instance, over HTTPS. HTTP is permitted only for a loopback host, in a test build;
+- several accounts, with an isolated profile and vault for each;
+- friends: requests, acceptance, removal, blocking;
+- private messages, groups, servers, categories, channels, roles and permissions;
+- sending, editing, deletion, reply, mention, reaction, pinning, search, Markdown and emojis;
+- multiple attachments, with progress and cancellation;
+- unread messages, Stoat read receipt, typing indicator, status and presence;
+- profiles, avatars, invitations;
+- server management and moderation, according to the real permissions;
+- reporting of content with the Stoat API. Before the report of an encrypted message, say exactly what will be revealed;
+- disappearing messages, with local erasure. Say that this timer does not erase the encrypted copy on the server;
+- reconnection with an increasing and random delay, catch-up of the history and removal of duplicates.
 
-L'indicateur de saisie est désactivé par défaut dans les conversations chiffrées.
+The typing indicator is off by default in encrypted conversations.
 
-Établis en phase 0 une matrice « point d'API → fonction → test » dans `docs/API_COVERAGE.md`. Marque chaque point : fait, hors périmètre avec raison, ou bloqué.
+In phase 0, establish an "API endpoint → function → test" matrix in `docs/API_COVERAGE.md`. Mark each point: done, out of scope with a reason, or blocked.
 
-**Hors périmètre de la v1 :**
+**Out of scope for v1:**
 
-- appels audio et vidéo : ils demandent LiveKit et une étude E2EE séparée. Affiche un message qui renvoie vers le client officiel ;
-- E2EE dans les salons de serveur : l'appartenance change trop vite et dépend du serveur. Ils restent en clair, avec le badge ;
-- création de compte et CAPTCHA : renvoie vers le client officiel. Ne contourne rien ;
-- applications mobiles.
+- audio and video calls: they require LiveKit and a separate E2EE study. Show a message that points to the official client;
+- E2EE in server channels: membership changes too fast and depends on the server. They stay in clear, with the badge;
+- account creation and CAPTCHA: point to the official client. Bypass nothing;
+- mobile applications.
 
-## 11. Ligne de commande et distribution
+## 11. Command line and distribution
 
-Commandes : `tsstoat` (lance tout), `--no-open`, `--profile`, `backup export`, `backup import`, `verify-release <fichier>`, `update check`, `doctor`, `version`. Aucun secret en argument : lis-les au terminal sans écho, ou sur l'entrée standard.
+Commands: `tsstoat` (starts everything), `--no-open`, `--profile`, `backup export`, `backup import`, `verify-release <file>`, `update check`, `doctor`, `version`. No secret as an argument: read them at the terminal without echo, or on standard input.
 
-- Cibles : Linux x86_64 et aarch64, macOS aarch64 et x86_64, Windows x86_64. Construis nativement en CI, car BoringSSL complique la compilation croisée.
-- Écris les workflows GitHub Actions. Fige chaque action par SHA. Donne des permissions minimales.
-- Une release contient : binaires, `SHA512SUMS`, `SHA512SUMS.minisig2`, SBOM et attestation de provenance.
-- **Clé publique de release** (ma clé personnelle, SLH-DSA-SHA2-128s, ID `CEFAA62E8FF79B21`) :
+- Targets: Linux x86_64 and aarch64, macOS aarch64 and x86_64, Windows x86_64. Build natively in CI, because BoringSSL complicates cross-compilation.
+- Write the GitHub Actions workflows. Pin each action by SHA. Give minimal permissions.
+- A release contains: binaries, `SHA512SUMS`, `SHA512SUMS.minisig2`, SBOM and provenance attestation.
+- **Release public key** (my personal key, SLH-DSA-SHA2-128s, ID `CEFAA62E8FF79B21`):
 
   ```text
   untrusted comment: minisign2 public key CEFAA62E8FF79B21
   U0whm/ePLqb6zlMbLD0ESf47S/jiF0Nmhibo5KZqtIl0c1m95kQc3GUX
   ```
 
-  Mets-la dans `keys/release.minisign2.pub` et embarque-la dans le binaire. Source : `https://canevet.eu/assets/clefs/Raphael_CANEVET.minisign2.pub`. En phase 0, compare la clé ci-dessus avec cette source. En cas de différence, n'en choisis pas une : note un blocage.
-- Le binaire ne télécharge jamais cette clé. Il utilise seulement la copie embarquée.
-- **La clé secrète reste chez moi, hors ligne.** Ne la demande pas, ne la cherche pas sur la machine et ne la mets pas dans les secrets de la CI. La CI construit une release en brouillon. Je télécharge `SHA512SUMS`, je le contrôle, je le signe en local, puis j'ajoute la signature et je publie. Écris cette procédure exacte dans `docs/RELEASING.md`.
-- Cette clé signe aussi mes autres logiciels. Une signature valide ne suffit donc pas. Le commentaire de confiance doit contenir `product=TSStoat version=<x.y.z>`. Le vérificateur exige ce produit et cette version, puis contrôle le SHA-512 de chaque fichier.
-- Pour les tests, crée une paire de clés jetable. Un build de production ne doit jamais accepter la clé de test.
-- Écris la procédure de remplacement de la clé de release, en cas de perte ou de vol.
-- `update check` est manuel. Il vérifie la signature, le nom du produit, la plateforme et la version. Il refuse un retour en arrière. Il ne remplace jamais le binaire sans confirmation.
-- Vise des builds reproductibles. Documente les écarts restants.
+  Put it in `keys/release.minisign2.pub` and embed it in the binary. Source: `https://canevet.eu/assets/clefs/Raphael_CANEVET.minisign2.pub`. In phase 0, compare the key above with this source. If they differ, do not choose one: record a blocker.
+- The binary never downloads this key. It uses only the embedded copy.
+- **The secret key stays with me, offline.** Do not ask for it, do not look for it on the machine and do not put it in the CI secrets. The CI builds a draft release. I download `SHA512SUMS`, I check it, I sign it locally, then I add the signature and I publish. Write this exact procedure in `docs/RELEASING.md`.
+- This key also signs my other software. A valid signature is therefore not enough. The trusted comment must contain `product=TSStoat version=<x.y.z>`. The verifier requires this product and this version, then checks the SHA-512 of each file.
+- For the tests, create a disposable key pair. A production build must never accept the test key.
+- Write the replacement procedure of the release key, in case of loss or theft.
+- `update check` is manual. It verifies the signature, the product name, the platform and the version. It refuses a rollback. It never replaces the binary without confirmation.
+- Aim for reproducible builds. Document the remaining differences.
 
-## 12. Tests et contrôles
+## 12. Tests and checks
 
-`cargo xtask verify` est la porte unique. Il renvoie 0 seulement si tout passe. Il finit par `TSSTOAT VERIFY: PASS`. Il lance :
+`cargo xtask verify` is the single gate. It returns 0 only if everything passes. It ends with `TSSTOAT VERIFY: PASS`. It runs:
 
-1. `cargo fmt --check` et `clippy` sur tout le workspace, avec `-D warnings` ;
-2. les tests unitaires, d'intégration et de propriété ;
-3. `cargo deny` (licences, avis, sources git permises) et `cargo audit` ;
-4. la compilation de l'interface et du binaire de release ;
-5. les tests de bout en bout ;
-6. la recherche de secrets et de marqueurs interdits dans le code livré.
+1. `cargo fmt --check` and `clippy` on the whole workspace, with `-D warnings`;
+2. the unit, integration and property tests;
+3. `cargo deny` (licences, advisories, permitted git sources) and `cargo audit`;
+4. the compilation of the interface and of the release binary;
+5. the end-to-end tests;
+6. the search for secrets and forbidden markers in the delivered code.
 
-Tests exigés :
+Required tests:
 
-- **Serveur simulé** : REST, WebSocket, fichiers, MFA, limites de débit, coupures. Donne-lui un mode hostile : rejeu, réordonnancement, suppression, faux auteur, membre fantôme, réponse géante. Base ses réponses sur la spec figée et le code serveur, pas sur ce que le client attend.
-- **Bout en bout** : deux ou trois vrais binaires TSStoat et un client « normal » en clair, sur le serveur simulé. Pilote l'interface avec un vrai navigateur. Playwright est permis pour les tests, jamais dans le produit.
-- **Preuve d'E2EE** : place des marqueurs uniques dans les messages, noms et fichiers. Cherche-les dans tout ce que le serveur a reçu, dans le dossier de données et dans les journaux. Le résultat doit être vide.
-- **Propriétés** (`proptest`) : ordre aléatoire, pertes, doublons et pannes entre chaque étape d'écriture.
-- **Fuzzing** (`cargo-fuzz`) : enveloppe, document d'identité, événements Stoat, Markdown et import de sauvegarde. Lance au moins 10 minutes par cible en phase 11.
-- **Interopérabilité** : l'outil `age` ouvre nos sauvegardes. L'outil `minisign` 2.0 ou plus récent vérifie nos signatures `.minisig2`.
-- **Interface locale** : mauvais `Host`, mauvais `Origin`, jeton absent ou réutilisé, iframe, HTML et SVG malveillants.
-- **Vecteurs figés** pour chaque format du protocole, afin de garantir la compatibilité.
-- Couverture de lignes : 90 % minimum pour `tss-crypto`, `tss-wire` et `tss-store`, 75 % pour l'ensemble hors interface. N'écris pas de tests vides pour atteindre ce chiffre.
+- **Simulated server**: REST, WebSocket, files, MFA, rate limits, disconnections. Give it a hostile mode: replay, reordering, deletion, fake author, ghost member, giant answer. Base its answers on the frozen spec and the server code, not on what the client expects.
+- **End to end**: two or three real TSStoat binaries and a "normal" client in clear, on the simulated server. Drive the interface with a real browser. Playwright is permitted for the tests, never in the product.
+- **Proof of E2EE**: place unique markers in the messages, names and files. Search for them in everything the server received, in the data directory and in the logs. The result must be empty.
+- **Properties** (`proptest`): random order, losses, duplicates and crashes between each write step.
+- **Fuzzing** (`cargo-fuzz`): envelope, identity document, Stoat events, Markdown and backup import. Run at least 10 minutes per target in phase 11.
+- **Interoperability**: the `age` tool opens our backups. The `minisign` tool, 2.0 or later, verifies our `.minisig2` signatures.
+- **Local interface**: wrong `Host`, wrong `Origin`, missing or reused token, iframe, malicious HTML and SVG.
+- **Frozen vectors** for each format of the protocol, to guarantee compatibility.
+- Line coverage: 90 % minimum for `tss-crypto`, `tss-wire` and `tss-store`, 75 % for everything except the interface. Do not write empty tests to reach this number.
 
-Si Docker est disponible, ajoute un test facultatif contre une instance Stoat auto-hébergée.
+If Docker is available, add an optional test against a self-hosted Stoat instance.
 
-## 13. Licence, nom et documentation
+## 13. Licence, name and documentation
 
-- Licence : **AGPL-3.0-only**, imposée par l'usage de libsignal. Ajoute les notices des dépendances. L'interface donne un accès au code source.
-- Affiche partout où c'est utile : « Client non officiel, sans lien avec Stoat ni avec Signal ». La documentation de Stoat demande qu'un client personnalisé avertisse des risques : fais-le au premier lancement.
-- Nom complet : « Truly Safe Stoat ». Centralise le nom dans une seule constante.
-- Documents à fournir : `README.md` (français et anglais), `SECURITY.md`, `docs/THREAT_MODEL.md`, `docs/PROTOCOL.md`, `docs/ARCHITECTURE.md`, `docs/USER_GUIDE.md`, `docs/BUILDING.md`, `docs/RELEASING.md`, `docs/API_COVERAGE.md`, `CHANGELOG.md`.
-- Code, commentaires et commits en anglais. Guide utilisateur et interface en français et en anglais.
+- Licence: **AGPL-3.0-only**, imposed by the use of libsignal. Add the notices of the dependencies. The interface gives access to the source code.
+- Show wherever it is useful: "Unofficial client, not affiliated with Stoat or Signal". The Stoat documentation asks a custom client to warn of the risks: do it at the first launch.
+- Full name: "Truly Safe Stoat". Keep the name in a single constant.
+- Documents to provide: `README.md` (French and English), `SECURITY.md`, `docs/THREAT_MODEL.md`, `docs/PROTOCOL.md`, `docs/ARCHITECTURE.md`, `docs/USER_GUIDE.md`, `docs/BUILDING.md`, `docs/RELEASING.md`, `docs/API_COVERAGE.md`, `CHANGELOG.md`.
+- Code, comments and commits in English. User guide and interface in French and in English.
 
 ## 14. Phases
 
-| Phase | Contenu | Critère de sortie |
+| Phase | Content | Exit criterion |
 |---|---|---|
-| 0 | Recherche. Prototype libsignal : PQXDH, ratchet post-quantique et Sender Keys dans un petit binaire | `docs/research.md` et `docs/API_COVERAGE.md` complets. Le prototype compile et passe |
-| 1 | Workspace, `xtask`, CI, modèle de menace, protocole écrit | `cargo xtask verify` passe |
-| 2 | Coffre et base chiffrée | Tests I7, I8, permutation d'enregistrements et panne passent |
-| 3 | `tss-wire` et `tss-crypto` complets | Tests de session, groupe, fichier et signature passent. Relecture faite |
-| 4 | Client Stoat et serveur simulé | Connexion MFA, synchronisation et envoi en clair passent |
-| 5 | Serveur web local et protections | Tests d'attaque de l'interface locale passent. Relecture faite |
-| 6 | Interface complète en clair | Un parcours quotidien complet passe dans le navigateur |
-| 7 | E2EE en message privé, fichiers, vérification | Preuve d'E2EE et tests du serveur hostile passent. Relecture faite |
-| 8 | E2EE en groupe | Ajout, départ, membre fantôme et rotation passent avec 3 clients |
-| 9 | Appareils et sauvegardes | Liaison, révocation et restauration passent sans réutilisation de clé |
-| 10 | Reste de l'API, traductions, accessibilité, notifications | La matrice n'a plus de point sans statut |
-| 11 | Durcissement, fuzzing, performance, documentation, release | Tous les critères de la section 15 passent. Relecture faite |
+| 0 | Research. libsignal prototype: PQXDH, post-quantum ratchet and Sender Keys in a small binary | `docs/research.md` and `docs/API_COVERAGE.md` complete. The prototype compiles and passes |
+| 1 | Workspace, `xtask`, CI, threat model, written protocol | `cargo xtask verify` passes |
+| 2 | Vault and encrypted database | Tests of I7, I8, record swapping and crash pass |
+| 3 | `tss-wire` and `tss-crypto` complete | Session, group, file and signature tests pass. Review done |
+| 4 | Stoat client and simulated server | MFA login, synchronisation and sending in clear pass |
+| 5 | Local web server and protections | Attack tests of the local interface pass. Review done |
+| 6 | Complete interface in clear | A complete daily journey passes in the browser |
+| 7 | E2EE in private messages, files, verification | Proof of E2EE and hostile server tests pass. Review done |
+| 8 | E2EE in groups | Addition, departure, ghost member and rotation pass with 3 clients |
+| 9 | Devices and backups | Linking, revocation and restore pass without key reuse |
+| 10 | Rest of the API, translations, accessibility, notifications | The matrix has no point left without a status |
+| 11 | Hardening, fuzzing, performance, documentation, release | All the criteria of section 15 pass. Review done |
 
-Objectifs de performance : interface prête en moins de 2 s après le déverrouillage avec 50 000 messages locaux, et moins de 300 Mo de mémoire au repos. Mesure ces valeurs. Note les écarts sans les cacher.
+Performance goals: interface ready in less than 2 s after the unlock with 50,000 local messages, and less than 300 MB of memory at rest. Measure these values. Record the deviations without hiding them.
 
-## 15. Définition de « terminé »
+## 15. Definition of "done"
 
-- [ ] `cargo xtask verify` passe depuis un clone propre.
-- [ ] Chaque invariant I1 à I12 a une preuve listée dans `docs/INVARIANTS.md` : test, règle d'outil ou revue.
-- [ ] Deux clients TSStoat échangent des messages et des fichiers chiffrés. Le serveur ne voit aucun marqueur clair.
-- [ ] Trois clients TSStoat utilisent un groupe chiffré, avec un ajout et un départ.
-- [ ] Un client TSStoat et un client normal parlent en clair, sans gêne et avec le bon badge.
-- [ ] Une fermeture brutale pendant l'envoi ou la réception ne perd pas de message et ne réutilise pas de clé.
-- [ ] Toutes les phases sont cochées dans `PROGRESS.md`, avec leur preuve.
-- [ ] Il ne reste aucun écart critique ou élevé issu des relectures.
-- [ ] Les limites et les blocages sont écrits, sans euphémisme.
+- [ ] `cargo xtask verify` passes from a clean clone.
+- [ ] Each invariant I1 to I12 has a proof listed in `docs/INVARIANTS.md`: test, tool rule or review.
+- [ ] Two TSStoat clients exchange encrypted messages and files. The server sees no clear marker.
+- [ ] Three TSStoat clients use an encrypted group, with an addition and a departure.
+- [ ] A TSStoat client and a normal client talk in clear, without hindrance and with the right badge.
+- [ ] A brutal stop during sending or receiving loses no message and reuses no key.
+- [ ] All the phases are checked in `PROGRESS.md`, with their proof.
+- [ ] No critical or high deviation from the reviews remains.
+- [ ] The limits and the blockers are written, without euphemism.
 
-Quand tout est fait, donne-moi un rapport court : ce qui marche, ce qui ne marche pas, les écarts avec cette spec, les risques restants, la sortie finale de `cargo xtask verify`, et les étapes que je dois faire moi-même. Recommande un audit externe avant tout usage à risque.
+When everything is done, give me a short report: what works, what does not work, the deviations from this spec, the remaining risks, the final output of `cargo xtask verify`, and the steps that I must do myself. Recommend an external audit before any use at risk.
 
-Commence par la phase 0.
+Start with phase 0.

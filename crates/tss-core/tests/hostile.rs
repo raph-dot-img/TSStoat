@@ -39,8 +39,8 @@ async fn is_blocked(person: &Person, channel: &ChannelId, block: SendBlock) {
 async fn i6_a_channel_that_changes_its_person_sends_nothing() {
     let (mock, alice, bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    alice.send(&channel, "pour Bob").await;
-    bob.reads(&channel, "pour Bob").await;
+    alice.send(&channel, "for Bob").await;
+    bob.reads(&channel, "for Bob").await;
     let carol = mock.create_user("carol");
     announce(&mock, &alice.user, channel.as_str(), [&alice.user, &carol]);
     is_blocked(&alice, &channel, SendBlock::PersonChanged).await;
@@ -50,7 +50,7 @@ async fn i6_a_channel_that_changes_its_person_sends_nothing() {
     );
     let before = mock.records().len();
     for privacy in [Privacy::Encrypted, Privacy::Clear] {
-        let sent = alice.send_seen(&channel, "pour Carol", vec![], vec![], privacy);
+        let sent = alice.send_seen(&channel, "for Carol", vec![], vec![], privacy);
         assert_eq!(sent.await, Err(ErrorCode::SendBlocked));
     }
     let end = Command::EndEncryption {
@@ -73,8 +73,8 @@ async fn i6_a_channel_that_changes_its_person_sends_nothing() {
         }
         pause().await;
     }
-    alice.send(&channel, "encore Bob").await;
-    bob.reads(&channel, "encore Bob").await;
+    alice.send(&channel, "Bob again").await;
+    bob.reads(&channel, "Bob again").await;
 }
 
 #[tokio::test]
@@ -115,13 +115,13 @@ async fn i3_a_clear_message_that_waits_for_the_rate_limit_does_not_leave_after_t
     let limited = || mock.fail_next(SEND, Fault::Limited(1_500));
     limited();
     let send = |text| alice.send_seen(&channel, text, vec![], vec![], Privacy::Clear);
-    send("MARQUEUR-attente").await.unwrap();
+    send("MARKER-waiting").await.unwrap();
     // The refused call was recorded. Only a later one counts.
     for _ in 0..200 {
         if mock
             .records()
             .iter()
-            .any(|r| r.operation == SEND && r.body.windows(8).any(|part| part == b"MARQUEUR"))
+            .any(|r| r.operation == SEND && r.body.windows(6).any(|part| part == b"MARKER"))
         {
             break;
         }
@@ -136,13 +136,12 @@ async fn i3_a_clear_message_that_waits_for_the_rate_limit_does_not_leave_after_t
     alice.reach(&channel, EncryptionState::Encrypted).await;
     alice
         .sees(&channel, |m| {
-            m.content == "MARQUEUR-attente"
-                && matches!(m.delivery, tss_ipc::Delivery::Failed { .. })
+            m.content == "MARKER-waiting" && matches!(m.delivery, tss_ipc::Delivery::Failed { .. })
         })
         .await;
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     let later = mock.records().split_off(before);
-    let leaked = |body: &[u8]| body.windows(8).any(|part| part == b"MARQUEUR");
+    let leaked = |body: &[u8]| body.windows(6).any(|part| part == b"MARKER");
     assert!(!later.iter().any(|record| leaked(&record.body)));
 }
 
@@ -150,13 +149,13 @@ async fn i3_a_clear_message_that_waits_for_the_rate_limit_does_not_leave_after_t
 async fn a_deleted_message_does_not_come_back_with_its_edit() {
     let (mock, alice, mut bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    bob.send(&channel, "avant").await;
-    alice.reads(&channel, "avant").await;
+    bob.send(&channel, "before").await;
+    alice.reads(&channel, "before").await;
     bob.program.sessions().shut_down().await;
     let long = format!("secret {}", "é".repeat(3_000));
     alice.send(&channel, &long).await;
     let message = alice.reads(&channel, &long).await;
-    let edited = format!("corrigé {}", "é".repeat(3_000));
+    let edited = format!("corrected {}", "é".repeat(3_000));
     alice
         .ok(Command::EditMessage {
             message: message.id.clone(),
@@ -189,12 +188,12 @@ async fn a_deleted_message_does_not_come_back_with_its_edit() {
         })
         .await;
     assert_eq!(deletions(), 2);
-    alice.send(&channel, "après").await;
+    alice.send(&channel, "after").await;
     bob.restart().await;
-    bob.reads(&channel, "après").await;
+    bob.reads(&channel, "after").await;
     let page = bob.page(&channel).await.messages;
     assert!(
-        !page.iter().any(|m| m.content.contains("corrigé")),
+        !page.iter().any(|m| m.content.contains("corrected")),
         "{page:#?}"
     );
 }
@@ -205,8 +204,8 @@ async fn a_deleted_message_does_not_come_back_with_its_edit() {
 async fn a_message_missed_during_an_own_send_is_read_later() {
     let (mock, alice, bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    bob.send(&channel, "un").await;
-    alice.reads(&channel, "un").await;
+    bob.send(&channel, "one").await;
+    alice.reads(&channel, "one").await;
     let lossy = |drop| {
         mock.set_hostility(Hostility {
             drop,
@@ -220,9 +219,9 @@ async fn a_message_missed_during_an_own_send_is_read_later() {
     })
     .await;
     bob.idle(&channel).await;
-    alice.send(&channel, "deux").await;
+    alice.send(&channel, "two").await;
     // Not on the page of Alice, which would read everything again.
-    bob.reads(&channel, "deux").await;
+    bob.reads(&channel, "two").await;
     pause().await;
     lossy(false);
     assert_eq!(
@@ -243,8 +242,8 @@ async fn a_message_missed_during_an_own_send_is_read_later() {
 async fn i6_one_broken_file_does_not_hide_the_next_messages() {
     let (mock, alice, mut bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    bob.send(&channel, "avant").await;
-    alice.reads(&channel, "avant").await;
+    bob.send(&channel, "before").await;
+    alice.reads(&channel, "before").await;
     bob.program.sessions().shut_down().await;
     let long = "é".repeat(3_000);
     alice.send(&channel, &long).await;
@@ -272,8 +271,8 @@ async fn i6_one_broken_file_does_not_hide_the_next_messages() {
 async fn i6_a_page_without_progress_ends_the_catch_up() {
     let (mock, alice, mut bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    alice.send(&channel, "un").await;
-    bob.reads(&channel, "un").await;
+    alice.send(&channel, "one").await;
+    bob.reads(&channel, "one").await;
     bob.program.sessions().shut_down().await;
     // Each answer is a full page of messages of another channel.
     let elsewhere = json!({
@@ -303,8 +302,10 @@ async fn i3_a_clear_message_that_arrives_while_the_program_is_closed_gets_a_warn
     let is_red = |m: &MessageView| m.protection == Protection::ClearInEncrypted;
     agree(&alice, &bob, &channel).await;
     bob.program.sessions().shut_down().await;
-    mock.post(channel.as_str(), &alice.user.id, "Viens au port");
+    mock.post(channel.as_str(), &alice.user.id, "Come to the harbour");
     bob.restart().await;
-    bob.sees(&channel, |m| m.content == "Viens au port" && is_red(m))
-        .await;
+    bob.sees(&channel, |m| {
+        m.content == "Come to the harbour" && is_red(m)
+    })
+    .await;
 }

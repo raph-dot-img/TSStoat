@@ -403,7 +403,7 @@ async fn members_are_moderated_with_a_reason() {
     let click = click();
     let action = ServerAction {
         action: &click,
-        reason: Some("spam répété"),
+        reason: Some("repeated spam"),
     };
     let end = SystemTime::now() + Duration::from_secs(60);
     let edit = MemberEdit {
@@ -533,7 +533,7 @@ async fn members_are_moderated_with_a_reason() {
         .iter()
         .find(|entry| entry.action.kind == "MemberKick")
         .unwrap();
-    assert_eq!(entry.reason.as_ref().unwrap().as_str(), "spam répété");
+    assert_eq!(entry.reason.as_ref().unwrap().as_str(), "repeated spam");
     assert_eq!(entry.target.as_ref(), Some(&bob_id));
     pair.mock.assert_no_violation();
 }

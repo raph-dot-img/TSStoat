@@ -122,8 +122,8 @@ async fn i8_a_brutal_stop_loses_no_message_and_uses_no_key_twice() {
         }
     }
     // The next message of each side goes through.
-    alice.send(&channel, "enfin").await;
-    bob.reads(&channel, "enfin").await;
+    alice.send(&channel, "at last").await;
+    bob.reads(&channel, "at last").await;
     bob.send(&channel, "oui").await;
     alice.reads(&channel, "oui").await;
     mock.assert_no_violation();

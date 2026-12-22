@@ -1,4 +1,4 @@
-//! Random order, loss, duplicates and crashes (SPEC 13).
+//! Random order, loss, duplicates and crashes (SPEC 12).
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

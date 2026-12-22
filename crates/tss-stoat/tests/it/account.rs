@@ -320,7 +320,7 @@ async fn shared_settings_are_read_back() {
     let client = client(&mock, &user).await;
     let values = HashMap::from([("theme".to_owned(), "{\"dark\":true}".to_owned())]);
     client.set_settings(&values, &click()).await.unwrap();
-    let read = client.fetch_settings(&["theme", "absent"]).await.unwrap();
+    let read = client.fetch_settings(&["theme", "missing"]).await.unwrap();
     assert_eq!(read.len(), 1);
     assert_eq!(read["theme"].1.as_str(), "{\"dark\":true}");
     assert!(client.fetch_unreads().await.unwrap().is_empty());

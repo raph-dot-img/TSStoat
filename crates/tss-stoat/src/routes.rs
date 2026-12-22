@@ -252,10 +252,10 @@ mod tests {
                 let cells: Vec<&str> = line.split('|').map(str::trim).collect();
                 let endpoint = cells.get(1)?.strip_prefix('`')?.strip_suffix('`')?;
                 assert!(
-                    matches!(cells[4], "fait" | "hors périmètre"),
+                    matches!(cells[4], "done" | "out of scope"),
                     "no state: {line}"
                 );
-                Some((endpoint.to_owned(), cells[4] == "fait"))
+                Some((endpoint.to_owned(), cells[4] == "done"))
             })
             .collect();
         assert_eq!(

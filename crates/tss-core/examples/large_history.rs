@@ -1,4 +1,4 @@
-//! Measures the opening of a vault with a long encrypted history (SPEC.md, section 13).
+//! Measures the opening of a vault with a long encrypted history (SPEC.md, section 14).
 //!
 //! `cargo run --release -p tss-core --example large_history`
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -50,7 +50,7 @@ fn fill(base: &Path, channel: &str) {
             content.logical_id = LogicalId(id);
             content.sent_ms = start + number * 60_000;
             content.body = Body::Text(format!(
-                "Message {number}. Rendez-vous au ponton demain matin, avec les cartes et le café."
+                "Message {number}. Meet at the jetty tomorrow morning, with the maps and the café list."
             ));
             let stored = json!({
                 "stoat_id": Id::first_at(content.sent_ms),
@@ -68,8 +68,8 @@ fn fill(base: &Path, channel: &str) {
 async fn main() {
     let (_mock, mut alice, bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    bob.send(&channel, "modèle").await;
-    alice.reads(&channel, "modèle").await;
+    bob.send(&channel, "template").await;
+    alice.reads(&channel, "template").await;
     bob.program.sessions().shut_down().await;
     alice.program.sessions().shut_down().await;
     // The program holds the lock of its profile.
@@ -101,7 +101,7 @@ async fn main() {
     }
     println!("history readable: {:?}", start.elapsed());
     let search = Instant::now();
-    alice.ok(find("absent")).await;
+    alice.ok(find("missing")).await;
     println!("local search: {:?}", search.elapsed());
     alice.events = alice.program.sessions().subscribe();
     let page = Instant::now();

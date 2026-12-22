@@ -285,7 +285,7 @@ async fn profile_is_edited_and_read() {
         Change::Keep,
         Change::Keep,
         None,
-        Change::Set(UploadId::new("absent").unwrap()),
+        Change::Set(UploadId::new("missing").unwrap()),
     );
     assert_eq!(alice.code(missing).await, ErrorCode::NotFound);
     mock.assert_no_violation();
@@ -819,7 +819,7 @@ async fn a_server_is_administered() {
         image: UploadId::new(image).unwrap(),
     };
     assert_eq!(
-        alice.code(make("otter", "absent")).await,
+        alice.code(make("otter", "missing")).await,
         ErrorCode::NotFound
     );
     alice.ok(make("otter", "picture")).await;

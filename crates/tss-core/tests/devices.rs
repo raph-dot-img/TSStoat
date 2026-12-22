@@ -1,4 +1,4 @@
-//! Devices, link packages and backups between real databases (SPEC 7.8 and 7.9).
+//! Devices, link packages and backups between real databases (SPEC 7.8).
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::collections::BTreeSet;

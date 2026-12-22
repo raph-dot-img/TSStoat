@@ -1,4 +1,4 @@
-//! Devices of the account, link packages and backups (SPEC 7.8 and 7.9).
+//! Devices of the account, link packages and backups (SPEC 7.8).
 //!
 //! A backup and a link package hold the same data: the account keys, the contacts,
 //! the conversations, the decrypted history and the settings. They hold no session,

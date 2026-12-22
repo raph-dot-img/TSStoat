@@ -1,4 +1,4 @@
-//! Private groups (SPEC 7.5).
+//! Private groups (SPEC 7.4).
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

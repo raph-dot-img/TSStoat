@@ -21,7 +21,7 @@ async fn attachment_goes_up_and_down() {
     let pair = pair().await;
     let content: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
     let (sender, receiver) = watch::channel(0);
-    let file = upload("données 1.bin", content.clone());
+    let file = upload("café 1.bin", content.clone());
     let file = pair
         .alice
         .upload_file(&FileTag::Attachments, &file, Some(&sender), &click())

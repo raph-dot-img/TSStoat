@@ -3,7 +3,7 @@
 Checked on 2026-12-21. Each part has its own file, with links, versions and commits:
 
 - [Cryptography: libsignal, age, minisign](research/crypto.md), with the prototype output
-- [Stoat: API, limits, server behaviour, community libraries](research/stoat.md) (in French)
+- [Stoat: API, limits, server behaviour, community libraries](research/stoat.md)
 - [Local interface: Leptos, CSP, Trusted Types](research/web.md)
 - [API coverage matrix](API_COVERAGE.md)
 

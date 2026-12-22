@@ -170,13 +170,10 @@ impl World {
 #[tokio::test]
 async fn a_clear_message_is_delivered_once() {
     let world = world().await;
-    let item = world.clear("bonjour");
+    let item = world.clear("hello");
     world.store(&item);
-    assert_eq!(
-        world.delivered(&item.nonce, Privacy::Clear).await,
-        "bonjour"
-    );
-    assert_eq!(world.on_server().await, ["bonjour"]);
+    assert_eq!(world.delivered(&item.nonce, Privacy::Clear).await, "hello");
+    assert_eq!(world.on_server().await, ["hello"]);
     world.mock.assert_no_violation();
 }
 
@@ -289,7 +286,7 @@ async fn a_long_envelope_becomes_one_attachment() {
 #[tokio::test]
 async fn a_refused_message_waits_for_the_user() {
     let world = world().await;
-    let item = world.clear("bonjour");
+    let item = world.clear("hello");
     world.store(&item);
     world.mock.fail_next(SEND, Fault::Status(403));
     let kept = world.kept(&item.nonce, Privacy::Clear).await;

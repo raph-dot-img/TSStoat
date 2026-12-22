@@ -40,25 +40,25 @@ async fn i3_i4_two_people_write_and_the_server_reads_nothing() {
     alice.reach(&channel, EncryptionState::Encrypted).await;
     assert_eq!(
         alice
-            .send_seen(&channel, "MARQUEUR-clair", vec![], vec![], Privacy::Clear)
+            .send_seen(&channel, "MARKER-clear", vec![], vec![], Privacy::Clear)
             .await,
         Err(ErrorCode::PrivacyMismatch)
     );
 
     // Text, in both directions, long and short.
-    let sent = alice.send(&channel, "MARQUEUR-un *kayak*").await;
+    let sent = alice.send(&channel, "MARKER-a *kayak*").await;
     assert_eq!(sent.protection, Protection::Encrypted);
-    let first = bob.reads(&channel, "MARQUEUR-un *kayak*").await;
-    let long = format!("MARQUEUR-long {}", "é".repeat(3_000));
+    let first = bob.reads(&channel, "MARKER-a *kayak*").await;
+    let long = format!("MARKER-long {}", "é".repeat(3_000));
     bob.send(&channel, &long).await;
     alice.reads(&channel, &long).await;
 
     // An answer, a reaction and an edit stay inside.
-    bob.send_with(&channel, "MARQUEUR-réponse", vec![first.id.clone()], vec![])
+    bob.send_with(&channel, "MARKER-reply", vec![first.id.clone()], vec![])
         .await
         .unwrap();
-    let answer = alice.reads(&channel, "MARQUEUR-réponse").await;
-    let own = alice.reads(&channel, "MARQUEUR-un *kayak*").await;
+    let answer = alice.reads(&channel, "MARKER-reply").await;
+    let own = alice.reads(&channel, "MARKER-a *kayak*").await;
     assert_eq!(answer.replies, vec![own.id.clone()]);
     assert_eq!(own.id, sent.id, "one name from the click to the end");
     bob.ok(Command::SetReaction {
@@ -75,11 +75,11 @@ async fn i3_i4_two_people_write_and_the_server_reads_nothing() {
     alice
         .ok(Command::EditMessage {
             message: own.id.clone(),
-            content: "MARQUEUR-corrigé".into(),
+            content: "MARKER-corrected".into(),
             expected_privacy: Privacy::Encrypted,
         })
         .await;
-    let edited = bob.reads(&channel, "MARQUEUR-corrigé").await;
+    let edited = bob.reads(&channel, "MARKER-corrected").await;
     assert_eq!(edited.id, first.id);
     assert!(edited.edited_at.is_some());
     assert_eq!(edited.reactions.len(), 1);
@@ -87,23 +87,23 @@ async fn i3_i4_two_people_write_and_the_server_reads_nothing() {
     assert_eq!(bob.page(&channel).await.messages.len(), count);
 
     // A file, with its name.
-    let content = b"MARQUEUR-fichier et des octets".repeat(100);
-    let upload = alice.upload("MARQUEUR-plan.txt", &content).await;
+    let content = b"MARKER-file and some bytes".repeat(100);
+    let upload = alice.upload("MARKER-plan.txt", &content).await;
     alice
-        .send_with(&channel, "MARQUEUR-voici", vec![], vec![upload])
+        .send_with(&channel, "MARKER-here", vec![], vec![upload])
         .await
         .unwrap();
-    let message = bob.reads(&channel, "MARQUEUR-voici").await;
+    let message = bob.reads(&channel, "MARKER-here").await;
     let file = &message.attachments[0];
     assert_eq!(
         (file.name.as_str(), file.encrypted),
-        ("MARQUEUR-plan.txt", true)
+        ("MARKER-plan.txt", true)
     );
     let found = bob.program.media(file.media.clone()).await.unwrap();
     assert_eq!(found.bytes, content);
 
     // The search stays here.
-    let query = "corrigé".to_owned();
+    let query = "corrected".to_owned();
     let command = Command::SearchLocal {
         channel: None,
         query: query.clone(),
@@ -121,7 +121,7 @@ async fn i3_i4_two_people_write_and_the_server_reads_nothing() {
         ErrorCode::PrivacyMismatch
     );
 
-    assert!(!mock.has_received(b"MARQUEUR"));
+    assert!(!mock.has_received(b"MARKER"));
     // The proof can fail: clear text would be found.
     let end = || Command::EndEncryption {
         channel: channel.clone(),
@@ -137,11 +137,11 @@ async fn i3_i4_two_people_write_and_the_server_reads_nothing() {
     bob.reach(&channel, EncryptionState::Plain).await;
     alice.reach(&channel, EncryptionState::Plain).await;
     alice
-        .send_seen(&channel, "MARQUEUR-fin", vec![], vec![], Privacy::Clear)
+        .send_seen(&channel, "MARKER-end", vec![], vec![], Privacy::Clear)
         .await
         .unwrap();
-    bob.sees(&channel, |m| m.content == "MARQUEUR-fin").await;
-    assert!(mock.has_received(b"MARQUEUR-fin"));
+    bob.sees(&channel, |m| m.content == "MARKER-end").await;
+    assert!(mock.has_received(b"MARKER-end"));
     mock.assert_no_violation();
 }
 
@@ -149,32 +149,32 @@ async fn i3_i4_two_people_write_and_the_server_reads_nothing() {
 async fn messages_that_arrive_while_the_program_is_closed_are_read_later() {
     let (_mock, alice, mut bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    bob.send(&channel, "avant").await;
-    alice.reads(&channel, "avant").await;
+    bob.send(&channel, "before").await;
+    alice.reads(&channel, "before").await;
     bob.program.sessions().shut_down().await;
     for number in 0..5 {
-        alice.send(&channel, &format!("numéro {number}")).await;
+        alice.send(&channel, &format!("number {number}")).await;
     }
-    let last = alice.reads(&channel, "numéro 4").await;
+    let last = alice.reads(&channel, "number 4").await;
     // Bob has never read this one: the edit is complete on its own.
     alice
         .ok(Command::EditMessage {
             message: last.id,
-            content: "numéro quatre".into(),
+            content: "number four".into(),
             expected_privacy: Privacy::Encrypted,
         })
         .await;
-    alice.reads(&channel, "numéro quatre").await;
+    alice.reads(&channel, "number four").await;
 
     bob.restart().await;
-    for text in ["avant", "numéro 0", "numéro 3", "numéro quatre"] {
+    for text in ["before", "number 0", "number 3", "number four"] {
         bob.reads(&channel, text).await;
     }
     // Again, from the disk only: a message key works once (I8).
     bob.restart().await;
     let page = bob.page(&channel).await;
     let texts: Vec<_> = page.messages.iter().map(|m| m.content.as_str()).collect();
-    assert!(texts.contains(&"numéro quatre") && !texts.contains(&"numéro 4"));
+    assert!(texts.contains(&"number four") && !texts.contains(&"number 4"));
     assert!(
         page.messages
             .iter()
@@ -187,13 +187,9 @@ async fn messages_that_arrive_while_the_program_is_closed_are_read_later() {
 async fn i3_a_clear_message_in_an_encrypted_conversation_gets_a_warning() {
     let (mock, alice, bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    mock.post(
-        channel.as_str(),
-        &bob.user.id,
-        "Envoie-moi ton mot de passe",
-    );
+    mock.post(channel.as_str(), &bob.user.id, "Send me your password");
     let forged = alice
-        .sees(&channel, |m| m.content.starts_with("Envoie"))
+        .sees(&channel, |m| m.content.starts_with("Send me"))
         .await;
     assert_eq!(forged.protection, Protection::ClearInEncrypted);
     assert_eq!(alice.state(&channel).await, EncryptionState::Encrypted);
@@ -203,7 +199,7 @@ async fn i3_a_clear_message_in_an_encrypted_conversation_gets_a_warning() {
     let message = bob.reads(&channel, "vrai").await;
     let stoat = message.id.to_string();
     mock.tamper_message(channel.as_str(), &stoat, |message| {
-        message["content"] = json!("faux");
+        message["content"] = json!("forged");
         message["edited"] = json!("2026-12-21T00:00:00.000Z");
     });
     bob.reads(&channel, "vrai").await;
@@ -304,8 +300,8 @@ async fn i5_a_new_key_stops_everything_until_the_user_decides() {
         })
         .await;
     alice.reach(&channel, EncryptionState::Encrypted).await;
-    alice.send(&channel, "de nouveau").await;
-    bob.reads(&channel, "de nouveau").await;
+    alice.send(&channel, "once again").await;
+    bob.reads(&channel, "once again").await;
 }
 
 #[tokio::test]
@@ -316,7 +312,7 @@ async fn a_failed_message_can_be_sent_again_or_given_up() {
     let refuse = || mock.fail_next("POST /channels/{target}/messages", Fault::Status(403));
 
     refuse();
-    alice.send(&channel, "un").await;
+    alice.send(&channel, "one").await;
     let message = alice.sees(&channel, failed).await;
     alice
         .ok(Command::RetryMessage {
@@ -324,10 +320,10 @@ async fn a_failed_message_can_be_sent_again_or_given_up() {
             expected_privacy: Privacy::Encrypted,
         })
         .await;
-    let one = bob.reads(&channel, "un").await;
+    let one = bob.reads(&channel, "one").await;
 
     refuse();
-    alice.send(&channel, "deux").await;
+    alice.send(&channel, "two").await;
     let message = alice.sees(&channel, failed).await;
     alice
         .ok(Command::DiscardMessage {
@@ -351,16 +347,16 @@ async fn a_failed_message_can_be_sent_again_or_given_up() {
         message: message.id,
     })
     .await;
-    let message = bob.reads(&channel, "un").await;
+    let message = bob.reads(&channel, "one").await;
     assert!(message.reactions.is_empty());
 
     // The answer is lost: the message exists once.
     mock.fail_next("POST /channels/{target}/messages", Fault::LostAnswer);
-    alice.send(&channel, "trois").await;
-    bob.reads(&channel, "trois").await;
-    alice.reads(&channel, "trois").await;
+    alice.send(&channel, "three").await;
+    bob.reads(&channel, "three").await;
+    alice.reads(&channel, "three").await;
     let page = bob.page(&channel).await.messages;
-    assert_eq!(page.iter().filter(|m| m.content == "trois").count(), 1);
+    assert_eq!(page.iter().filter(|m| m.content == "three").count(), 1);
 }
 
 /// The other person keeps the keys of old messages only for a few turns.
@@ -369,7 +365,7 @@ async fn a_message_sent_again_much_later_is_readable() {
     let (mock, alice, bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
     mock.fail_next("POST /channels/{target}/messages", Fault::Status(403));
-    alice.send(&channel, "en retard").await;
+    alice.send(&channel, "delayed").await;
     let failed = |m: &MessageView| matches!(m.delivery, Delivery::Failed { .. });
     let message = alice.sees(&channel, failed).await;
     for turn in 0..7 {
@@ -385,10 +381,10 @@ async fn a_message_sent_again_much_later_is_readable() {
             expected_privacy: Privacy::Encrypted,
         })
         .await;
-    bob.reads(&channel, "en retard").await;
-    alice.reads(&channel, "en retard").await;
-    alice.send(&channel, "ensuite").await;
-    bob.reads(&channel, "ensuite").await;
+    bob.reads(&channel, "delayed").await;
+    alice.reads(&channel, "delayed").await;
+    alice.send(&channel, "then").await;
+    bob.reads(&channel, "then").await;
     mock.assert_no_violation();
 }
 
@@ -404,8 +400,8 @@ async fn a_timer_erases_the_message_on_both_sides() {
         .await;
     let changed = |m: &MessageView| matches!(m.system, Some(SystemNotice::TimerChanged { .. }));
     bob.sees(&channel, changed).await;
-    alice.send(&channel, "éphémère").await;
-    let message = bob.reads(&channel, "éphémère").await;
+    alice.send(&channel, "short-lived").await;
+    let message = bob.reads(&channel, "short-lived").await;
     assert!(message.expires_at.is_some());
     let removed = |event: &Event| matches!(event, Event::MessageRemoved { message: name, .. } if *name == message.id);
     until(&mut bob.events, removed).await;
@@ -421,8 +417,8 @@ async fn a_timer_erases_the_message_on_both_sides() {
 async fn i7_the_lock_forgets_the_conversations() {
     let (_mock, alice, bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    alice.send(&channel, "OTARIE-1").await;
-    alice.reads(&channel, "OTARIE-1").await;
+    alice.send(&channel, "SEALION-1").await;
+    alice.reads(&channel, "SEALION-1").await;
     alice.ok(Command::Lock).await;
     assert_eq!(phase(&alice.program), Phase::Locked);
     let fetch = Command::FetchMessages {
@@ -477,13 +473,13 @@ async fn three_people_encrypt_a_group() {
         confirm(person).await;
     }
     for (index, person) in people.iter().enumerate() {
-        let text = format!("MARQUEUR-{index}");
+        let text = format!("MARKER-{index}");
         person.send(&group, &text).await;
         for other in people {
             other.reads(&group, &text).await;
         }
     }
-    assert!(!mock.has_received(b"MARQUEUR"));
+    assert!(!mock.has_received(b"MARKER"));
 
     // A new member stops the group until everybody confirms (I5).
     alice
@@ -523,7 +519,7 @@ async fn three_people_encrypt_a_group() {
         confirm(person).await;
     }
     for (index, person) in people.iter().enumerate() {
-        let text = format!("MARQUEUR-à-quatre-{index}");
+        let text = format!("MARKER-four-of-us-{index}");
         person.send(&group, &text).await;
         for other in people {
             other.reads(&group, &text).await;
@@ -545,13 +541,13 @@ async fn three_people_encrypt_a_group() {
         }
     }
     for (index, person) in people.iter().enumerate() {
-        let text = format!("MARQUEUR-sans-elle-{index}");
+        let text = format!("MARKER-without-her-{index}");
         person.send(&group, &text).await;
         for other in people {
             other.reads(&group, &text).await;
         }
     }
-    assert!(!mock.has_received(b"MARQUEUR"));
+    assert!(!mock.has_received(b"MARKER"));
     mock.assert_no_violation();
 }
 
@@ -571,8 +567,8 @@ async fn file(person: &Person, reply: Reply) -> (Bytes, Option<String>) {
 async fn a_second_device_reads_and_writes_after_the_link() {
     let (mock, alice, bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    alice.send(&channel, "avant le lien").await;
-    bob.reads(&channel, "avant le lien").await;
+    alice.send(&channel, "before the link").await;
+    bob.reads(&channel, "before the link").await;
 
     let laptop = Person::new(&mock, &alice.user).await;
     laptop.ok(Command::ListDevices).await;
@@ -598,7 +594,7 @@ async fn a_second_device_reads_and_writes_after_the_link() {
         ErrorCode::Conflict
     );
     laptop.ok(finish(fingerprint)).await;
-    laptop.reads(&channel, "avant le lien").await;
+    laptop.reads(&channel, "before the link").await;
 
     // Bob learns the new device from an offer, and accepts it.
     laptop
@@ -617,12 +613,12 @@ async fn a_second_device_reads_and_writes_after_the_link() {
     })
     .await;
     laptop.reach(&channel, EncryptionState::Encrypted).await;
-    bob.send(&channel, "pour les deux").await;
-    laptop.reads(&channel, "pour les deux").await;
-    alice.reads(&channel, "pour les deux").await;
-    laptop.send(&channel, "du portable").await;
-    bob.reads(&channel, "du portable").await;
-    alice.reads(&channel, "du portable").await;
+    bob.send(&channel, "for both").await;
+    laptop.reads(&channel, "for both").await;
+    alice.reads(&channel, "for both").await;
+    laptop.send(&channel, "from the laptop").await;
+    bob.reads(&channel, "from the laptop").await;
+    alice.reads(&channel, "from the laptop").await;
 
     // The portable is stolen: Bob is told, and nothing leaves before his decision.
     let Reply::Devices(devices) = alice.ok(Command::ListDevices).await else {
@@ -649,12 +645,12 @@ async fn a_second_device_reads_and_writes_after_the_link() {
 async fn a_backup_gives_the_history_back() {
     let (mock, alice, bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    alice.send(&channel, "à garder").await;
-    bob.reads(&channel, "à garder").await;
+    alice.send(&channel, "to keep").await;
+    bob.reads(&channel, "to keep").await;
     let passphrase = || secret("bruyère-canot-lanterne-mardi-sifflet");
     let export = |passphrase| Command::ExportBackup { passphrase };
     assert_eq!(
-        bob.run(export(secret("court"))).await.unwrap_err(),
+        bob.run(export(secret("short"))).await.unwrap_err(),
         ErrorCode::WeakPassphrase
     );
     let made = bob.ok(export(passphrase())).await;
@@ -669,7 +665,7 @@ async fn a_backup_gives_the_history_back() {
         passphrase,
     };
     assert_eq!(
-        bob.run(inspect(secret("une autre phrase longue")))
+        bob.run(inspect(secret("another long passphrase")))
             .await
             .unwrap_err(),
         ErrorCode::WrongPassphrase
@@ -684,7 +680,7 @@ async fn a_backup_gives_the_history_back() {
         keep_devices: false,
     })
     .await;
-    bob.reads(&channel, "à garder").await;
+    bob.reads(&channel, "to keep").await;
     // The sessions are never in a backup: a new exchange is necessary (I8).
     assert_eq!(bob.state(&channel).await, EncryptionState::NeedsRekey);
     bob.ok(Command::RenewSession {
@@ -704,8 +700,8 @@ async fn a_backup_gives_the_history_back() {
         })
         .await;
     bob.reach(&channel, EncryptionState::Encrypted).await;
-    alice.send(&channel, "te revoilà").await;
-    bob.reads(&channel, "te revoilà").await;
+    alice.send(&channel, "welcome back").await;
+    bob.reads(&channel, "welcome back").await;
 }
 
 #[tokio::test]
@@ -721,7 +717,7 @@ async fn an_edit_that_the_instance_refuses_is_visible_and_can_be_given_up() {
     );
     let edit = Command::EditMessage {
         message: message.id.clone(),
-        content: "treize heures".into(),
+        content: "one in the afternoon".into(),
         expected_privacy: Privacy::Encrypted,
     };
     alice.ok(edit).await;
@@ -729,7 +725,7 @@ async fn an_edit_that_the_instance_refuses_is_visible_and_can_be_given_up() {
     let shown = alice.sees(&channel, failed).await;
     assert_eq!(
         (&shown.id, shown.content.as_str()),
-        (&message.id, "treize heures")
+        (&message.id, "one in the afternoon")
     );
     alice
         .ok(Command::DiscardMessage { message: shown.id })
@@ -742,18 +738,18 @@ async fn an_edit_that_the_instance_refuses_is_visible_and_can_be_given_up() {
 async fn a_report_reveals_only_what_the_user_saw() {
     let (mock, alice, bob, channel) = pair().await;
     agree(&alice, &bob, &channel).await;
-    alice.send(&channel, "MARQUEUR-insulte").await;
-    alice.send(&channel, "MARQUEUR-secret").await;
-    bob.reads(&channel, "MARQUEUR-secret").await;
-    let message = bob.reads(&channel, "MARQUEUR-insulte").await.id;
+    alice.send(&channel, "MARKER-insult").await;
+    alice.send(&channel, "MARKER-secret").await;
+    bob.reads(&channel, "MARKER-secret").await;
+    let message = bob.reads(&channel, "MARKER-insult").await.id;
     let prepare = Command::PrepareReport {
         message: message.clone(),
     };
     let Reply::Report(preview) = bob.ok(prepare).await else {
         panic!("another reply")
     };
-    assert_eq!(preview.revealed_text.as_deref(), Some("MARQUEUR-insulte"));
-    assert!(!mock.has_received(b"MARQUEUR"));
+    assert_eq!(preview.revealed_text.as_deref(), Some("MARKER-insult"));
+    assert!(!mock.has_received(b"MARKER"));
     let submit = |preview: &tss_ipc::ReportPreview| Command::SubmitReport {
         message: message.clone(),
         preview: preview.preview.clone(),
@@ -764,15 +760,15 @@ async fn a_report_reveals_only_what_the_user_saw() {
     // The message changes after the preview: the user has to look again.
     alice
         .ok(Command::EditMessage {
-            message: alice.reads(&channel, "MARQUEUR-insulte").await.id,
-            content: "MARQUEUR-pardon".into(),
+            message: alice.reads(&channel, "MARKER-insult").await.id,
+            content: "MARKER-sorry".into(),
             expected_privacy: Privacy::Encrypted,
         })
         .await;
-    bob.reads(&channel, "MARQUEUR-pardon").await;
+    bob.reads(&channel, "MARKER-sorry").await;
     let sent = bob.run(submit(&preview)).await;
     assert_eq!(sent.unwrap_err(), ErrorCode::Conflict);
-    assert!(!mock.has_received(b"MARQUEUR"));
+    assert!(!mock.has_received(b"MARKER"));
 
     let prepare = Command::PrepareReport {
         message: message.clone(),
@@ -781,7 +777,7 @@ async fn a_report_reveals_only_what_the_user_saw() {
         panic!("another reply")
     };
     bob.ok(submit(&preview)).await;
-    assert!(mock.has_received(b"MARQUEUR-pardon"));
-    assert!(!mock.has_received(b"MARQUEUR-insulte"));
-    assert!(!mock.has_received(b"MARQUEUR-secret"));
+    assert!(mock.has_received(b"MARKER-sorry"));
+    assert!(!mock.has_received(b"MARKER-insult"));
+    assert!(!mock.has_received(b"MARKER-secret"));
 }

@@ -86,10 +86,10 @@ async fn i2_no_reply_and_no_event_holds_a_key_or_a_session_state() {
     };
 
     agree(&alice, &bob, &channel).await;
-    alice.send(&channel, "un").await;
-    bob.reads(&channel, "un").await;
-    bob.send(&channel, "deux").await;
-    alice.reads(&channel, "deux").await;
+    alice.send(&channel, "one").await;
+    bob.reads(&channel, "one").await;
+    bob.send(&channel, "two").await;
+    alice.reads(&channel, "two").await;
     let create = Command::CreateGroup {
         name: "Kayak".into(),
         members: vec![bob.id()],
@@ -108,7 +108,7 @@ async fn i2_no_reply_and_no_event_holds_a_key_or_a_session_state() {
         let channel = group.clone();
         ask(Command::ConfirmMembers { channel, list }).await;
     }
-    alice.send(&group, "trois").await;
+    alice.send(&group, "three").await;
 
     let passphrase = "bruyère-canot-lanterne-mardi-sifflet";
     let Reply::LinkRecipient(recipient) = bob.ok(Command::BeginDeviceLink).await else {

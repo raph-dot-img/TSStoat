@@ -1,4 +1,4 @@
-//! Backups and several devices (SPEC 7.8 and 7.9).
+//! Backups and several devices (SPEC 7.8).
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

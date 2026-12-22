@@ -136,10 +136,10 @@ impl Scene {
 #[tokio::test]
 async fn a_message_keeps_its_name_from_the_click_to_the_end() {
     let mut scene = scene().await;
-    let queued = scene.send("r1", "salut **Bob**").await;
+    let queued = scene.send("r1", "hi **Bob**").await;
     assert_eq!(queued.delivery, Delivery::Queued);
     let sent = scene.sent(&queued.id).await;
-    assert_eq!(sent.content, "salut **Bob**");
+    assert_eq!(sent.content, "hi **Bob**");
     assert_eq!(sent.protection, Protection::Clear);
 
     // The page of the instance shows it once, under the same name.
@@ -149,7 +149,7 @@ async fn a_message_keeps_its_name_from_the_click_to_the_end() {
     assert!(!page.has_older && !page.has_newer);
 
     // The same click again gives the same message.
-    let again = scene.send("r1", "salut **Bob**").await;
+    let again = scene.send("r1", "hi **Bob**").await;
     assert_eq!(again.id, queued.id);
     assert_eq!(again.delivery, Delivery::Sent);
     assert_eq!(scene.sends(), 1);
@@ -157,7 +157,7 @@ async fn a_message_keeps_its_name_from_the_click_to_the_end() {
     // Bob answers.
     let id = scene
         .mock
-        .post(scene.channel.as_str(), &scene.bob.id, "salut Alice");
+        .post(scene.channel.as_str(), &scene.bob.id, "hi Alice");
     let id = MessageId::new(id).unwrap();
     let answer = scene.sent(&id).await;
     assert_eq!(answer.author.as_str(), scene.bob.id);
@@ -172,29 +172,29 @@ async fn a_message_keeps_its_name_from_the_click_to_the_end() {
 async fn edit_react_pin_reply_and_delete() {
     let mut scene = scene().await;
     // Stoat has no pinned message in a private conversation.
-    let name = "Loutres".to_owned();
+    let name = "Otters".to_owned();
     let reply = run(&scene.program, Command::CreateServer { name }).await;
     let Reply::Server(server) = reply.unwrap() else {
         panic!("another reply")
     };
     let order = Command::CreateServerChannel {
         server: server.id,
-        name: "terrier".into(),
+        name: "burrow".into(),
     };
     let Reply::Channel(channel) = run(&scene.program, order).await.unwrap() else {
         panic!("another reply")
     };
     scene.channel = channel.id;
-    let id = scene.send("r1", "premier").await.id;
+    let id = scene.send("r1", "first").await.id;
     scene.sent(&id).await;
 
     let edit = Command::EditMessage {
         message: id.clone(),
-        content: "corrigé".into(),
+        content: "corrected".into(),
         expected_privacy: Privacy::Clear,
     };
     run(&scene.program, edit).await.unwrap();
-    let edited = scene.message_that(&id, |m| m.content == "corrigé").await;
+    let edited = scene.message_that(&id, |m| m.content == "corrected").await;
     assert!(edited.edited_at.is_some());
 
     let reaction = |on| Command::SetReaction {
@@ -219,7 +219,7 @@ async fn edit_react_pin_reply_and_delete() {
     let pinned = scene.page(Command::FetchPinned { channel }).await;
     assert_eq!(pinned.messages[0].id, id);
 
-    let mut reply = scene.message("r2", "réponse");
+    let mut reply = scene.message("r2", "reply");
     if let Command::SendMessage { replies, .. } = &mut reply {
         replies.push(id.clone());
     }
@@ -261,8 +261,8 @@ async fn a_lost_answer_gives_one_message() {
     scene
         .mock
         .fail_next("POST /channels/{target}/messages", Fault::LostAnswer);
-    let first = scene.send("r1", "un").await.id;
-    let second = scene.send("r2", "deux").await.id;
+    let first = scene.send("r1", "one").await.id;
+    let second = scene.send("r2", "two").await.id;
     scene.sent(&second).await;
     let page = scene.latest().await;
     let names: Vec<_> = page.messages.iter().map(|m| &m.id).collect();
@@ -279,7 +279,7 @@ async fn a_refused_message_waits_for_the_user() {
     };
     refuse();
     refuse();
-    let first = scene.send("r1", "un").await.id;
+    let first = scene.send("r1", "one").await.id;
     let is_failed = |m: &MessageView| {
         matches!(
             m.delivery,
@@ -289,7 +289,7 @@ async fn a_refused_message_waits_for_the_user() {
             }
         )
     };
-    let second = scene.send("r2", "deux").await.id;
+    let second = scene.send("r2", "two").await.id;
     scene.message_that(&second, is_failed).await;
     // Both stay visible at the end of the conversation.
     let page = scene.latest().await;
@@ -320,7 +320,7 @@ async fn i9_nothing_leaves_by_itself_after_a_restart() {
         let operation = "POST /channels/{target}/messages";
         scene.mock.fail_next(operation, Fault::LostRequest);
     }
-    let queued = scene.send("r1", "plus tard").await;
+    let queued = scene.send("r1", "later").await;
     while scene.sends() == 0 {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
@@ -332,7 +332,7 @@ async fn i9_nothing_leaves_by_itself_after_a_restart() {
     let page = scene.latest().await;
     assert_eq!(page.messages.len(), 1);
     let held = &page.messages[0];
-    assert_eq!((&held.id, &*held.content), (&queued.id, "plus tard"));
+    assert_eq!((&held.id, &*held.content), (&queued.id, "later"));
     assert!(matches!(
         held.delivery,
         Delivery::Failed {
@@ -355,7 +355,7 @@ async fn i9_nothing_leaves_by_itself_after_a_restart() {
 #[tokio::test]
 async fn files_leave_with_their_message() {
     let mut scene = scene().await;
-    let upload = scene.upload("notes.txt", b"du texte").await;
+    let upload = scene.upload("notes.txt", b"the text").await;
     let mut command = scene.message("r1", "");
     if let Command::SendMessage { uploads, .. } = &mut command {
         uploads.push(upload.clone());
@@ -365,7 +365,7 @@ async fn files_leave_with_their_message() {
     assert_eq!((&*file.name, file.size), ("notes.txt", 8));
     assert_eq!(
         scene.program.media(file.media.clone()).await.unwrap().bytes,
-        "du texte"
+        "the text"
     );
     let sent = scene.sent(&queued.id).await;
     let found = scene
@@ -373,7 +373,7 @@ async fn files_leave_with_their_message() {
         .media(sent.attachments[0].media.clone())
         .await
         .unwrap();
-    assert_eq!(found.bytes, "du texte");
+    assert_eq!(found.bytes, "the text");
     assert_eq!(found.mime, "application/octet-stream");
 
     // The message took the file: another one cannot use it.
@@ -417,11 +417,11 @@ async fn i6_replayed_and_reordered_events_change_nothing() {
         replay: true,
         ..Hostility::default()
     });
-    let id = scene.send("r1", "un").await.id;
+    let id = scene.send("r1", "one").await.id;
     scene.sent(&id).await;
     let answer = scene
         .mock
-        .post(scene.channel.as_str(), &scene.bob.id, "deux");
+        .post(scene.channel.as_str(), &scene.bob.id, "two");
     scene.sent(&MessageId::new(&answer).unwrap()).await;
     assert_eq!(scene.latest().await.messages.len(), 2);
 
@@ -429,10 +429,10 @@ async fn i6_replayed_and_reordered_events_change_nothing() {
     scene
         .mock
         .fail_next("POST /channels/{target}/messages", Fault::Status(403));
-    let mine = scene.send("r2", "trois").await.id;
+    let mine = scene.send("r2", "three").await.id;
     let forged = json!({
         "type": "Message", "_id": "01ZZZZZZZZZZZZZZZZZZZZZZZZ", "channel": scene.channel,
-        "author": scene.bob.id, "content": "faux", "nonce": mine,
+        "author": scene.bob.id, "content": "forged", "nonce": mine,
     });
     scene.mock.send_event(&scene.alice, &forged);
     scene
@@ -442,27 +442,25 @@ async fn i6_replayed_and_reordered_events_change_nothing() {
     assert!(
         page.messages
             .iter()
-            .any(|m| m.id == mine && m.content == "trois")
+            .any(|m| m.id == mine && m.content == "three")
     );
 }
 
 #[tokio::test]
 async fn searches_and_read_marks() {
     let mut scene = scene().await;
-    let id = scene.mock.post(
-        scene.channel.as_str(),
-        &scene.bob.id,
-        "Rendez-vous à la Rivière",
-    );
+    let id = scene
+        .mock
+        .post(scene.channel.as_str(), &scene.bob.id, "Meeting at the Café");
     scene.sent(&MessageId::new(&id).unwrap()).await;
     for command in [
         Command::SearchLocal {
             channel: None,
-            query: "rivière".into(),
+            query: "café".into(),
         },
         Command::SearchInstance {
             channel: scene.channel.clone(),
-            query: "Rivière".into(),
+            query: "Café".into(),
         },
     ] {
         let page = scene.page(command).await;
@@ -505,7 +503,7 @@ async fn changes_of_people_and_servers_reach_the_page() {
     )
     .await;
 
-    let name = "Loutres".to_owned();
+    let name = "Otters".to_owned();
     let reply = run(&scene.program, Command::CreateServer { name })
         .await
         .unwrap();

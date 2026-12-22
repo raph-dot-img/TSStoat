@@ -1,22 +1,22 @@
-# Publier une version
+# Publish a version
 
-La CI construit une release en brouillon. Elle ne signe rien et ne publie rien. La clé secrète reste sur ta machine, hors ligne. Elle ne va jamais dans le dépôt, dans les secrets de GitHub ou dans une commande de ce projet.
+The CI builds a draft release. It signs nothing and publishes nothing. The secret key stays on your machine, offline. It never goes into the repository, into the GitHub secrets or into a command of this project.
 
-## Avant la première release
+## Before the first release
 
-1. Rends le dépôt public. Dans un dépôt privé, `tsstoat update check` ne trouve rien. L'attestation de provenance peut aussi échouer.
-2. Dans les réglages du dépôt, protège les étiquettes `v*` : toi seul peux les créer, personne ne peut les déplacer.
-3. Active les releases immuables, si GitHub les propose pour ton dépôt. Une release publiée ne change alors plus.
-4. Dans les réglages de sécurité du dépôt, active le signalement privé des failles (« Private vulnerability reporting »). `SECURITY.md` envoie les gens vers ce formulaire.
-5. Si l'adresse du dépôt change, change `RELEASES` dans `crates/tsstoat/src/update.rs`. C'est la seule copie de l'adresse dans le code.
-6. Installe `minisign` 2.0 ou plus récent. Les versions 0.12 et antérieures ne connaissent pas ta clé.
+1. Make the repository public. In a private repository, `tsstoat update check` finds nothing. The provenance attestation can also fail.
+2. In the settings of the repository, protect the `v*` tags: only you can create them, nobody can move them.
+3. Turn on immutable releases, if GitHub offers them for your repository. A published release then no longer changes.
+4. In the security settings of the repository, turn on private vulnerability reporting ("Private vulnerability reporting"). `SECURITY.md` sends people to that form.
+5. If the address of the repository changes, change `RELEASES` in `crates/tsstoat/src/update.rs`. It is the only copy of the address in the code.
+6. Install `minisign` 2.0 or later. Versions 0.12 and earlier do not know your key.
 
-## Préparer la version
+## Prepare the version
 
-1. Compare le client avec l'API de Stoat en ligne : `docs/research/stoat.md`, section 1.
-2. Change `version` dans `[workspace.package]` du fichier `Cargo.toml`. Lance `cargo check` pour mettre `Cargo.lock` à jour.
-3. Lance `cargo xtask verify`. La dernière ligne doit être `TSSTOAT VERIFY: PASS`.
-4. Fais le commit, puis crée et pousse l'étiquette. Exemple pour la version 1.2.3 :
+1. Compare the client with the online Stoat API: `docs/research/stoat.md`, section 1.
+2. Change `version` in `[workspace.package]` of the file `Cargo.toml`. Run `cargo check` to update `Cargo.lock`.
+3. Run `cargo xtask verify`. The last line must be `TSSTOAT VERIFY: PASS`.
+4. Make the commit, then create and push the tag. Example for version 1.2.3:
 
    ```sh
    version=1.2.3
@@ -24,31 +24,31 @@ La CI construit une release en brouillon. Elle ne signe rien et ne publie rien. 
    git push origin main "v$version"
    ```
 
-5. Attends la fin du workflow « Release ». Il crée un brouillon avec 10 fichiers :
-   - 5 programmes, `tsstoat-1.2.3-<cible>` ;
-   - les licences des dépendances, `tsstoat-1.2.3-licenses.txt`, et celles de la bibliothèque standard de Rust, `tsstoat-1.2.3-licenses-rust.html` ;
-   - 2 listes de composants (SBOM), pour le programme et pour l'interface ;
+5. Wait for the end of the "Release" workflow. It creates a draft with 10 files:
+   - 5 programs, `tsstoat-1.2.3-<target>`;
+   - the licences of the dependencies, `tsstoat-1.2.3-licenses.txt`, and those of the Rust standard library, `tsstoat-1.2.3-licenses-rust.html`;
+   - 2 lists of components (SBOM), for the program and for the interface;
    - `SHA512SUMS`.
 
-## Contrôler
+## Check
 
-Ta signature dit : « ces fichiers viennent de mon code ». Contrôle donc les fichiers avant de signer.
+Your signature says: "these files come from my code". So check the files before you sign.
 
-1. Télécharge tout le brouillon dans un dossier vide :
+1. Download the whole draft into an empty directory:
 
    ```sh
    mkdir "release-$version" && cd "release-$version"
    gh release download "v$version" --repo raph-dot-img/TTStoat
    ```
 
-2. Contrôle les fichiers. `sha512sum` doit afficher 9 fois `OK`. Sur macOS, utilise `shasum -a 512 -c` :
+2. Check the files. `sha512sum` must print `OK` 9 times. On macOS, use `shasum -a 512 -c`:
 
    ```sh
    wc -l SHA512SUMS
    sha512sum --check SHA512SUMS
    ```
 
-3. Contrôle la provenance. Chaque fichier doit venir de ce workflow et de cette étiquette :
+3. Check the provenance. Each file must come from this workflow and from this tag:
 
    ```sh
    for file in tsstoat-*; do
@@ -58,76 +58,76 @@ Ta signature dit : « ces fichiers viennent de mon code ». Contrôle donc les f
    done
    ```
 
-4. Contrôle que l'étiquette pointe sur ton commit : `git ls-remote origin "refs/tags/v$version^{}"` et `git rev-parse "v$version^{commit}"` doivent donner la même valeur.
-5. Construis toi-même le programme pour Linux, puis compare les empreintes : `docs/BUILDING.md`, « Refaire le programme d'une release ». C'est le seul contrôle qui ne fait pas confiance à GitHub.
-6. Lance le programme de ta machine et fais un essai rapide.
+4. Check that the tag points to your commit: `git ls-remote origin "refs/tags/v$version^{}"` and `git rev-parse "v$version^{commit}"` must give the same value.
+5. Build the program for Linux yourself, then compare the hashes: `docs/BUILDING.md`, "Rebuild the program of a release". It is the only check that does not trust GitHub.
+6. Start the program for your machine and do a quick test.
 
-En cas de différence, ne signe pas. Supprime le brouillon et cherche la cause.
+If there is a difference, do not sign. Delete the draft and look for the cause.
 
-## Signer
+## Sign
 
-1. Copie `SHA512SUMS` sur la machine qui a la clé secrète.
-2. Lis le fichier. Il doit avoir 9 lignes, toutes avec la bonne version.
-3. Signe. Le commentaire de confiance est obligatoire, car la même clé signe tes autres logiciels :
+1. Copy `SHA512SUMS` to the machine that has the secret key.
+2. Read the file. It must have 9 lines, all with the right version.
+3. Sign. The trusted comment is mandatory, because the same key signs your other software:
 
    ```sh
    version=1.2.3
    minisign -S -m SHA512SUMS -t "product=TSStoat version=$version"
    ```
 
-   `minisign` demande le mot de passe et écrit `SHA512SUMS.minisig2`. Si ta clé n'est pas dans `~/.minisign/minisign2.key`, ajoute `-s <fichier>`.
-4. Copie `SHA512SUMS.minisig2` dans le dossier de la release.
-5. Contrôle la signature avec deux programmes différents :
+   `minisign` asks for the password and writes `SHA512SUMS.minisig2`. If your key is not in `~/.minisign/minisign2.key`, add `-s <file>`.
+4. Copy `SHA512SUMS.minisig2` into the directory of the release.
+5. Check the signature with two different programs:
 
    ```sh
-   minisign -V -m SHA512SUMS -p <dépôt>/keys/release.minisign2.pub
-   <dépôt>/target/dist/tsstoat-<version>-<cible> verify-release SHA512SUMS
+   minisign -V -m SHA512SUMS -p <repository>/keys/release.minisign2.pub
+   <repository>/target/dist/tsstoat-<version>-<target> verify-release SHA512SUMS
    ```
 
-   La deuxième commande vient de ta propre construction. Elle contrôle la signature, le produit, la version et les 9 fichiers.
+   The second command comes from your own build. It checks the signature, the product, the version and the 9 files.
 
-## Publier
+## Publish
 
-1. Ajoute la signature au brouillon :
+1. Add the signature to the draft:
 
    ```sh
    gh release upload "v$version" SHA512SUMS.minisig2 --repo raph-dot-img/TTStoat
    ```
 
-2. Écris les notes de version sur la page du brouillon. Dis clairement les limites connues.
-3. Publie le brouillon comme dernière version. `tsstoat update check` lit seulement la « dernière version » de GitHub.
-4. Avec l'ancienne version du programme, lance `tsstoat update check`. Elle doit trouver la nouvelle.
+2. Write the release notes on the page of the draft. State the known limits clearly.
+3. Publish the draft as the latest version. `tsstoat update check` reads only the "latest release" of GitHub.
+4. With the old version of the program, run `tsstoat update check`. It must find the new one.
 
-N'enlève jamais la signature d'une version publiée et ne remplace jamais ses fichiers. Pour corriger une erreur, publie une version avec un numéro plus grand. Le programme refuse un numéro plus petit.
+Never remove the signature of a published version, and never replace its files. To correct an error, publish a version with a higher number. The program refuses a lower number.
 
-## Ce que la mise à jour ne détecte pas
+## What the update check does not detect
 
-Une personne qui contrôle la page de GitHub ne peut pas faire accepter un faux programme. Elle peut par contre cacher une nouvelle version : le programme répond alors « tu as la dernière version ». Annonce donc aussi les corrections de sécurité ailleurs, par exemple sur ton site.
+A person who controls the GitHub page cannot make the program accept a fake one. But they can hide a new version: the program then answers "you have the latest version". So also announce security fixes elsewhere, for example on your website.
 
-## Remplacer la clé de release
+## Replace the release key
 
-Le programme contient la clé publique. Il ne la télécharge jamais. Une ancienne version refuse donc tout ce que la nouvelle clé signe : chaque personne doit installer une fois la nouvelle version à la main.
+The program contains the public key. It never downloads it. So an old version refuses everything that the new key signs: each person must install the new version by hand once.
 
-### Clé perdue, mais pas volée
+### Key lost, but not stolen
 
-Les versions déjà publiées restent sûres.
+The versions already published stay safe.
 
-1. Crée une nouvelle paire hors ligne : `minisign -G`. Garde une copie de secours chiffrée, dans un autre lieu.
-2. Remplace la clé publique sur ton site. Écris la date et la raison.
-3. Fais les changements dans le dépôt :
-   - `keys/release.minisign2.pub` ;
-   - la clé et son identifiant dans `SPEC.md`, section 11.
-4. Lance `cargo xtask verify`, puis publie une nouvelle version avec la procédure de ce document.
-5. Dans les notes de version, dis que `update check` va refuser cette version. Explique l'installation à la main. Donne la nouvelle clé et le lien vers ton site.
+1. Create a new pair offline: `minisign -G`. Keep an encrypted backup copy in another place.
+2. Replace the public key on your website. Write the date and the reason.
+3. Make the changes in the repository:
+   - `keys/release.minisign2.pub`;
+   - the key and its identifier in `SPEC.md`, section 11.
+4. Run `cargo xtask verify`, then publish a new version with the procedure of this document.
+5. In the release notes, say that `update check` will refuse this version. Explain the installation by hand. Give the new key and the link to your website.
 
-### Clé volée, ou doute
+### Key stolen, or in doubt
 
-Un voleur peut signer un faux TSStoat, et de faux exemplaires de tes autres logiciels. Il doit encore faire arriver le fichier chez les gens, par exemple avec ton compte GitHub. Agis vite et dans cet ordre :
+A thief can sign a fake TSStoat, and fake copies of your other software. They must still get the file to people, for example with your GitHub account. Act fast and in this order:
 
-1. Sécurise ton compte GitHub : change le mot de passe, ferme les sessions, supprime les jetons, contrôle les clés SSH et la double authentification.
-2. Contrôle la dernière release et les étiquettes. Compare avec tes copies locales. Supprime ce qui ne vient pas de toi.
-3. Annonce le vol sur ton site et sur la page du dépôt. Donne l'identifiant de l'ancienne clé et la date de la dernière signature sûre. Demande aux gens de ne plus utiliser `update check` avec les anciennes versions.
-4. Retire l'ancienne clé de ton site. Garde son identifiant dans l'annonce.
-5. Fais les étapes de « Clé perdue ». Signe aussi de nouveau tes autres logiciels.
+1. Secure your GitHub account: change the password, close the sessions, delete the tokens, check the SSH keys and the two-factor authentication.
+2. Check the latest release and the tags. Compare them with your local copies. Delete what does not come from you.
+3. Announce the theft on your website and on the page of the repository. Give the identifier of the old key and the date of the last safe signature. Ask people to stop using `update check` with the old versions.
+4. Remove the old key from your website. Keep its identifier in the announcement.
+5. Do the steps of "Key lost". Also sign your other software again.
 
-Minisign n'a pas de liste de révocation. Les anciennes versions vont donc toujours accepter l'ancienne clé. Seule l'annonce protège les gens qui les utilisent.
+Minisign has no revocation list. So the old versions will always accept the old key. Only the announcement protects the people who use them.
