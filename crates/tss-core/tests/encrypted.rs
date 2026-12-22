@@ -1,0 +1,783 @@
+//! Encrypted conversations between whole programs, through the simulated server.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+use bytes::Bytes;
+use common::person::*;
+use common::*;
+use serde_json::json;
+use tss_ipc::{
+    Command, Delivery, EncryptionState, ErrorCode, Event, MessageView, PageAnchor, Phase, Privacy,
+    Protection, ReactionEmoji, Reply, SendBlock, SystemNotice, Trust, UserId,
+};
+use tss_mock::{Fault, MockServer, Options};
+
+#[tokio::test]
+async fn i3_i4_two_people_write_and_the_server_reads_nothing() {
+    let (mock, alice, bob, channel) = pair().await;
+    let user = bob.id();
+
+    // Until Bob accepts, the conversation is in clear text and says so.
+    alice
+        .ok(Command::OfferEncryption {
+            channel: channel.clone(),
+        })
+        .await;
+    alice.reach(&channel, EncryptionState::OfferSent).await;
+    bob.reach(&channel, EncryptionState::OfferReceived).await;
+    let offered = |m: &MessageView| matches!(&m.system, Some(SystemNotice::EncryptionOffered { by }) if *by == alice.id());
+    bob.sees(&channel, offered).await;
+    alice.sees(&channel, offered).await;
+    assert_eq!(
+        alice.send_with(&channel, "x", vec![], vec![]).await,
+        Err(ErrorCode::PrivacyMismatch)
+    );
+    let accept = Command::AcceptOffer {
+        channel: channel.clone(),
+    };
+    bob.ok(accept).await;
+    alice.reach(&channel, EncryptionState::Encrypted).await;
+    assert_eq!(
+        alice
+            .send_seen(&channel, "MARKER-clear", vec![], vec![], Privacy::Clear)
+            .await,
+        Err(ErrorCode::PrivacyMismatch)
+    );
+
+    // Text, in both directions, long and short.
+    let sent = alice.send(&channel, "MARKER-a *kayak*").await;
+    assert_eq!(sent.protection, Protection::Encrypted);
+    let first = bob.reads(&channel, "MARKER-a *kayak*").await;
+    let long = format!("MARKER-long {}", "é".repeat(3_000));
+    bob.send(&channel, &long).await;
+    alice.reads(&channel, &long).await;
+
+    // An answer, a reaction and an edit stay inside.
+    bob.send_with(&channel, "MARKER-reply", vec![first.id.clone()], vec![])
+        .await
+        .unwrap();
+    let answer = alice.reads(&channel, "MARKER-reply").await;
+    let own = alice.reads(&channel, "MARKER-a *kayak*").await;
+    assert_eq!(answer.replies, vec![own.id.clone()]);
+    assert_eq!(own.id, sent.id, "one name from the click to the end");
+    bob.ok(Command::SetReaction {
+        message: first.id.clone(),
+        emoji: ReactionEmoji::Unicode("🦦".into()),
+        on: true,
+        expected_privacy: Privacy::Encrypted,
+    })
+    .await;
+    let reacted = alice.sees(&channel, |m| !m.reactions.is_empty()).await;
+    assert_eq!(reacted.id, own.id);
+    assert_eq!(reacted.reactions[0].users, vec![user.clone()]);
+    let count = bob.page(&channel).await.messages.len();
+    alice
+        .ok(Command::EditMessage {
+            message: own.id.clone(),
+            content: "MARKER-corrected".into(),
+            expected_privacy: Privacy::Encrypted,
+        })
+        .await;
+    let edited = bob.reads(&channel, "MARKER-corrected").await;
+    assert_eq!(edited.id, first.id);
+    assert!(edited.edited_at.is_some());
+    assert_eq!(edited.reactions.len(), 1);
+    // The edit took the place of the message, and nobody sees the reaction as one.
+    assert_eq!(bob.page(&channel).await.messages.len(), count);
+
+    // A file, with its name.
+    let content = b"MARKER-file and some bytes".repeat(100);
+    let upload = alice.upload("MARKER-plan.txt", &content).await;
+    alice
+        .send_with(&channel, "MARKER-here", vec![], vec![upload])
+        .await
+        .unwrap();
+    let message = bob.reads(&channel, "MARKER-here").await;
+    let file = &message.attachments[0];
+    assert_eq!(
+        (file.name.as_str(), file.encrypted),
+        ("MARKER-plan.txt", true)
+    );
+    let found = bob.program.media(file.media.clone()).await.unwrap();
+    assert_eq!(found.bytes, content);
+
+    // The search stays here.
+    let query = "corrected".to_owned();
+    let command = Command::SearchLocal {
+        channel: None,
+        query: query.clone(),
+    };
+    let Reply::Messages(found) = bob.ok(command).await else {
+        panic!("another reply")
+    };
+    assert_eq!(found.messages[0].id, first.id);
+    let command = Command::SearchInstance {
+        channel: channel.clone(),
+        query,
+    };
+    assert_eq!(
+        bob.run(command).await.unwrap_err(),
+        ErrorCode::PrivacyMismatch
+    );
+
+    assert!(!mock.has_received(b"MARKER"));
+    // The proof can fail: clear text would be found.
+    let end = || Command::EndEncryption {
+        channel: channel.clone(),
+    };
+    alice.ok(end()).await;
+    for _ in 0..200 {
+        if bob.channel(&channel).await.security.end_requested_by == Some(alice.id()) {
+            break;
+        }
+        pause().await;
+    }
+    bob.ok(end()).await;
+    bob.reach(&channel, EncryptionState::Plain).await;
+    alice.reach(&channel, EncryptionState::Plain).await;
+    alice
+        .send_seen(&channel, "MARKER-end", vec![], vec![], Privacy::Clear)
+        .await
+        .unwrap();
+    bob.sees(&channel, |m| m.content == "MARKER-end").await;
+    assert!(mock.has_received(b"MARKER-end"));
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn messages_that_arrive_while_the_program_is_closed_are_read_later() {
+    let (_mock, alice, mut bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    bob.send(&channel, "before").await;
+    alice.reads(&channel, "before").await;
+    bob.program.sessions().shut_down().await;
+    for number in 0..5 {
+        alice.send(&channel, &format!("number {number}")).await;
+    }
+    let last = alice.reads(&channel, "number 4").await;
+    // Bob has never read this one: the edit is complete on its own.
+    alice
+        .ok(Command::EditMessage {
+            message: last.id,
+            content: "number four".into(),
+            expected_privacy: Privacy::Encrypted,
+        })
+        .await;
+    alice.reads(&channel, "number four").await;
+
+    bob.restart().await;
+    for text in ["before", "number 0", "number 3", "number four"] {
+        bob.reads(&channel, text).await;
+    }
+    // Again, from the disk only: a message key works once (I8).
+    bob.restart().await;
+    let page = bob.page(&channel).await;
+    let texts: Vec<_> = page.messages.iter().map(|m| m.content.as_str()).collect();
+    assert!(texts.contains(&"number four") && !texts.contains(&"number 4"));
+    assert!(
+        page.messages
+            .iter()
+            .all(|m| m.protection == Protection::Encrypted),
+        "{page:#?}"
+    );
+}
+
+#[tokio::test]
+async fn i3_a_clear_message_in_an_encrypted_conversation_gets_a_warning() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    mock.post(channel.as_str(), &bob.user.id, "Send me your password");
+    let forged = alice
+        .sees(&channel, |m| m.content.starts_with("Send me"))
+        .await;
+    assert_eq!(forged.protection, Protection::ClearInEncrypted);
+    assert_eq!(alice.state(&channel).await, EncryptionState::Encrypted);
+
+    // Neither can the instance change a message that was decrypted.
+    alice.send(&channel, "vrai").await;
+    let message = bob.reads(&channel, "vrai").await;
+    let stoat = message.id.to_string();
+    mock.tamper_message(channel.as_str(), &stoat, |message| {
+        message["content"] = json!("forged");
+        message["edited"] = json!("2026-12-21T00:00:00.000Z");
+    });
+    bob.reads(&channel, "vrai").await;
+}
+
+#[tokio::test]
+async fn i5_a_new_key_stops_everything_until_the_user_decides() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    let user = bob.id();
+    let Reply::SafetyNumber(number) = alice
+        .ok(Command::GetSafetyNumber { user: user.clone() })
+        .await
+    else {
+        panic!("another reply")
+    };
+    assert_eq!(number.digits.len(), 60);
+    let Reply::SafetyNumber(theirs) = bob.ok(Command::GetSafetyNumber { user: alice.id() }).await
+    else {
+        panic!("another reply")
+    };
+    assert_eq!(number.digits, theirs.digits);
+    let verify = |key| Command::SetVerified {
+        user: user.clone(),
+        key,
+        verified: true,
+    };
+    alice.ok(verify(number.key.clone())).await;
+    assert_eq!(
+        alice.channel(&channel).await.security.trust,
+        Trust::Verified
+    );
+
+    // Bob lost everything, and starts again with new keys.
+    bob.program.sessions().shut_down().await;
+    let bob = Person::new(&mock, &bob.user).await;
+    // The offer that he accepted before is no use now, and clear text waits.
+    let elsewhere = async || {
+        bob.page(&channel).await;
+        bob.channel(&channel).await.security.block == Some(SendBlock::EncryptedElsewhere)
+    };
+    for _ in 0..200 {
+        if elsewhere().await {
+            break;
+        }
+        pause().await;
+    }
+    assert!(elsewhere().await);
+    assert_eq!(bob.state(&channel).await, EncryptionState::Plain);
+    assert_eq!(
+        bob.send_seen(&channel, "x", vec![], vec![], Privacy::Clear)
+            .await,
+        Err(ErrorCode::SendBlocked)
+    );
+    bob.ok(Command::OfferEncryption {
+        channel: channel.clone(),
+    })
+    .await;
+    alice.reach(&channel, EncryptionState::KeyChanged).await;
+    let told = |m: &MessageView| matches!(&m.system, Some(SystemNotice::KeyChanged { user }) if *user == bob.id());
+    alice.sees(&channel, told).await;
+    let security = alice.channel(&channel).await.security;
+    assert_eq!(security.trust, Trust::KeyChanged);
+    // The alert of the new key is alone: no friendly renewal next to it.
+    assert!(!security.renewal_offered);
+    let Some(SendBlock::KeyChanged { changes }) = security.block else {
+        panic!("{:?}", security.block)
+    };
+    for seen in [Privacy::Encrypted, Privacy::Clear] {
+        assert_eq!(
+            alice
+                .send_seen(&channel, "secret", vec![], vec![], seen)
+                .await,
+            Err(ErrorCode::SendBlocked)
+        );
+    }
+    // The old key names nothing any more.
+    assert_eq!(
+        alice.run(verify(number.key.clone())).await.unwrap_err(),
+        ErrorCode::Conflict
+    );
+    let confirm = |key| Command::ConfirmKeyChange {
+        channel: channel.clone(),
+        user: user.clone(),
+        key,
+    };
+    assert_eq!(
+        alice.run(confirm(number.key)).await.unwrap_err(),
+        ErrorCode::Conflict
+    );
+    alice.ok(confirm(changes[0].key.clone())).await;
+    let security = alice.channel(&channel).await.security;
+    assert_eq!(security.trust, Trust::Unverified);
+    assert_eq!(security.block, Some(SendBlock::NeedsRekey));
+    alice
+        .ok(Command::AcceptOffer {
+            channel: channel.clone(),
+        })
+        .await;
+    alice.reach(&channel, EncryptionState::Encrypted).await;
+    alice.send(&channel, "once again").await;
+    bob.reads(&channel, "once again").await;
+}
+
+#[tokio::test]
+async fn a_failed_message_can_be_sent_again_or_given_up() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    let failed = |m: &MessageView| matches!(m.delivery, Delivery::Failed { .. });
+    let refuse = || mock.fail_next("POST /channels/{target}/messages", Fault::Status(403));
+
+    refuse();
+    alice.send(&channel, "one").await;
+    let message = alice.sees(&channel, failed).await;
+    alice
+        .ok(Command::RetryMessage {
+            message: message.id,
+            expected_privacy: Privacy::Encrypted,
+        })
+        .await;
+    let one = bob.reads(&channel, "one").await;
+
+    refuse();
+    alice.send(&channel, "two").await;
+    let message = alice.sees(&channel, failed).await;
+    alice
+        .ok(Command::DiscardMessage {
+            message: message.id,
+        })
+        .await;
+    assert_eq!(alice.page(&channel).await.messages.len(), 3);
+
+    // A reaction that failed shows on its message, and can be taken back.
+    refuse();
+    bob.ok(Command::SetReaction {
+        message: one.id.clone(),
+        emoji: ReactionEmoji::Unicode("👍".into()),
+        on: true,
+        expected_privacy: Privacy::Encrypted,
+    })
+    .await;
+    let message = bob.sees(&channel, failed).await;
+    assert_eq!((&message.id, message.reactions.len()), (&one.id, 1));
+    bob.ok(Command::DiscardMessage {
+        message: message.id,
+    })
+    .await;
+    let message = bob.reads(&channel, "one").await;
+    assert!(message.reactions.is_empty());
+
+    // The answer is lost: the message exists once.
+    mock.fail_next("POST /channels/{target}/messages", Fault::LostAnswer);
+    alice.send(&channel, "three").await;
+    bob.reads(&channel, "three").await;
+    alice.reads(&channel, "three").await;
+    let page = bob.page(&channel).await.messages;
+    assert_eq!(page.iter().filter(|m| m.content == "three").count(), 1);
+}
+
+/// The other person keeps the keys of old messages only for a few turns.
+#[tokio::test]
+async fn a_message_sent_again_much_later_is_readable() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    mock.fail_next("POST /channels/{target}/messages", Fault::Status(403));
+    alice.send(&channel, "delayed").await;
+    let failed = |m: &MessageView| matches!(m.delivery, Delivery::Failed { .. });
+    let message = alice.sees(&channel, failed).await;
+    for turn in 0..7 {
+        let (a, b) = (format!("a{turn}"), format!("b{turn}"));
+        alice.send(&channel, &a).await;
+        bob.reads(&channel, &a).await;
+        bob.send(&channel, &b).await;
+        alice.reads(&channel, &b).await;
+    }
+    alice
+        .ok(Command::RetryMessage {
+            message: message.id,
+            expected_privacy: Privacy::Encrypted,
+        })
+        .await;
+    bob.reads(&channel, "delayed").await;
+    alice.reads(&channel, "delayed").await;
+    alice.send(&channel, "then").await;
+    bob.reads(&channel, "then").await;
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn a_timer_erases_the_message_on_both_sides() {
+    let (_mock, alice, mut bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    alice
+        .ok(Command::SetTimer {
+            channel: channel.clone(),
+            seconds: Some(4),
+        })
+        .await;
+    let changed = |m: &MessageView| matches!(m.system, Some(SystemNotice::TimerChanged { .. }));
+    bob.sees(&channel, changed).await;
+    alice.send(&channel, "short-lived").await;
+    let message = bob.reads(&channel, "short-lived").await;
+    assert!(message.expires_at.is_some());
+    let removed = |event: &Event| matches!(event, Event::MessageRemoved { message: name, .. } if *name == message.id);
+    until(&mut bob.events, removed).await;
+    bob.restart().await;
+    let page = bob.page(&channel).await.messages;
+    assert!(
+        page.iter()
+            .all(|m| m.content.is_empty() && m.id != message.id)
+    );
+}
+
+#[tokio::test]
+async fn i7_the_lock_forgets_the_conversations() {
+    let (_mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    alice.send(&channel, "SEALION-1").await;
+    alice.reads(&channel, "SEALION-1").await;
+    alice.ok(Command::Lock).await;
+    assert_eq!(phase(&alice.program), Phase::Locked);
+    let fetch = Command::FetchMessages {
+        channel,
+        anchor: PageAnchor::Latest,
+    };
+    assert_eq!(alice.run(fetch).await.unwrap_err(), ErrorCode::Locked);
+}
+
+#[tokio::test]
+async fn three_people_encrypt_a_group() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let users = ["alice", "bob", "carole", "david"].map(|name| mock.create_user(name));
+    for a in 0..4 {
+        for b in a + 1..4 {
+            mock.befriend(&users[a], &users[b]);
+        }
+    }
+    let (alice, bob, carole) = tokio::join!(
+        Person::new(&mock, &users[0]),
+        Person::new(&mock, &users[1]),
+        Person::new(&mock, &users[2])
+    );
+    let create = Command::CreateGroup {
+        name: "Kayak".into(),
+        members: vec![bob.id(), carole.id()],
+    };
+    let Reply::Channel(group) = alice.ok(create).await else {
+        panic!("another reply")
+    };
+    let group = group.id;
+    let people = [&alice, &bob, &carole];
+    let offer = || Command::OfferEncryption {
+        channel: group.clone(),
+    };
+    alice.ok(offer()).await;
+    alice.reach(&group, EncryptionState::OfferSent).await;
+    let missing = alice.channel(&group).await.security.missing_members;
+    assert_eq!(missing.len(), 2);
+    bob.ok(offer()).await;
+    carole.ok(offer()).await;
+    let confirm = async |person: &Person| {
+        let security = person.channel(&group).await.security;
+        let Some(SendBlock::NewMembers { list, .. }) = security.block else {
+            panic!("{security:?}")
+        };
+        let channel = group.clone();
+        person.ok(Command::ConfirmMembers { channel, list }).await;
+    };
+    for person in people {
+        person.reach(&group, EncryptionState::Encrypted).await;
+        confirm(person).await;
+    }
+    for (index, person) in people.iter().enumerate() {
+        let text = format!("MARKER-{index}");
+        person.send(&group, &text).await;
+        for other in people {
+            other.reads(&group, &text).await;
+        }
+    }
+    assert!(!mock.has_received(b"MARKER"));
+
+    // A new member stops the group until everybody confirms (I5).
+    alice
+        .ok(Command::AddGroupMember {
+            channel: group.clone(),
+            user: UserId::new(&users[3].id).unwrap(),
+        })
+        .await;
+    for person in people {
+        for _ in 0..200 {
+            if person.channel(&group).await.security.block.is_some() {
+                break;
+            }
+            pause().await;
+        }
+        assert_eq!(
+            person.send_with(&group, "x", vec![], vec![]).await,
+            Err(ErrorCode::SendBlocked)
+        );
+    }
+    let david = Person::new(&mock, &users[3]).await;
+    david.ok(offer()).await;
+    let people = [&alice, &bob, &carole, &david];
+    // Everybody has the offer of David before the confirmation.
+    for person in people {
+        person.reach(&group, EncryptionState::Encrypted).await;
+        for _ in 0..200 {
+            let security = person.channel(&group).await.security;
+            let block = security.block;
+            if security.missing_members.is_empty()
+                && matches!(block, Some(SendBlock::NewMembers { .. }))
+            {
+                break;
+            }
+            pause().await;
+        }
+        confirm(person).await;
+    }
+    for (index, person) in people.iter().enumerate() {
+        let text = format!("MARKER-four-of-us-{index}");
+        person.send(&group, &text).await;
+        for other in people {
+            other.reads(&group, &text).await;
+        }
+    }
+
+    // Carole leaves. The next messages use keys that she never had.
+    let close = Command::CloseChannel {
+        channel: group.clone(),
+    };
+    carole.ok(close).await;
+    let people = [&alice, &bob, &david];
+    for person in people {
+        for _ in 0..200 {
+            if person.channel(&group).await.recipients.len() == 3 {
+                break;
+            }
+            pause().await;
+        }
+    }
+    for (index, person) in people.iter().enumerate() {
+        let text = format!("MARKER-without-her-{index}");
+        person.send(&group, &text).await;
+        for other in people {
+            other.reads(&group, &text).await;
+        }
+    }
+    assert!(!mock.has_received(b"MARKER"));
+    mock.assert_no_violation();
+}
+
+async fn file(person: &Person, reply: Reply) -> (Bytes, Option<String>) {
+    let (media, fingerprint) = match reply {
+        Reply::File { media, .. } => (media, None),
+        Reply::LinkPackage {
+            media, fingerprint, ..
+        } => (media, Some(fingerprint)),
+        other => panic!("{other:?}"),
+    };
+    let found = person.program.media(media).await.unwrap();
+    (found.bytes, fingerprint)
+}
+
+#[tokio::test]
+async fn a_second_device_reads_and_writes_after_the_link() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    alice.send(&channel, "before the link").await;
+    bob.reads(&channel, "before the link").await;
+
+    let laptop = Person::new(&mock, &alice.user).await;
+    laptop.ok(Command::ListDevices).await;
+    let Reply::LinkRecipient(recipient) = laptop.ok(Command::BeginDeviceLink).await else {
+        panic!("another reply")
+    };
+    let made = alice.ok(Command::CreateLinkPackage { recipient }).await;
+    let (package, shown) = file(&alice, made).await;
+    let package = laptop.upload("link.age", &package).await;
+    let inspect = Command::InspectLinkPackage {
+        package: package.clone(),
+    };
+    let Reply::LinkFingerprint(fingerprint) = laptop.ok(inspect).await else {
+        panic!("another reply")
+    };
+    assert_eq!(Some(&fingerprint), shown.as_ref());
+    let finish = |fingerprint: String| Command::FinishDeviceLink {
+        package: package.clone(),
+        fingerprint,
+    };
+    assert_eq!(
+        laptop.run(finish("0".repeat(30))).await.unwrap_err(),
+        ErrorCode::Conflict
+    );
+    laptop.ok(finish(fingerprint)).await;
+    laptop.reads(&channel, "before the link").await;
+
+    // Bob learns the new device from an offer, and accepts it.
+    laptop
+        .ok(Command::RenewSession {
+            channel: channel.clone(),
+        })
+        .await;
+    for _ in 0..200 {
+        if bob.channel(&channel).await.security.renewal_offered {
+            break;
+        }
+        pause().await;
+    }
+    bob.ok(Command::AcceptOffer {
+        channel: channel.clone(),
+    })
+    .await;
+    laptop.reach(&channel, EncryptionState::Encrypted).await;
+    bob.send(&channel, "for both").await;
+    laptop.reads(&channel, "for both").await;
+    alice.reads(&channel, "for both").await;
+    laptop.send(&channel, "from the laptop").await;
+    bob.reads(&channel, "from the laptop").await;
+    alice.reads(&channel, "from the laptop").await;
+
+    // The portable is stolen: Bob is told, and nothing leaves before his decision.
+    let Reply::Devices(devices) = alice.ok(Command::ListDevices).await else {
+        panic!("another reply")
+    };
+    assert_eq!(devices.len(), 2);
+    let other = devices.into_iter().find(|device| !device.current).unwrap();
+    alice
+        .ok(Command::RevokeDevice {
+            device: other.id,
+            stolen: true,
+        })
+        .await;
+    alice.reach(&channel, EncryptionState::NeedsRekey).await;
+    alice
+        .ok(Command::RenewSession {
+            channel: channel.clone(),
+        })
+        .await;
+    bob.reach(&channel, EncryptionState::KeyChanged).await;
+}
+
+#[tokio::test]
+async fn a_backup_gives_the_history_back() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    alice.send(&channel, "to keep").await;
+    bob.reads(&channel, "to keep").await;
+    let passphrase = || secret("bruyère-canot-lanterne-mardi-sifflet");
+    let export = |passphrase| Command::ExportBackup { passphrase };
+    assert_eq!(
+        bob.run(export(secret("short"))).await.unwrap_err(),
+        ErrorCode::WeakPassphrase
+    );
+    let made = bob.ok(export(passphrase())).await;
+    let (backup, _) = file(&bob, made).await;
+    bob.program.sessions().shut_down().await;
+
+    let bob = Person::new(&mock, &bob.user).await;
+    bob.ok(Command::ListDevices).await;
+    let name = bob.upload("backup.age", &backup).await;
+    let inspect = |passphrase| Command::InspectBackup {
+        file: name.clone(),
+        passphrase,
+    };
+    assert_eq!(
+        bob.run(inspect(secret("another long passphrase")))
+            .await
+            .unwrap_err(),
+        ErrorCode::WrongPassphrase
+    );
+    let Reply::Backup(summary) = bob.ok(inspect(passphrase())).await else {
+        panic!("another reply")
+    };
+    assert!(summary.messages >= 1);
+    bob.ok(Command::ImportBackup {
+        file: name.clone(),
+        passphrase: passphrase(),
+        keep_devices: false,
+    })
+    .await;
+    bob.reads(&channel, "to keep").await;
+    // The sessions are never in a backup: a new exchange is necessary (I8).
+    assert_eq!(bob.state(&channel).await, EncryptionState::NeedsRekey);
+    bob.ok(Command::RenewSession {
+        channel: channel.clone(),
+    })
+    .await;
+    for _ in 0..200 {
+        if alice.channel(&channel).await.security.renewal_offered {
+            break;
+        }
+        pause().await;
+    }
+    // The key is the same, so nothing blocks Alice.
+    alice
+        .ok(Command::AcceptOffer {
+            channel: channel.clone(),
+        })
+        .await;
+    bob.reach(&channel, EncryptionState::Encrypted).await;
+    alice.send(&channel, "welcome back").await;
+    bob.reads(&channel, "welcome back").await;
+}
+
+#[tokio::test]
+async fn an_edit_that_the_instance_refuses_is_visible_and_can_be_given_up() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    alice.send(&channel, "midi").await;
+    let message = alice.reads(&channel, "midi").await;
+    bob.reads(&channel, "midi").await;
+    mock.fail_next(
+        "PATCH /channels/{target}/messages/{msg}",
+        Fault::Status(403),
+    );
+    let edit = Command::EditMessage {
+        message: message.id.clone(),
+        content: "one in the afternoon".into(),
+        expected_privacy: Privacy::Encrypted,
+    };
+    alice.ok(edit).await;
+    let failed = |m: &MessageView| matches!(m.delivery, Delivery::Failed { .. });
+    let shown = alice.sees(&channel, failed).await;
+    assert_eq!(
+        (&shown.id, shown.content.as_str()),
+        (&message.id, "one in the afternoon")
+    );
+    alice
+        .ok(Command::DiscardMessage { message: shown.id })
+        .await;
+    alice.reads(&channel, "midi").await;
+}
+
+/// The user sees what the report reveals, and nothing else leaves.
+#[tokio::test]
+async fn a_report_reveals_only_what_the_user_saw() {
+    let (mock, alice, bob, channel) = pair().await;
+    agree(&alice, &bob, &channel).await;
+    alice.send(&channel, "MARKER-insult").await;
+    alice.send(&channel, "MARKER-secret").await;
+    bob.reads(&channel, "MARKER-secret").await;
+    let message = bob.reads(&channel, "MARKER-insult").await.id;
+    let prepare = Command::PrepareReport {
+        message: message.clone(),
+    };
+    let Reply::Report(preview) = bob.ok(prepare).await else {
+        panic!("another reply")
+    };
+    assert_eq!(preview.revealed_text.as_deref(), Some("MARKER-insult"));
+    assert!(!mock.has_received(b"MARKER"));
+    let submit = |preview: &tss_ipc::ReportPreview| Command::SubmitReport {
+        message: message.clone(),
+        preview: preview.preview.clone(),
+        reason: "Harassment".into(),
+        comment: String::new(),
+    };
+
+    // The message changes after the preview: the user has to look again.
+    alice
+        .ok(Command::EditMessage {
+            message: alice.reads(&channel, "MARKER-insult").await.id,
+            content: "MARKER-sorry".into(),
+            expected_privacy: Privacy::Encrypted,
+        })
+        .await;
+    bob.reads(&channel, "MARKER-sorry").await;
+    let sent = bob.run(submit(&preview)).await;
+    assert_eq!(sent.unwrap_err(), ErrorCode::Conflict);
+    assert!(!mock.has_received(b"MARKER"));
+
+    let prepare = Command::PrepareReport {
+        message: message.clone(),
+    };
+    let Reply::Report(preview) = bob.ok(prepare).await else {
+        panic!("another reply")
+    };
+    bob.ok(submit(&preview)).await;
+    assert!(mock.has_received(b"MARKER-sorry"));
+    assert!(!mock.has_received(b"MARKER-insult"));
+    assert!(!mock.has_received(b"MARKER-secret"));
+}

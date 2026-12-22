@@ -1,0 +1,2 @@
+[a]: javascript:x
+[a] [b](javascript:alert(1))

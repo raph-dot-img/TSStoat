@@ -1,0 +1,7 @@
+{"type":"Ready","users":[{"_id":"01ARZ3NDEKTSV4RRFFQ69G5F00","username":"u","discriminator":"0001","relationship":"None","online":true},{"_id":"01ARZ3NDEKTSV4RRFFQ69G5F02","username":"u","discriminator":"0001","relationship":"None","online":true}],"servers":[],"channels":[{"channel_type":"DirectMessage","_id":"01ARZ3NDEKTSV4RRFFQ69G5F01","active":true,"recipients":["01ARZ3NDEKTSV4RRFFQ69G5F00","01ARZ3NDEKTSV4RRFFQ69G5F02"]}],"members":[]}
+{"type":"ChannelCreate","channel_type":"Group","_id":"01ARZ3NDEKTSV4RRFFQ69G5F03","name":"g","owner":"01ARZ3NDEKTSV4RRFFQ69G5F02","recipients":["01ARZ3NDEKTSV4RRFFQ69G5F02","01ARZ3NDEKTSV4RRFFQ69G5F00"],"permissions":-1}
+{"type":"Bulk","v":[{"type":"ChannelGroupLeave","id":"01ARZ3NDEKTSV4RRFFQ69G5F03","user":"01ARZ3NDEKTSV4RRFFQ69G5F00"},{"type":"ChannelGroupJoin","id":"01ARZ3NDEKTSV4RRFFQ69G5F03","user":"01ARZ3NDEKTSV4RRFFQ69G5F01"}]}
+{"type":"ChannelUpdate","id":"01ARZ3NDEKTSV4RRFFQ69G5F03","data":{"owner":"01ARZ3NDEKTSV4RRFFQ69G5F00"},"clear":["Description"]}
+{"type":"UserRelationship","id":"01ARZ3NDEKTSV4RRFFQ69G5F00","user":{"_id":"01ARZ3NDEKTSV4RRFFQ69G5F02","username":"u","discriminator":"0001","relationship":"None","online":true}}
+{"type":"UserUpdate","id":"01ARZ3NDEKTSV4RRFFQ69G5F02","data":{"online":false},"clear":["StatusText"]}
+{"type":"UserPlatformWipe","user_id":"01ARZ3NDEKTSV4RRFFQ69G5F02","flags":-1}

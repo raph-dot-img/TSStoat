@@ -1,0 +1,60 @@
+[package]
+name = "tss-crypto-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+secrecy = "0.10"
+tss-crypto = { path = ".." }
+
+[[bin]]
+name = "envelope"
+path = "fuzz_targets/envelope.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "identity"
+path = "fuzz_targets/identity.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "backup"
+path = "fuzz_targets/backup.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "passphrase_file"
+path = "fuzz_targets/passphrase_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_package"
+path = "fuzz_targets/link_package.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "receive"
+path = "fuzz_targets/receive.rs"
+test = false
+doc = false
+bench = false
+
+# This crate needs a nightly compiler, so it is not in the main workspace.
+[workspace]
+

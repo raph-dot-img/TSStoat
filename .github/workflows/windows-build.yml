@@ -1,0 +1,63 @@
+# Builds the Windows program to try it before a release. It publishes nothing: the
+# result goes into a draft release, which only people who can write here can see.
+# An artifact of the run would use the limited storage of the account.
+#
+# It does not run at each push, to save the minutes of GitHub Actions. It runs when
+# this file changes on `develop`, or by hand once this file is on the default branch.
+name: Windows build
+
+on:
+  push:
+    branches: [develop]
+    paths: [.github/workflows/windows-build.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: windows-build
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    # To write the draft. Only the two steps that need the token receive it: the
+    # build runs code of the dependencies, and never sees it.
+    permissions:
+      contents: write
+    env:
+      DRAFT: windows-build-${{ github.run_number }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # First, because a refusal must not cost a whole build.
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$DRAFT" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "Windows test build" \
+            --notes "Test build of $GITHUB_SHA. Not signed. Do not publish."
+      - run: choco install protoc nasm --yes
+      - run: cargo xtask dist
+      - name: Start the program
+        run: |
+          program=$(echo target/dist/tsstoat-*.exe)
+          "$program" version
+          "$program" doctor
+      - name: Write SHA512SUMS
+        run: cd target/dist && sha512sum --text tsstoat-*.exe | tee SHA512SUMS
+      - name: Put the files into the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$DRAFT" target/dist/tsstoat-*.exe target/dist/SHA512SUMS

@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install --yes clang libclang-dev cmake protobuf-compiler libsodium-dev golang-go
+      - run: cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
+      - run: cargo xtask tools
+      # Google Chrome is on the image. The browser tests need its path.
+      - run: echo "TSS_CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - run: cargo xtask verify
+
+  # BoringSSL makes cross-compilation fragile, so each target builds natively.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # No Chromium for ARM on the image of GitHub, and none outside a snap on
+          # Ubuntu. The image of the release has the package of Debian.
+          - os: ubuntu-24.04-arm
+            image: rust:1.98.1-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e
+            setup: apt-get update && apt-get install --yes chromium clang libclang-dev cmake protobuf-compiler
+          - os: macos-15
+            setup: brew install protobuf
+          # Homebrew compiles protobuf for this target, which takes more than 25 minutes.
+          # This is the official program.
+          - os: macos-15-intel
+            setup: |
+              curl --fail --silent --show-error --location --output "$RUNNER_TEMP/protoc.zip" https://github.com/protocolbuffers/protobuf/releases/download/v33.2/protoc-33.2-osx-x86_64.zip
+              echo "dba51cfcc85076d56e7de01a647865c5a7f995c3dce427d5215b53e50b7be43f  $RUNNER_TEMP/protoc.zip" | shasum -a 256 -c
+              unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
+              echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+              # This machine is slow, and the browser tests compete for its processor.
+              echo "RUST_TEST_THREADS=2" >> "$GITHUB_ENV"
+          - os: windows-2025
+            setup: choco install protoc nasm --yes
+    runs-on: ${{ matrix.os }}
+    # Without an image, the job runs on the machine itself.
+    container:
+      image: ${{ matrix.image }}
+      # Chromium needs more shared memory than a container has.
+      options: --shm-size=1g
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ${{ matrix.setup }}
+      - run: cargo xtask ui --release
+      - run: cargo test --locked --no-fail-fast
+      - run: cargo build --locked --release --package tsstoat

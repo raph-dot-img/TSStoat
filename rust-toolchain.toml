@@ -1,0 +1,7 @@
+# Must be >= the `rust-version` of the pinned libsignal tag (v0.110.0: 1.93.1).
+# 1.98.1 is the exact toolchain that libsignal v0.110.0 is tested with upstream.
+[toolchain]
+channel = "1.98.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-unknown"]

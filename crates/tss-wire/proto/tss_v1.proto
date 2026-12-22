@@ -1,0 +1,200 @@
+// Wire formats of TSStoat, version 1. docs/PROTOCOL.md explains them.
+//
+// Decoding is strict. A message is refused if encoding the decoded value again
+// does not give the same bytes: unknown fields, repeated scalar fields, default
+// values written explicitly and fields out of order are all errors.
+syntax = "proto3";
+
+package tss.v1;
+
+// ---- Envelope: what the server sees -----------------------------------------
+
+message Envelope {
+  oneof body {
+    SignedOffer offer = 1;
+    Sealed acceptance = 2;
+    Sealed direct = 3;
+    Sealed group = 4;
+  }
+}
+
+message Sealed {
+  uint32 sender_device = 1;
+  // Only in an acceptance.
+  bytes offer_id = 2;
+  repeated DeviceCiphertext pairwise = 3;
+  // SenderKeyMessage. Only in a group message.
+  bytes group_ciphertext = 4;
+}
+
+message DeviceCiphertext {
+  bytes account = 1; // 16 bytes, account address
+  uint32 device = 2;
+  bool prekey = 3; // true: PreKeySignalMessage, false: SignalMessage
+  bytes ciphertext = 4;
+}
+
+// ---- Identity ---------------------------------------------------------------
+
+message SignedIdentity {
+  bytes document = 1; // IdentityDocument
+  string signature = 2; // text of a .minisig2 file
+  bytes minisign_key = 3; // same value as in the document
+}
+
+message IdentityDocument {
+  string instance = 1;
+  string user_id = 2;
+  bytes signal_identity = 3; // 33 bytes
+  bytes minisign_key = 4; // 42 bytes: "SL", key id, key
+  bytes minisign_key_signature = 5; // 64 bytes, by signal_identity
+  repeated Device devices = 6;
+  uint64 counter = 7;
+  uint64 created_ms = 8;
+}
+
+message Device {
+  uint32 device_id = 1;
+  uint32 registration_id = 2;
+  uint64 added_ms = 3;
+}
+
+// ---- Offer ------------------------------------------------------------------
+
+message SignedOffer {
+  bytes offer = 1; // Offer
+  bytes signature = 2; // 64 bytes, by the libsignal identity key
+  SignedIdentity identity = 3; // outside of the offer: check it first
+}
+
+message Offer {
+  bytes offer_id = 1; // 16 random bytes
+  string instance = 2;
+  string channel_id = 3;
+  // Empty for a group offer.
+  string recipient_id = 4;
+  uint64 created_ms = 5;
+  uint64 expires_ms = 6;
+  uint32 device_id = 7;
+  SignedPreKey signed_prekey = 8;
+  repeated ReservedPreKeys reserved = 9;
+  // Only in a group offer.
+  KyberPreKey last_resort = 10;
+}
+
+message SignedPreKey {
+  uint32 id = 1;
+  bytes public_key = 2; // 33 bytes
+  bytes signature = 3; // 64 bytes
+}
+
+message KyberPreKey {
+  uint32 id = 1;
+  bytes public_key = 2; // 1569 bytes
+  bytes signature = 3; // 64 bytes
+}
+
+message ReservedPreKeys {
+  string user_id = 1;
+  uint32 device_id = 2; // 0: the first device of that account that accepts
+  uint32 prekey_id = 3;
+  bytes prekey = 4; // 33 bytes
+  KyberPreKey kyber = 5;
+}
+
+// ---- Content: what only the recipients see ----------------------------------
+
+message Content {
+  uint32 version = 1;
+  bytes logical_id = 2; // 16 random bytes
+  string instance = 3;
+  string channel_id = 4;
+  string sender_id = 5;
+  uint32 sender_device = 6;
+  uint64 sent_ms = 7;
+  bytes reply_to = 8; // logical ID, or empty
+  uint32 timer_s = 9; // 0: no disappearing timer
+  repeated Attachment attachments = 10;
+  SignedIdentity identity_update = 11;
+  // Counter of the sender's current identity document.
+  uint64 identity_counter = 12;
+  // Counter of the recipient's document that the sender has. 0 in the group
+  // ciphertext, which has many recipients.
+  uint64 known_counter = 13;
+  // 32 bytes in the group ciphertext, else empty.
+  bytes roster_hash = 14;
+  oneof body {
+    Text text = 15;
+    Edit edit = 16;
+    Reaction reaction = 17;
+    Reaction reaction_removal = 18;
+    GroupKey group_key = 19;
+    TimerChange timer_change = 20;
+    EndEncryption end_encryption = 21;
+    Acceptance acceptance = 22;
+  }
+}
+
+message Text {
+  string body = 1;
+}
+
+message Edit {
+  bytes target = 1;
+  string body = 2;
+}
+
+message Reaction {
+  bytes target = 1;
+  string emoji = 2;
+}
+
+message GroupKey {
+  bytes distribution = 1; // SenderKeyDistributionMessage
+}
+
+message TimerChange {
+  uint32 timer_s = 1;
+}
+
+message EndEncryption {
+  bool confirm = 1; // false: request, true: confirmation
+}
+
+message Acceptance {
+  bytes offer_id = 1;
+  bytes offer_hash = 2; // SHA-256 of the encoded SignedOffer
+}
+
+message Attachment {
+  string remote_name = 1; // random name used on the server
+  string name = 2;
+  string media_type = 3;
+  string age_identity = 4;
+  bytes ciphertext_sha256 = 5;
+  uint64 ciphertext_size = 6;
+  uint64 plaintext_size = 7;
+}
+
+// ---- Files that never pass through Stoat ------------------------------------
+
+// Plaintext of a backup file or of a device link package, once age has opened
+// it. The signature context makes the difference.
+message SignedArchive {
+  bytes payload = 1; // AccountArchive
+  string signature = 2;
+  bytes minisign_key = 3; // same value as in the identity document
+}
+
+message AccountArchive {
+  uint32 version = 1;
+  uint64 created_ms = 2;
+  bytes signal_identity_pair = 3;
+  bytes minisign_secret = 4;
+  SignedIdentity identity = 5;
+  // Written by tss-core: contacts, settings, history.
+  bytes app_data = 6;
+  // Only in a device link.
+  uint32 new_device_id = 7;
+  bytes link_offer = 8; // SignedOffer of the old device
+}

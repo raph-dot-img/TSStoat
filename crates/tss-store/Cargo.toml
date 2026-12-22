@@ -1,0 +1,29 @@
+[package]
+name = "tss-store"
+description = "Encrypted vault and local database of TSStoat."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bip39 = { version = "3", default-features = false, features = ["std", "french"] }
+chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
+getrandom.workspace = true
+hkdf = "0.13"
+hmac = "0.13"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"] }
+secrecy.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tss-crypto.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

@@ -1,0 +1,27 @@
+[package]
+name = "tss-stoat-fuzz"
+license = "AGPL-3.0-only"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Not a member of the main workspace: `cargo xtask verify` does not need the
+# fuzzing runtime.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+tss-stoat = { path = "..", features = ["fuzzing"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[[bin]]
+name = "stoat_events"
+path = "fuzz_targets/stoat_events.rs"
+test = false
+doc = false
+bench = false
