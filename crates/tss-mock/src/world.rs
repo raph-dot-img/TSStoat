@@ -81,6 +81,8 @@ pub(crate) struct Account {
     pub(crate) recovery: Vec<String>,
     pub(crate) settings: Map<String, Value>,
     pub(crate) policy_accepted: bool,
+    /// `false` before the end of the sign-up.
+    pub(crate) named: bool,
 }
 
 pub(crate) struct Session {
@@ -282,6 +284,7 @@ impl World {
                 recovery: Vec::new(),
                 settings: Map::new(),
                 policy_accepted: true,
+                named: true,
             },
         );
         self.users.insert(

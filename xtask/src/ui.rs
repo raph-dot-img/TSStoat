@@ -22,7 +22,8 @@ const FORBIDDEN_IN_JS: [&str; 8] = [
 ];
 
 /// `release` optimises for size. Both forms put the files in `target/ui`.
-pub fn build(release: bool) -> Result<()> {
+/// `variables` are added to the environment of the compiler.
+pub fn build(release: bool, variables: &[(&str, String)]) -> Result<()> {
     let target_dir = target_dir();
     let profile = if release { "ui" } else { "dev" };
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -37,6 +38,7 @@ pub fn build(release: bool) -> Result<()> {
             "tss-ui",
         ])
         .args(["--target", TARGET, "--profile", profile])
+        .envs(variables.iter().map(|(name, value)| (name, value)))
         .status()?;
     if !status.success() {
         return Err("tss-ui does not compile".into());
@@ -72,7 +74,7 @@ pub fn build(release: bool) -> Result<()> {
     report_sizes(&dist)
 }
 
-fn target_dir() -> PathBuf {
+pub fn target_dir() -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root().join("target"), PathBuf::from)
 }
 

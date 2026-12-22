@@ -125,6 +125,20 @@ impl MockServer {
         lock(&self.world).session(&user.id, "test").1
     }
 
+    /// The account has not finished the sign-up.
+    pub fn remove_name(&self, user: &TestUser) {
+        if let Some(account) = lock(&self.world).accounts.get_mut(&user.id) {
+            account.named = false;
+        }
+    }
+
+    /// The instance has new terms, and the user did not accept them.
+    pub fn change_policy(&self, user: &TestUser) {
+        if let Some(account) = lock(&self.world).accounts.get_mut(&user.id) {
+            account.policy_accepted = false;
+        }
+    }
+
     pub fn befriend(&self, a: &TestUser, b: &TestUser) {
         lock(&self.world).relate(&a.id, &b.id, ("Friend", "Friend"));
     }

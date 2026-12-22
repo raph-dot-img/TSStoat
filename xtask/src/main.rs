@@ -1,6 +1,7 @@
 //! Build, verification and release tasks. Run with `cargo xtask <task>`.
 #![forbid(unsafe_code)]
 
+mod release;
 mod scan;
 mod tools;
 mod ui;
@@ -16,7 +17,10 @@ usage: cargo xtask <task>
   verify   run every check; the single gate of the project
   tools    build the official age and minisign tools for the tests
   scan     search tracked files for secrets and forbidden markers
-  ui       build the browser interface into target/ui (--release for a small file)";
+  ui       build the browser interface into target/ui (--release for a small file)
+  dist     build the program for this machine into target/dist, as in a release
+  inventory
+           write the licences and the SBOM into target/dist (needs cargo-cyclonedx)";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);
@@ -24,7 +28,9 @@ fn main() -> ExitCode {
         Some("verify") => verify::run(),
         Some("tools") => tools::install(),
         Some("scan") => scan::run().map(|report| println!("{report}")),
-        Some("ui") => ui::build(std::env::args().any(|arg| arg == "--release")),
+        Some("ui") => ui::build(std::env::args().any(|arg| arg == "--release"), &[]),
+        Some("dist") => release::program(),
+        Some("inventory") => release::inventory(),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

@@ -20,7 +20,7 @@ use tss_stoat::{
 
 use crate::views::{self, Views};
 
-type Result<T, E = ApiError> = std::result::Result<T, E>;
+pub(crate) type Result<T, E = ApiError> = std::result::Result<T, E>;
 
 /// Gives a file that the user chose in the interface. It stays available until the order
 /// succeeds, so that a failure does not lose it.
@@ -62,6 +62,8 @@ pub struct Learned {
     pub servers: Vec<(Server, Vec<Channel>)>,
     pub channels: Vec<Channel>,
     pub members: Vec<Member>,
+    /// The user accepted the new terms of the instance.
+    pub policies_accepted: bool,
 }
 
 impl Learned {
@@ -83,10 +85,13 @@ impl Learned {
             }
         }
         state.add_members(self.members.iter().cloned());
+        if self.policies_accepted {
+            state.accept_policies();
+        }
     }
 }
 
-fn failed(error: Error) -> ApiError {
+pub(crate) fn failed(error: Error) -> ApiError {
     views::error(&error)
 }
 
@@ -94,11 +99,11 @@ fn bad_request<T>(_: T) -> ApiError {
     ErrorCode::BadRequest.into()
 }
 
-fn stoat(id: &impl std::fmt::Display) -> Result<Id> {
+pub(crate) fn stoat(id: &impl std::fmt::Display) -> Result<Id> {
     Id::parse(id.to_string()).map_err(bad_request)
 }
 
-fn stoat_all<T: std::fmt::Display>(ids: &[T]) -> Result<Vec<Id>> {
+pub(crate) fn stoat_all<T: std::fmt::Display>(ids: &[T]) -> Result<Vec<Id>> {
     ids.iter().map(stoat).collect()
 }
 
@@ -171,12 +176,12 @@ impl Orders<'_> {
             | Command::DeleteInvite { .. }
             | Command::PreviewInvite { .. }
             | Command::JoinInvite { .. } => self.invites(command).await,
-            _ => Err(ErrorCode::Unsupported.into()),
+            other => self.administration(other).await,
         }
     }
 
     /// Publishes a file of the user and gives its identifier.
-    async fn publish(
+    pub(crate) async fn publish(
         &self,
         change: &Change<ipc::UploadId>,
         tag: FileTag,

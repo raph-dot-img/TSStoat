@@ -12,5 +12,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+serde_json.workspace = true
 # Must be the same version as `wasm-bindgen` in Cargo.lock.
 wasm-bindgen-cli-support = "0.2.130"

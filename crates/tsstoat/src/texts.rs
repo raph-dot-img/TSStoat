@@ -7,6 +7,19 @@ pub struct Texts {
     pub cannot_open: &'static str,
     pub stop: &'static str,
     pub stopping: &'static str,
+    /// Before the address that the search for a new version contacts.
+    pub contacting: &'static str,
+    pub latest: &'static str,
+    pub available: &'static str,
+    /// Before the path of the program.
+    pub replace: &'static str,
+    /// The only answer that replaces the program, and the sentence that asks for it.
+    pub yes: &'static str,
+    pub type_yes: &'static str,
+    pub no_terminal: &'static str,
+    pub unchanged: &'static str,
+    /// Before the path of the previous program.
+    pub installed: &'static str,
 }
 
 const FRENCH: Texts = Texts {
@@ -16,6 +29,15 @@ const FRENCH: Texts = Texts {
     cannot_open: "Le navigateur ne s'ouvre pas. Relance avec --no-open pour avoir l'adresse.",
     stop: "Appuie sur Ctrl+C pour arrêter.",
     stopping: "Arrêt de TSStoat…",
+    contacting: "Connexion à",
+    latest: "Tu as la dernière version :",
+    available: "Nouvelle version, avec une signature valide :",
+    replace: "Programme à remplacer :",
+    yes: "oui",
+    type_yes: "Écris « oui » pour le remplacer : ",
+    no_terminal: "Lance cette commande dans un terminal pour installer la nouvelle version.",
+    unchanged: "Rien n'a changé.",
+    installed: "La nouvelle version est installée. L'ancien programme est ici :",
 };
 
 const ENGLISH: Texts = Texts {
@@ -25,6 +47,15 @@ const ENGLISH: Texts = Texts {
     cannot_open: "The browser does not open. Start again with --no-open to get the address.",
     stop: "Press Ctrl+C to stop.",
     stopping: "TSStoat stops…",
+    contacting: "Contacting",
+    latest: "You have the latest version:",
+    available: "New version, with a valid signature:",
+    replace: "Program to replace:",
+    yes: "yes",
+    type_yes: "Type \"yes\" to replace it: ",
+    no_terminal: "Run this command in a terminal to install the new version.",
+    unchanged: "Nothing changed.",
+    installed: "The new version is installed. The previous program is here:",
 };
 
 /// Language of the terminal. The interface has its own setting.

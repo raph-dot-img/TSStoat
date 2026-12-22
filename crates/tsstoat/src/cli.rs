@@ -3,7 +3,14 @@
 
 pub const USAGE: &str = "\
 usage: tsstoat [--no-open] [--profile <name>]
+       tsstoat verify-release <file>
+       tsstoat update check
+       tsstoat doctor
        tsstoat version
+
+  verify-release     check a published file, or all the files of SHA256SUMS
+  update check       look for a new version, and ask before it replaces anything
+  doctor             check this system; changes nothing and stays offline
 
   --no-open          show the address of the interface, do not open a browser
   --profile <name>   use another profile (a-z, 0-9, - and _; default: default)";
@@ -26,6 +33,10 @@ impl Default for Options {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Run(Options),
+    /// Path of the file.
+    VerifyRelease(String),
+    UpdateCheck,
+    Doctor,
     Version,
     Help,
 }
@@ -38,6 +49,16 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
     let single = match arguments.peek().map(String::as_str) {
         Some("version" | "--version") => Some(Action::Version),
         Some("help" | "--help" | "-h") => Some(Action::Help),
+        Some("doctor") => Some(Action::Doctor),
+        Some("update") => {
+            arguments.next();
+            arguments.peek().filter(|word| *word == "check")?;
+            Some(Action::UpdateCheck)
+        }
+        Some("verify-release") => {
+            arguments.next();
+            Some(Action::VerifyRelease(arguments.peek()?.clone()))
+        }
         _ => None,
     };
     if single.is_some() {
@@ -90,6 +111,12 @@ mod tests {
         assert_eq!(read("--profile=work"), run(true, "work"));
         assert_eq!(read("version"), Some(Action::Version));
         assert_eq!(read("--help"), Some(Action::Help));
+        assert_eq!(read("doctor"), Some(Action::Doctor));
+        assert_eq!(read("update check"), Some(Action::UpdateCheck));
+        assert_eq!(
+            read("verify-release SHA256SUMS"),
+            Some(Action::VerifyRelease("SHA256SUMS".to_owned()))
+        );
     }
 
     #[test]
@@ -101,6 +128,11 @@ mod tests {
             "--host 0.0.0.0",
             "--passphrase x",
             "version now",
+            "update",
+            "update now",
+            "update check now",
+            "verify-release",
+            "verify-release a b",
             "run",
         ] {
             assert_eq!(read(line), None, "{line}");

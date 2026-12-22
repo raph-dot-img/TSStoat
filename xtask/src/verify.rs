@@ -39,7 +39,7 @@ const HEAVY: &[Step] = &[
     // First: `tss-web` embeds the result, and the browser tests use it.
     Step {
         name: "interface build",
-        run: || ui::build(true),
+        run: || ui::build(true, &[]),
     },
     Step {
         name: "clippy",

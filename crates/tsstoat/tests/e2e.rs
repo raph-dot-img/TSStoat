@@ -28,3 +28,19 @@ fn unknown_command_fails() {
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
 }
+
+#[test]
+fn the_test_key_is_not_accepted_by_the_program() {
+    let list = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/release/good/SHA256SUMS"
+    );
+    let output = tsstoat().args(["verify-release", list]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        error.contains("not valid for the release key"),
+        "unexpected error: {error}"
+    );
+}

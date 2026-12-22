@@ -100,6 +100,11 @@ impl StoatState {
         &self.policy_changes
     }
 
+    /// The user accepted the new terms. No event says it.
+    pub fn accept_policies(&mut self) {
+        self.policy_changes.clear();
+    }
+
     pub fn unread(&self, channel: &Id) -> Option<&Unread> {
         self.unreads.get(channel)
     }
@@ -422,6 +427,19 @@ impl StoatState {
             | ServerEvent::WebhookUpdate { .. }
             | ServerEvent::WebhookDelete { .. }
             | ServerEvent::Ignored => {}
+        }
+    }
+
+    /// Reads a frame like the connection does. Only the fuzzing target uses it.
+    #[cfg(feature = "fuzzing")]
+    pub fn read_frame(&mut self, text: &str) {
+        use crate::events::{Frame, parse};
+        for frame in parse(text) {
+            match frame {
+                Frame::Ready(ready) => self.ready(*ready),
+                Frame::Event(event) => self.apply(&event),
+                Frame::Authenticated | Frame::Pong | Frame::Error(_) | Frame::Logout => {}
+            }
         }
     }
 

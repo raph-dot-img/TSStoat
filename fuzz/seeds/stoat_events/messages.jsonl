@@ -1,0 +1,9 @@
+{"type":"Message","_id":"01ARZ3NDEKTSV4RRFFQ69G5F01","channel":"01ARZ3NDEKTSV4RRFFQ69G5F02","author":"01ARZ3NDEKTSV4RRFFQ69G5F03","content":"hi","mentions":["01ARZ3NDEKTSV4RRFFQ69G5F00"],"replies":["01ARZ3NDEKTSV4RRFFQ69G5F01"],"embeds":[{"type":"Text","title":"t"}],"attachments":[]}
+{"type":"MessageUpdate","id":"01ARZ3NDEKTSV4RRFFQ69G5F01","channel":"01ARZ3NDEKTSV4RRFFQ69G5F02","data":{"content":"x"},"clear":[]}
+{"type":"MessageAppend","id":"01ARZ3NDEKTSV4RRFFQ69G5F01","channel":"01ARZ3NDEKTSV4RRFFQ69G5F02","append":{"embeds":[]}}
+{"type":"MessageReact","id":"01ARZ3NDEKTSV4RRFFQ69G5F01","channel_id":"01ARZ3NDEKTSV4RRFFQ69G5F02","user_id":"01ARZ3NDEKTSV4RRFFQ69G5F03","emoji_id":"👍"}
+{"type":"MessageDelete","id":"01ARZ3NDEKTSV4RRFFQ69G5F01","channel":"01ARZ3NDEKTSV4RRFFQ69G5F02"}
+{"type":"BulkMessageDelete","channel":"01ARZ3NDEKTSV4RRFFQ69G5F02","ids":["01ARZ3NDEKTSV4RRFFQ69G5F01"]}
+{"type":"ChannelAck","id":"01ARZ3NDEKTSV4RRFFQ69G5F02","user":"01ARZ3NDEKTSV4RRFFQ69G5F00","message_id":"01ARZ3NDEKTSV4RRFFQ69G5F01"}
+{"type":"Error","data":{"type":"InvalidSession"}}
+{"type":"Logout"}
