@@ -195,7 +195,7 @@ impl Builder {
             }
             Frame::Inlines(kind, inlines) => {
                 let inlines = if matches!(kind, InlineKind::Link(..)) {
-                    inlines
+                    without_links(inlines)
                 } else {
                     expand(inlines)
                 };
@@ -281,6 +281,22 @@ impl Builder {
             _ => Vec::new(),
         }
     }
+}
+
+/// An image or an address inside the text of a link is not a second link: the
+/// user could not know which of the two addresses a click opens.
+fn without_links(inlines: Vec<Inline>) -> Vec<Inline> {
+    let mut out = Vec::with_capacity(inlines.len());
+    for inline in inlines {
+        match inline {
+            Inline::Link(_, label) => out.extend(label),
+            Inline::Emphasis(inner) => out.push(Inline::Emphasis(without_links(inner))),
+            Inline::Strong(inner) => out.push(Inline::Strong(without_links(inner))),
+            Inline::Strike(inner) => out.push(Inline::Strike(without_links(inner))),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Finds mentions, emojis and bare addresses in the text nodes.
@@ -404,6 +420,23 @@ mod tests {
         match parse(source).as_slice() {
             [Block::Paragraph(inlines)] => inlines.clone(),
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_link_holds_no_other_link() {
+        let url = SafeUrl::new("https://a.example").unwrap();
+        for (source, label) in [
+            (
+                "[![b](https://b.example)](https://a.example)",
+                vec![text("b")],
+            ),
+            (
+                "[*https://b.example*](https://a.example)",
+                vec![Inline::Emphasis(vec![text("https://b.example")])],
+            ),
+        ] {
+            assert_eq!(paragraph(source), [Inline::Link(url.clone(), label)]);
         }
     }
 
