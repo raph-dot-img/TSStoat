@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use common::*;
 use tss_ipc::{
-    Command, Connection, ErrorCode, Event, LoginOutcome, MfaMethod, Phase, Reply, Settings,
+    Command, Connection, ErrorCode, Event, LoginOutcome, MfaMethod, Mute, NotificationLevel,
+    NotificationRule, NotificationTarget, Phase, Reply, ServerId, Settings,
 };
 use tss_mock::{Fault, MockServer, Options};
 
@@ -249,4 +250,49 @@ async fn passphrase_commands() {
     run(&program, Command::Unlock { passphrase: new })
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn the_notification_rules_are_shared_with_the_other_clients() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    let bases = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let programs = bases.each_ref().map(|base| program(base.path()));
+    let mut events = programs.each_ref().map(|p| p.sessions().subscribe());
+    for (program, events) in programs.iter().zip(&mut events) {
+        create(program).await;
+        run(program, login(&mock, &user)).await.unwrap();
+        until(events, online).await;
+    }
+    let target = NotificationTarget::Server(ServerId::new("01HZX2N8R7Q8Z3V8T0WJ2M4K5P").unwrap());
+    let rule = NotificationRule {
+        level: Some(NotificationLevel::All),
+        mute: Some(Mute { until: None }),
+    };
+    let command = Command::SetNotificationRule {
+        target: target.clone(),
+        rule,
+    };
+    run(&programs[0], command).await.unwrap();
+    for (program, events) in programs.iter().zip(&mut events) {
+        until(
+            events,
+            |event| matches!(event, Event::NotificationRules(rules) if rules.get(&target) == rule),
+        )
+        .await;
+        let Reply::Snapshot(snapshot) = run(program, Command::Snapshot).await.unwrap() else {
+            panic!("no snapshot");
+        };
+        assert_eq!(snapshot.notifications.get(&target), rule);
+    }
+
+    // They come back after a lock.
+    run(&programs[1], Command::Lock).await.unwrap();
+    unlock(&programs[1]).await;
+    until(
+        &mut events[1],
+        |event| matches!(event, Event::NotificationRules(rules) if rules.get(&target) == rule),
+    )
+    .await;
+    mock.assert_no_violation();
 }

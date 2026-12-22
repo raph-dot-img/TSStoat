@@ -607,3 +607,78 @@ async fn i2_two_people_encrypt_their_conversation_with_clicks() {
     }
     finish(&mock, &[&a, &b]);
 }
+
+/// Chooses an option of a list, found by the text of its label.
+async fn choose(b: &mut Browser, label: &str, option: &str) {
+    let script = format!(
+        "(() => {{
+            const field = [...document.querySelectorAll('dialog .field')].find(f => f.querySelector('span').innerText === {label:?});
+            const list = field?.querySelector('select');
+            const wanted = [...list?.options ?? []].find(o => o.text === {option:?});
+            if (!wanted) return false;
+            list.value = wanted.value;
+            list.dispatchEvent(new Event('change'));
+            return true;
+        }})()"
+    );
+    b.wait(&script).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifications_follow_the_rules() {
+    let mut day = morning().await;
+    let b = &mut day.browser;
+    b.click("Écrire un message").await;
+    write(b, "Bonjour").await;
+    while !day.mock.has_received(b"Bonjour") {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let channel = day.channel();
+    let b = &mut day.browser;
+    // The browser has no screen: it only counts what it would show.
+    b.eval(
+        "window.shown = [];
+        document.hasFocus = () => false;
+        window.Notification = class {
+            static requestPermission() { return Promise.resolve('granted'); }
+            constructor(title, options) { shown.push(title + '|' + (options?.body ?? '')); }
+        }; 0",
+    )
+    .await;
+    b.click("Réglages").await;
+    b.click("Notifications du système").await;
+    b.wait("[...document.querySelectorAll('dialog .toggle')].find(t => t.innerText.includes('Notifications du système')).querySelector('input').checked")
+        .await;
+    b.key("Escape").await;
+    b.wait("!document.querySelector('dialog')").await;
+
+    day.mock.post(&channel, &day.bob.id, "premier");
+    let b = &mut day.browser;
+    read(b, "premier").await;
+    // The name and the text stay out of the system.
+    assert_eq!(b.eval("shown.join()").await, "Nouveau message|");
+
+    b.click("Réglages du salon").await;
+    choose(b, "Silence", "1 heure").await;
+    b.wait("[...document.querySelectorAll('dialog option')].some(o => o.selected && o.text.startsWith(\"Jusqu'au \"))")
+        .await;
+    b.key("Escape").await;
+    b.wait("!document.querySelector('dialog')").await;
+    day.mock.post(&channel, &day.bob.id, "deuxième");
+    let b = &mut day.browser;
+    read(b, "deuxième").await;
+    assert_eq!(b.eval("shown.length").await, 1);
+
+    b.click("Réglages du salon").await;
+    choose(b, "Silence", "Désactivé").await;
+    choose(b, "Me prévenir pour", "Les mentions").await;
+    b.wait("[...document.querySelectorAll('dialog option')].filter(o => o.selected).map(o => o.text).join() === 'Les mentions,Désactivé'")
+        .await;
+    b.key("Escape").await;
+    b.wait("!document.querySelector('dialog')").await;
+    day.mock.post(&channel, &day.bob.id, "troisième");
+    let b = &mut day.browser;
+    read(b, "troisième").await;
+    assert_eq!(b.eval("shown.length").await, 1);
+    finish(&day.mock, &[&day.browser]);
+}

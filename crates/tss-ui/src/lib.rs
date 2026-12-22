@@ -10,6 +10,7 @@ mod gate;
 mod i18n;
 mod manage;
 mod markdown;
+mod notify;
 mod rich;
 mod security;
 mod settings;

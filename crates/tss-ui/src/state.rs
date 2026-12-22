@@ -109,6 +109,7 @@ pub struct Ui {
     pub quoted: RwSignal<HashMap<MessageId, MessageView>>,
     pub has_older: RwSignal<bool>,
     pub has_newer: RwSignal<bool>,
+    pub rules: RwSignal<NotificationRules>,
     pub loading: RwSignal<bool>,
     /// Changes when a picture gets its size and moves the rows.
     pub layout: RwSignal<u32>,
@@ -164,6 +165,7 @@ impl Ui {
             quoted: RwSignal::default(),
             has_older: RwSignal::new(false),
             has_newer: RwSignal::new(false),
+            rules: RwSignal::new(NotificationRules::default()),
             loading: RwSignal::new(false),
             layout: RwSignal::new(0),
             media: StoredValue::default(),
@@ -672,6 +674,7 @@ impl Ui {
         self.servers.set(Vec::new());
         self.channels.set(HashMap::new());
         self.emojis.set(HashMap::new());
+        self.rules.set(NotificationRules::default());
         self.members.set(HashMap::new());
         self.typing.set(HashMap::new());
         self.drafts.set(HashMap::new());
@@ -705,6 +708,7 @@ impl Ui {
                     .map(|c| (c.id.clone(), c))
                     .collect(),
             );
+            self.rules.set(snapshot.notifications);
             self.me.set(Some(snapshot.me));
             if let Route::Channel(id) = self.route.get_untracked() {
                 if self.channel_untracked(&id).is_none() {
@@ -794,6 +798,7 @@ impl Ui {
             }
             Event::Connection(value) => self.connection.set(value),
             Event::Settings(value) => self.settings.set(value),
+            Event::NotificationRules(value) => self.rules.set(value),
             Event::User(user) => self.learn(vec![user]),
             Event::Server(server) => {
                 self.servers
@@ -875,16 +880,21 @@ impl Ui {
             all.get(&message.author)
                 .is_some_and(|u| u.relationship == Relationship::Blocked)
         });
-        let personal = self.channels.with_untracked(|all| {
-            all.get(&message.channel)
-                .is_some_and(|c| c.server.is_none())
-        }) || untrack(|| message.mentions.iter().any(|id| self.is_me(id)));
+        let mentioned = untrack(|| message.mentions.iter().any(|id| self.is_me(id)));
+        let allowed = self.channels.with_untracked(|all| {
+            all.get(&message.channel).is_some_and(|channel| {
+                self.rules.with_untracked(|rules| {
+                    let server = channel.server.as_ref();
+                    rules.allows(&channel.id, server, mentioned, crate::notify::now())
+                })
+            })
+        });
         if !is_new {
             return;
         }
         self.notified_at.set_value(message.created_at);
         let page_hidden = !document().has_focus().unwrap_or(true);
-        if blocked || !personal || !settings.notifications || !page_hidden {
+        if blocked || !allowed || !settings.notifications || !page_hidden {
             return;
         }
         let texts = i18n::texts(settings.locale);

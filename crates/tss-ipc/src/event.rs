@@ -1,3 +1,4 @@
+use crate::notifications::NotificationRules;
 use crate::{id::*, view::*};
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,7 @@ pub enum Event {
     Resync,
     Connection(Connection),
     Settings(Settings),
+    NotificationRules(NotificationRules),
     User(UserView),
     Server(Box<ServerView>),
     ServerRemoved(ServerId),

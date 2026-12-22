@@ -730,15 +730,10 @@ fn delivery(ui: Ui, m: &MessageView) -> AnyView {
     let discard = {
         let id = id.clone();
         move || {
-            let id = id.clone();
-            ui.ask(
-                Command::DiscardMessage {
-                    message: id.clone(),
-                },
-                move |_| {
-                    ui.rows.update(|rows| rows.retain(|r| r.id != id));
-                },
-            );
+            // An event removes the message, or shows it again without its change.
+            ui.act(Command::DiscardMessage {
+                message: id.clone(),
+            });
         }
     };
     match m.delivery.clone() {
@@ -784,7 +779,7 @@ fn delivery(ui: Ui, m: &MessageView) -> AnyView {
                         })
                     })
                 },
-                text_button(Tone::Plain, ui.t(|t| t.delete), discard),
+                text_button(Tone::Plain, ui.t(|t| t.not_send), discard),
             ))
             .into_any(),
     }

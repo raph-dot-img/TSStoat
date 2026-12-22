@@ -1,3 +1,4 @@
+use crate::notifications::{NotificationRule, NotificationTarget};
 use crate::{id::*, secret::SecretInput, view::*};
 use serde::{Deserialize, Serialize};
 
@@ -291,6 +292,12 @@ pub enum Command {
     },
     JoinInvite {
         code: InviteCode,
+    },
+
+    /// The rules are on Stoat: the instance can read them.
+    SetNotificationRule {
+        target: NotificationTarget,
+        rule: NotificationRule,
     },
 
     // Reports.

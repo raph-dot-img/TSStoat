@@ -1,7 +1,7 @@
 //! The account while it is signed in: events of the instance towards the page,
 //! orders of the user towards the instance, and the messages between the two.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
@@ -13,7 +13,7 @@ use tss_ipc::{
 use tss_stoat::events::{Ready, ServerEvent};
 use tss_stoat::gateway::GatewayCommands;
 use tss_stoat::media::Upload;
-use tss_stoat::model::{Channel, FileTag, Message};
+use tss_stoat::model::{Channel, FileTag, Message, UserSettings};
 use tss_stoat::state::StoatState;
 use tss_stoat::{Client, EmojiRef, HumanAction, Id, MessageQuery, Nonce, SearchQuery, Sort, Text};
 use tss_store::Batch;
@@ -23,6 +23,7 @@ use crate::conversation::Privacy;
 use crate::error::outbox_error;
 use crate::exchange::Delivered;
 use crate::media::{MediaBook, MediaSource, sniff};
+use crate::notifications;
 use crate::outbox::{self, Item, OutboxError, Outcome, Status};
 use crate::sealed::{Book, Work};
 use crate::secure::{SealedKind, note_delivery};
@@ -58,6 +59,10 @@ pub(crate) struct Link {
     pub timeline: Timeline,
     /// The encrypted conversations.
     pub sealed: Book,
+    /// Notification rules of the account and their date, as Stoat keeps them.
+    pub notifications: Option<(i64, String)>,
+    /// One change of these rules at a time.
+    pub notifications_turn: Arc<tokio::sync::Mutex<()>>,
     /// The connection came back: tasks that wait try again now.
     pub back: Arc<tokio::sync::Notify>,
     /// The vault is locked or the session is over. Nothing goes to the page.
@@ -76,6 +81,8 @@ impl Link {
             media: Arc::default(),
             timeline: Timeline::default(),
             sealed: Book::default(),
+            notifications: None,
+            notifications_turn: Arc::default(),
             back: Arc::default(),
             closed: false,
         }
@@ -96,6 +103,27 @@ impl Link {
             security: &|channel| self.sealed.security_of(channel),
             now: SystemTime::now(),
         })
+    }
+
+    fn notification_rules(&self) -> ipc::NotificationRules {
+        let text = self.notifications.as_ref().map(|(_, text)| text);
+        text.map(|text| notifications::read(text))
+            .unwrap_or_default()
+    }
+
+    /// Keeps the rules, and tells the page if the update contains them.
+    fn learn_notifications(&mut self, update: &UserSettings) -> Option<Event> {
+        let (date, text) = update.get(notifications::KEY)?;
+        // An answer can arrive after a newer event.
+        if self
+            .notifications
+            .as_ref()
+            .is_some_and(|(known, _)| known > date)
+        {
+            return None;
+        }
+        self.notifications = Some((*date, text.as_str().to_owned()));
+        Some(Event::NotificationRules(self.notification_rules()))
     }
 
     pub fn client(&self) -> Result<Client> {
@@ -179,6 +207,10 @@ impl Link {
         let mut changes = Changes::default();
         changes.events = self.after(event, &mut changes);
         changes.events.extend(gone);
+        if let ServerEvent::UserSettingsUpdate { update } = event {
+            let rules = self.learn_notifications(update);
+            changes.events.extend(rules);
+        }
         changes
     }
 
@@ -520,6 +552,7 @@ impl Live {
         link.state.ready(ready);
         self.emit(&link, [Event::Resync]);
         drop(link);
+        self.spawn(Self::read_notifications, ());
         self.catch_up();
     }
 
@@ -600,11 +633,58 @@ impl Live {
         }
     }
 
+    async fn read_notifications(self, (): ()) {
+        let Ok(client) = self.lock().and_then(|link| link.client()) else {
+            return;
+        };
+        if let Ok(found) = client.fetch_settings(&[notifications::KEY]).await
+            && let Ok(mut link) = self.lock()
+        {
+            let event = link.learn_notifications(&found);
+            self.emit(&link, event);
+        }
+    }
+
+    async fn set_notification_rule(
+        &self,
+        target: &ipc::NotificationTarget,
+        rule: ipc::NotificationRule,
+    ) -> Result<Reply> {
+        let (client, turn) = {
+            let link = self.lock()?;
+            (link.client()?, Arc::clone(&link.notifications_turn))
+        };
+        let _turn = turn.lock().await;
+        // Another client can have changed the rules since the last event.
+        let found = client
+            .fetch_settings(&[notifications::KEY])
+            .await
+            .map_err(failed)?;
+        let (date, old) = match found.get(notifications::KEY) {
+            Some((date, text)) => (*date, Some(text.as_str())),
+            None => (0, None),
+        };
+        let new = notifications::change(old, target, rule).ok_or(ErrorCode::InstanceRejected)?;
+        let values = HashMap::from([(notifications::KEY.to_owned(), new.clone())]);
+        client
+            .set_settings(&values, &HumanAction::from_click())
+            .await
+            .map_err(failed)?;
+        let mut link = self.lock()?;
+        // The event of this change has a later date.
+        link.notifications = Some((date, new));
+        self.emit(&link, [Event::NotificationRules(link.notification_rules())]);
+        Ok(Reply::Done)
+    }
+
     pub fn snapshot(&self) -> Result<Reply> {
         let link = self.lock()?;
         let connection = link.connection;
         let snapshot = match &link.client {
-            Some(client) => link.views(|views| views.snapshot(client.instance(), connection)),
+            Some(client) => ipc::Snapshot {
+                notifications: link.notification_rules(),
+                ..link.views(|views| views.snapshot(client.instance(), connection))
+            },
             // The page opens before the instance answers. `Resync` follows.
             None => ipc::Snapshot {
                 me: id(link.state.me()),
@@ -620,6 +700,7 @@ impl Live {
                 servers: Vec::new(),
                 channels: Vec::new(),
                 emojis: Vec::new(),
+                notifications: link.notification_rules(),
             },
         };
         Ok(Reply::Snapshot(Box::new(snapshot)))
@@ -706,6 +787,9 @@ impl Live {
             }
             Command::MarkRead { channel } if !self.settings().send_read_receipts => {
                 self.mark_read_here(&stoat(&channel)?)
+            }
+            Command::SetNotificationRule { target, rule } => {
+                self.set_notification_rule(&target, rule).await
             }
             Command::Typing { channel, active } => self.typing(&stoat(&channel)?, active),
             Command::DiscardUpload { upload } => {
