@@ -33,7 +33,7 @@ fn unknown_command_fails() {
 fn the_test_key_is_not_accepted_by_the_program() {
     let list = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/fixtures/release/good/SHA256SUMS"
+        "/fixtures/release-sha512/good/SHA512SUMS"
     );
     let output = tsstoat().args(["verify-release", list]).output().unwrap();
     assert_eq!(output.status.code(), Some(1));

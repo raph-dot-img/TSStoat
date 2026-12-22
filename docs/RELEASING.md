@@ -28,7 +28,7 @@ La CI construit une release en brouillon. Elle ne signe rien et ne publie rien. 
    - 5 programmes, `tsstoat-1.2.3-<cible>` ;
    - les licences des dépendances, `tsstoat-1.2.3-licenses.txt`, et celles de la bibliothèque standard de Rust, `tsstoat-1.2.3-licenses-rust.html` ;
    - 2 listes de composants (SBOM), pour le programme et pour l'interface ;
-   - `SHA256SUMS`.
+   - `SHA512SUMS`.
 
 ## Contrôler
 
@@ -41,11 +41,11 @@ Ta signature dit : « ces fichiers viennent de mon code ». Contrôle donc les f
    gh release download "v$version" --repo raph-dot-img/TTStoat
    ```
 
-2. Contrôle les fichiers. `sha256sum` doit afficher 9 fois `OK`. Sur macOS, utilise `shasum -a 256 -c` :
+2. Contrôle les fichiers. `sha512sum` doit afficher 9 fois `OK`. Sur macOS, utilise `shasum -a 512 -c` :
 
    ```sh
-   wc -l SHA256SUMS
-   sha256sum --check SHA256SUMS
+   wc -l SHA512SUMS
+   sha512sum --check SHA512SUMS
    ```
 
 3. Contrôle la provenance. Chaque fichier doit venir de ce workflow et de cette étiquette :
@@ -66,22 +66,22 @@ En cas de différence, ne signe pas. Supprime le brouillon et cherche la cause.
 
 ## Signer
 
-1. Copie `SHA256SUMS` sur la machine qui a la clé secrète.
+1. Copie `SHA512SUMS` sur la machine qui a la clé secrète.
 2. Lis le fichier. Il doit avoir 9 lignes, toutes avec la bonne version.
 3. Signe. Le commentaire de confiance est obligatoire, car la même clé signe tes autres logiciels :
 
    ```sh
    version=1.2.3
-   minisign -S -m SHA256SUMS -t "product=TSStoat version=$version"
+   minisign -S -m SHA512SUMS -t "product=TSStoat version=$version"
    ```
 
-   `minisign` demande le mot de passe et écrit `SHA256SUMS.minisig2`. Si ta clé n'est pas dans `~/.minisign/minisign2.key`, ajoute `-s <fichier>`.
-4. Copie `SHA256SUMS.minisig2` dans le dossier de la release.
+   `minisign` demande le mot de passe et écrit `SHA512SUMS.minisig2`. Si ta clé n'est pas dans `~/.minisign/minisign2.key`, ajoute `-s <fichier>`.
+4. Copie `SHA512SUMS.minisig2` dans le dossier de la release.
 5. Contrôle la signature avec deux programmes différents :
 
    ```sh
-   minisign -V -m SHA256SUMS -p <dépôt>/keys/release.minisign2.pub
-   <dépôt>/target/dist/tsstoat-<version>-<cible> verify-release SHA256SUMS
+   minisign -V -m SHA512SUMS -p <dépôt>/keys/release.minisign2.pub
+   <dépôt>/target/dist/tsstoat-<version>-<cible> verify-release SHA512SUMS
    ```
 
    La deuxième commande vient de ta propre construction. Elle contrôle la signature, le produit, la version et les 9 fichiers.
@@ -91,7 +91,7 @@ En cas de différence, ne signe pas. Supprime le brouillon et cherche la cause.
 1. Ajoute la signature au brouillon :
 
    ```sh
-   gh release upload "v$version" SHA256SUMS.minisig2 --repo raph-dot-img/TTStoat
+   gh release upload "v$version" SHA512SUMS.minisig2 --repo raph-dot-img/TTStoat
    ```
 
 2. Écris les notes de version sur la page du brouillon. Dis clairement les limites connues.

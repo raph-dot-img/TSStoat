@@ -112,13 +112,13 @@ pub enum ReleaseError {
     WrongRelease,
 }
 
-/// Verifies `SHA256SUMS.minisig2` (PROTOCOL.md, section 11).
+/// Verifies `SHA512SUMS.minisig2` (PROTOCOL.md, section 11).
 ///
 /// `key_file` is the text of the public key file embedded in the binary. The key
 /// also signs other software, so the product and the version must match.
 pub fn verify_release(
     key_file: &str,
-    sha256sums: &[u8],
+    sums: &[u8],
     signature: &str,
     product: &str,
     version: &str,
@@ -127,7 +127,7 @@ pub fn verify_release(
     if key.algorithm() != KeyAlgorithm::SlhDsa {
         return Err(ReleaseError::Key);
     }
-    let comment = verify_slh_dsa(&key, sha256sums, signature).ok_or(ReleaseError::Signature)?;
+    let comment = verify_slh_dsa(&key, sums, signature).ok_or(ReleaseError::Signature)?;
     let only = |name: &str| {
         let mut values = comment
             .split_whitespace()

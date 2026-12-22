@@ -355,4 +355,4 @@ The server sees who writes to whom, when, the approximate size, the members of t
 
 ## 11. Release signatures
 
-A release file `SHA256SUMS` is signed directly, without a context, by the release key embedded in the binary. The trusted comment MUST contain the words `product=TSStoat` and `version=<x.y.z>`, each exactly once. The verifier checks the algorithm, the signature, the product and the version, then the SHA-256 of each file.
+A release file `SHA512SUMS` is signed directly, without a context, by the release key embedded in the binary. The trusted comment MUST contain the words `product=TSStoat` and `version=<x.y.z>`, each exactly once. The verifier checks the algorithm, the signature, the product and the version, then the SHA-512 of each file.

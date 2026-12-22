@@ -1,5 +1,5 @@
 # Builds a draft release from a version tag. It cannot sign: the maintainer
-# signs SHA256SUMS on their own machine. See docs/RELEASING.md.
+# signs SHA512SUMS on their own machine. See docs/RELEASING.md.
 name: Release
 
 on:
@@ -117,7 +117,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: received
-      - name: Check the files and write SHA256SUMS
+      - name: Check the files and write SHA512SUMS
         run: |
           # Each file comes from the job that has to make it. A job cannot replace the
           # program of another platform.
@@ -139,11 +139,11 @@ jobs:
           test -z "$(find received ! -type d)"
           test "$(find files -type f | wc -l)" -eq 9
           cd files
-          sha256sum tsstoat-* > SHA256SUMS
-          cat SHA256SUMS
+          sha512sum tsstoat-* > SHA512SUMS
+          cat SHA512SUMS
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-checksums: files/SHA256SUMS
+          subject-path: files/tsstoat-*
       - name: Create the draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -151,5 +151,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "TSStoat ${GITHUB_REF_NAME#v}" \
-            --notes "Draft. SHA256SUMS is not signed yet." \
+            --notes "Draft. SHA512SUMS is not signed yet." \
             files/*

@@ -8,20 +8,20 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha512};
 use tss_crypto::minisign::{ReleaseError, verify_release};
 
 /// The only key that this program accepts. It is never downloaded.
 pub const KEY: &str = include_str!("../../../keys/release.minisign2.pub");
-pub const SUMS: &str = "SHA256SUMS";
-pub const SIGNATURE: &str = "SHA256SUMS.minisig2";
+pub const SUMS: &str = "SHA512SUMS";
+pub const SIGNATURE: &str = "SHA512SUMS.minisig2";
 /// Largest size of the list, and of its signature.
 pub const MAX_LIST: u64 = 64 * 1024;
 
 const PRODUCT: &str = "TSStoat";
 const FILE_PREFIX: &str = "tsstoat-";
 
-type Hash = [u8; 32];
+type Hash = [u8; 64];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -33,7 +33,7 @@ pub enum Error {
     Signature(#[from] ReleaseError),
     #[error("{0} is not in the signed list")]
     NotListed(String),
-    #[error("{0} is not the published file: its SHA-256 is different")]
+    #[error("{0} is not the published file: its SHA-512 is different")]
     Different(String),
 }
 
@@ -77,7 +77,7 @@ impl Release {
         Ok(release)
     }
 
-    /// Reads lines `<64 hexadecimal digits>  tsstoat-<version>-<rest>`, all of one version.
+    /// Reads lines `<128 hexadecimal digits>  tsstoat-<version>-<rest>`, all of one version.
     fn parse(sums: &[u8]) -> Option<Self> {
         let mut version = None;
         let mut files = BTreeMap::new();
@@ -118,7 +118,7 @@ impl Release {
             .files
             .get(name)
             .ok_or_else(|| Error::NotListed(name.to_owned()))?;
-        let mut hash = Sha256::new();
+        let mut hash = Sha512::new();
         let mut buffer = vec![0; 64 * 1024];
         loop {
             match content.read(&mut buffer) {
@@ -146,7 +146,7 @@ pub fn program_name(version: Version, target: &str) -> String {
 
 fn parse_hash(text: &str) -> Option<Hash> {
     let text = text.as_bytes();
-    if text.len() != 64 {
+    if text.len() != 128 {
         return None;
     }
     let digit = |b: u8| {
@@ -154,7 +154,7 @@ fn parse_hash(text: &str) -> Option<Hash> {
             .to_digit(16)
             .and_then(|d| u8::try_from(d).ok())
     };
-    let mut hash = [0; 32];
+    let mut hash = [0; 64];
     for (byte, pair) in hash.iter_mut().zip(text.as_chunks::<2>().0) {
         *byte = digit(pair[0])? << 4 | digit(pair[1])?;
     }
@@ -211,13 +211,14 @@ pub(crate) mod tests {
     use super::*;
 
     /// Key made for these files only. Its secret half was never stored.
-    pub const TEST_KEY: &str = include_str!("../fixtures/release/throwaway.pub");
-    pub const TEST_SUMS: &[u8] = include_bytes!("../fixtures/release/good/SHA256SUMS");
-    pub const TEST_SIGNATURE: &str = include_str!("../fixtures/release/good/SHA256SUMS.minisig2");
+    pub const TEST_KEY: &str = include_str!("../fixtures/release-sha512/throwaway.pub");
+    pub const TEST_SUMS: &[u8] = include_bytes!("../fixtures/release-sha512/good/SHA512SUMS");
+    pub const TEST_SIGNATURE: &str =
+        include_str!("../fixtures/release-sha512/good/SHA512SUMS.minisig2");
 
     fn fixture(path: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("fixtures/release")
+            .join("fixtures/release-sha512")
             .join(path)
     }
 
@@ -250,7 +251,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_release_is_verified() {
-        let (version, names) = verify_file(TEST_KEY, &fixture("good/SHA256SUMS")).unwrap();
+        let (version, names) = verify_file(TEST_KEY, &fixture("good/SHA512SUMS")).unwrap();
         assert_eq!(version.to_string(), "9.8.7");
         assert_eq!(names.len(), 2);
         let one = fixture("good").join(&names[0]);
@@ -305,9 +306,16 @@ pub(crate) mod tests {
         );
     }
 
+    /// The lists held SHA-256 before the first release (ADR 0002).
+    #[test]
+    fn a_list_of_sha256_is_refused() {
+        let old = include_bytes!("../fixtures/release/good/SHA256SUMS");
+        assert!(Release::parse(old).is_none());
+    }
+
     #[test]
     fn a_strange_list_is_refused() {
-        let hash = "0".repeat(64);
+        let hash = "0".repeat(128);
         let line = |name: &str| format!("{hash}  {name}\n");
         let good = line("tsstoat-1.2.3-a");
         assert!(Release::parse(good.as_bytes()).is_some());
@@ -320,7 +328,7 @@ pub(crate) mod tests {
             format!("{good}{good}"),
             format!("{good}{}", line("tsstoat-1.2.4-b")),
             format!("{hash} *tsstoat-1.2.3-a\n"),
-            format!("{}  tsstoat-1.2.3-a\n", "é".repeat(32)),
+            format!("{}  tsstoat-1.2.3-a\n", "é".repeat(64)),
             format!("{good}\n"),
         ] {
             assert!(Release::parse(bad.as_bytes()).is_none(), "{bad:?}");

@@ -20,13 +20,13 @@ Only the latest version gets corrections. `tsstoat update check` looks for it. T
 
 ## Check a download
 
-1. Download the program, `SHA256SUMS` and `SHA256SUMS.minisig2` from the release into one folder.
+1. Download the program, `SHA512SUMS` and `SHA512SUMS.minisig2` from the release into one folder.
 2. With a version of TSStoat that you trust, run `tsstoat verify-release <program>`, with the name of the file that you downloaded.
 3. For the first installation, use `minisign` 2.0 or later:
 
    ```sh
-   minisign -V -m SHA256SUMS -P U0whm/ePLqb6zlMbLD0ESf47S/jiF0Nmhibo5KZqtIl0c1m95kQc3GUX
-   sha256sum --check --ignore-missing SHA256SUMS
+   minisign -V -m SHA512SUMS -P U0whm/ePLqb6zlMbLD0ESf47S/jiF0Nmhibo5KZqtIl0c1m95kQc3GUX
+   sha512sum --check --ignore-missing SHA512SUMS
    ```
 
    The trusted comment must say `product=TSStoat version=` and the version that you downloaded. The same key signs other programs, so a valid signature is not enough.

@@ -58,10 +58,10 @@ docker run --rm --volume "$PWD:/src" --workdir /src "$IMAGE" sh -c '
   apt-get update && apt-get install --yes clang libclang-dev cmake protobuf-compiler &&
   git config --global --add safe.directory /src &&
   cargo xtask dist'
-sha256sum target/dist/tsstoat-*
+sha512sum target/dist/tsstoat-*
 ```
 
-Compare l'empreinte avec `SHA256SUMS`.
+Compare l'empreinte avec `SHA512SUMS`.
 
 `cargo xtask inventory` refait les licences et les listes de composants. Il a besoin de `cargo install --locked cargo-cyclonedx@0.5.10`. Les listes contiennent un numéro ou une date de création : compare leur contenu, pas leur empreinte.
 

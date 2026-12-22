@@ -328,7 +328,7 @@ mod tests {
         Fake {
             latest,
             program: include_bytes!(
-                "../fixtures/release/good/tsstoat-9.8.7-x86_64-unknown-linux-gnu"
+                "../fixtures/release-sha512/good/tsstoat-9.8.7-x86_64-unknown-linux-gnu"
             ),
         }
     }

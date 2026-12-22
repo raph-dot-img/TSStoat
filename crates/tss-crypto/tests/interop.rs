@@ -148,13 +148,13 @@ fn i1_we_verify_a_release_signed_by_the_minisign_tool() {
         dir.path(),
     );
     assert!(output.status.success(), "{output:?}");
-    fs::write(dir.path().join("SHA256SUMS"), "abc  file\n").unwrap();
+    fs::write(dir.path().join("SHA512SUMS"), "abc  file\n").unwrap();
     let args = [
         "-S",
         "-s",
         "key.sec",
         "-m",
-        "SHA256SUMS",
+        "SHA512SUMS",
         "-x",
         "sig",
         "-t",

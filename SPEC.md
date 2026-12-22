@@ -318,7 +318,7 @@ Commandes : `tsstoat` (lance tout), `--no-open`, `--profile`, `backup export`, `
 
 - Cibles : Linux x86_64 et aarch64, macOS aarch64 et x86_64, Windows x86_64. Construis nativement en CI, car BoringSSL complique la compilation croisée.
 - Écris les workflows GitHub Actions. Fige chaque action par SHA. Donne des permissions minimales.
-- Une release contient : binaires, `SHA256SUMS`, `SHA256SUMS.minisig2`, SBOM et attestation de provenance.
+- Une release contient : binaires, `SHA512SUMS`, `SHA512SUMS.minisig2`, SBOM et attestation de provenance.
 - **Clé publique de release** (ma clé personnelle, SLH-DSA-SHA2-128s, ID `CEFAA62E8FF79B21`) :
 
   ```text
@@ -328,8 +328,8 @@ Commandes : `tsstoat` (lance tout), `--no-open`, `--profile`, `backup export`, `
 
   Mets-la dans `keys/release.minisign2.pub` et embarque-la dans le binaire. Source : `https://canevet.eu/assets/clefs/Raphael_CANEVET.minisign2.pub`. En phase 0, compare la clé ci-dessus avec cette source. En cas de différence, n'en choisis pas une : note un blocage.
 - Le binaire ne télécharge jamais cette clé. Il utilise seulement la copie embarquée.
-- **La clé secrète reste chez moi, hors ligne.** Ne la demande pas, ne la cherche pas sur la machine et ne la mets pas dans les secrets de la CI. La CI construit une release en brouillon. Je télécharge `SHA256SUMS`, je le contrôle, je le signe en local, puis j'ajoute la signature et je publie. Écris cette procédure exacte dans `docs/RELEASING.md`.
-- Cette clé signe aussi mes autres logiciels. Une signature valide ne suffit donc pas. Le commentaire de confiance doit contenir `product=TSStoat version=<x.y.z>`. Le vérificateur exige ce produit et cette version, puis contrôle le SHA-256 de chaque fichier.
+- **La clé secrète reste chez moi, hors ligne.** Ne la demande pas, ne la cherche pas sur la machine et ne la mets pas dans les secrets de la CI. La CI construit une release en brouillon. Je télécharge `SHA512SUMS`, je le contrôle, je le signe en local, puis j'ajoute la signature et je publie. Écris cette procédure exacte dans `docs/RELEASING.md`.
+- Cette clé signe aussi mes autres logiciels. Une signature valide ne suffit donc pas. Le commentaire de confiance doit contenir `product=TSStoat version=<x.y.z>`. Le vérificateur exige ce produit et cette version, puis contrôle le SHA-512 de chaque fichier.
 - Pour les tests, crée une paire de clés jetable. Un build de production ne doit jamais accepter la clé de test.
 - Écris la procédure de remplacement de la clé de release, en cas de perte ou de vol.
 - `update check` est manuel. Il vérifie la signature, le nom du produit, la plateforme et la version. Il refuse un retour en arrière. Il ne remplace jamais le binaire sans confirmation.

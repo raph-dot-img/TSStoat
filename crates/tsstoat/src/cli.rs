@@ -12,7 +12,7 @@ usage: tsstoat [--no-open] [--profile <name>]
 
   backup export      write an encrypted backup in a new file
   backup import      restore a backup in a new profile that already signed in
-  verify-release     check a published file, or all the files of SHA256SUMS
+  verify-release     check a published file, or all the files of SHA512SUMS
   update check       look for a new version, and ask before it replaces anything
   doctor             check this system; changes nothing and stays offline
 
@@ -171,8 +171,8 @@ mod tests {
         assert_eq!(read("doctor"), Some(Action::Doctor));
         assert_eq!(read("update check"), Some(Action::UpdateCheck));
         assert_eq!(
-            read("verify-release SHA256SUMS"),
-            Some(Action::VerifyRelease("SHA256SUMS".to_owned()))
+            read("verify-release SHA512SUMS"),
+            Some(Action::VerifyRelease("SHA512SUMS".to_owned()))
         );
     }
 
