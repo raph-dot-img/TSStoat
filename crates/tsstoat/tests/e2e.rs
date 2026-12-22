@@ -44,3 +44,33 @@ fn the_test_key_is_not_accepted_by_the_program() {
         "unexpected error: {error}"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn doctor_finds_a_data_folder_that_others_can_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = tempfile::tempdir().unwrap();
+    let doctor = || {
+        let output = tsstoat()
+            .arg("doctor")
+            .env("XDG_DATA_HOME", base.path())
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.code(), text)
+    };
+    let data = base.path().join("tsstoat");
+    let (code, text) = doctor();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("no data folder yet"), "{text}");
+    assert!(!data.exists(), "doctor changes nothing");
+
+    let set = |mode| std::fs::set_permissions(&data, PermissionsExt::from_mode(mode)).unwrap();
+    std::fs::create_dir(&data).unwrap();
+    set(0o700);
+    assert_eq!(doctor().0, Some(0));
+    set(0o755);
+    let (code, text) = doctor();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("FAIL    other users can read"), "{text}");
+}

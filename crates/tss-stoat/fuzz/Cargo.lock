@@ -1376,7 +1376,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tsstoat-fuzz"
+name = "tss-stoat-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",

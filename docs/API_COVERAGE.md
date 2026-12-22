@@ -127,7 +127,7 @@ Source : `docs/vendor/stoat/openapi.json`, version 0.16.6 (celle de la productio
 | `POST /policy/acknowledge` | Changement des conditions d'utilisation | `acknowledge_policy` | fait | `tss_core::administration` | `account::account_details_change` |
 | `POST /push/subscribe` | Web Push passe par un service tiers : contraire à I10 | | hors périmètre | | |
 | `POST /push/unsubscribe` | Web Push passe par un service tiers : contraire à I10 | | hors périmètre | | |
-| `POST /sync/settings/fetch` | Ordre des serveurs, notifications | `fetch_settings` | fait | en cours : `tss_core::notifications` lit ces règles, mais le programme ne l'appelle pas encore | `account::shared_settings_are_read_back` |
+| `POST /sync/settings/fetch` | Ordre des serveurs, notifications | `fetch_settings` | fait | `tss_core::live` | `account::shared_settings_are_read_back` |
 | `POST /sync/settings/set` | Ordre des serveurs, notifications | `set_settings` | fait | `tss_core::session` | `account::shared_settings_are_read_back` |
 | `GET /sync/unreads` | Non-lus | `fetch_unreads` | fait | inutile : l'état initial et les événements donnent déjà ces données | `account::shared_settings_are_read_back` |
 | `DELETE /webhooks/{webhook_id}/{token}/{message_id}` | accès par jeton de webhook : destiné à des services externes, pas à un compte | | hors périmètre | | |

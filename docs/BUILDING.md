@@ -33,15 +33,17 @@ Lance ensuite `tsstoat doctor` : il contrôle ton système et ne change rien.
 
 ## Fuzzing
 
-Le fuzzing envoie des données au hasard à une fonction, pour trouver un arrêt brutal.
+Le fuzzing envoie des données au hasard à une fonction, pour trouver un arrêt brutal. Les cibles sont dans `crates/tss-crypto/fuzz`, `crates/tss-core/fuzz` et `crates/tss-stoat/fuzz`. Exemple pour les événements de Stoat :
 
 ```sh
 cargo install --locked cargo-fuzz
+cd crates/tss-stoat
+mkdir -p fuzz/corpus/stoat_events
 RUSTC_BOOTSTRAP=1 cargo fuzz run stoat_events fuzz/corpus/stoat_events fuzz/seeds/stoat_events \
   -- -max_total_time=600 -max_len=16384 -dict=fuzz/seeds/stoat_events.dict
 ```
 
-Crée d'abord le dossier `fuzz/corpus/stoat_events`. `RUSTC_BOOTSTRAP=1` permet d'utiliser la version de Rust du projet au lieu d'une version « nightly ». Ne l'utilise pas pour un programme que tu distribues.
+`RUSTC_BOOTSTRAP=1` permet d'utiliser la version de Rust du projet au lieu d'une version « nightly ». Ne l'utilise pas pour un programme que tu distribues.
 
 ## Refaire le programme d'une release
 
