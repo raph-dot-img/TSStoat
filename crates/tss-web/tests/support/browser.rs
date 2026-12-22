@@ -8,7 +8,8 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-const PATIENCE: Duration = Duration::from_secs(8);
+/// The slowest machine of the CI needs more than 8 seconds to create a vault.
+const PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct Browser {
     child: Child,
