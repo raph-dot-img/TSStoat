@@ -547,6 +547,55 @@ async fn long_lists_stay_fast() {
     no_problem(b);
 }
 
+/// The list keeps a limited number of rows. New messages remove the oldest ones while
+/// the page before them is on its way: this page then no longer touches the list.
+#[tokio::test]
+async fn a_late_older_page_makes_no_hole() {
+    let (demo, launcher) = start().await;
+    let text = |i: i64| format!("Message numéro {i}.");
+    let numbered = |i: i64| message(&format!("n{i:04}"), "salon000", "bob", i * 60_000, &text(i));
+    {
+        let mut state = demo.state();
+        let view = server_channel("salon000", "salon-000");
+        state.channels.insert(view.id.clone(), view);
+        let old = (0..1_000).map(numbered).collect();
+        state.messages.insert(channel("salon000"), old);
+    }
+    let mut browser = sign_in(&launcher, 1280, 800).await;
+    let b = &mut browser;
+    b.click("Club des Galets").await;
+    b.click("salon-000").await;
+    b.wait_text(&text(999)).await;
+    for i in 1_000..1_250 {
+        demo.receive(numbered(i));
+    }
+    b.wait("document.querySelectorAll('.message').length === 300")
+        .await;
+    b.wait_text(&text(1_249)).await;
+    demo.state().answer_delay = Duration::from_millis(800);
+    b.eval("document.querySelector('.timeline').scrollTop = 0")
+        .await;
+    b.wait("document.querySelector('.timeline').ariaBusy === 'true'")
+        .await;
+    for i in 1_250..1_260 {
+        demo.receive(numbered(i));
+    }
+    b.wait_text(&text(1_259)).await;
+    b.wait("document.querySelector('.timeline').ariaBusy === 'false'")
+        .await;
+    pause(200).await;
+    let numbers = b
+        .eval(
+            "[...document.querySelectorAll('.message')] \
+             .map(m => Number(m.innerText.match(/numéro (\\d+)\\./)[1]))",
+        )
+        .await;
+    let numbers: Vec<i64> = serde_json::from_value(numbers).unwrap();
+    let is_whole = numbers.windows(2).all(|pair| pair[1] == pair[0] + 1);
+    assert!(is_whole && numbers.len() == 300, "{numbers:?}");
+    no_problem(b);
+}
+
 #[tokio::test]
 async fn a_late_page_tells_the_state_it_shows_and_keeps_the_text() {
     let (demo, _launcher, mut browser) = signed_in(1100, 700).await;

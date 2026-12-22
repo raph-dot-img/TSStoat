@@ -321,6 +321,7 @@ fn timeline(id: ChannelId) -> AnyView {
                 element.set_scroll_top(element.scroll_top() + moved.round() as i32);
             }
             place_kept.try_set_value(first_visible(&element));
+            last_top.try_set_value(element.scroll_top());
             changing.try_set_value(false);
         });
     });
@@ -364,15 +365,17 @@ fn timeline(id: ChannelId) -> AnyView {
             };
             let below = element.scroll_height() - element.scroll_top() - element.client_height();
             // Only the reader leaves the end, by going up. A picture that grows
-            // under the view does not.
+            // under the view does not, and neither do old rows that go away: they
+            // move the view up while many messages arrive.
             let top = element.scroll_top();
-            let follows = at_end.get_value() && top >= last_top.get_value();
+            let is_kept = changing.get_value() || top >= last_top.get_value();
+            let follows = at_end.get_value() && is_kept;
             last_top.set_value(top);
             at_end.set_value((below < 40 || follows) && !ui.has_newer.get_untracked());
             if !changing.get_value() {
                 place_kept.set_value(first_visible(&element));
             }
-            if element.scroll_top() < NEAR {
+            if top < NEAR && !at_end.get_value() {
                 load_older();
             }
             if below < NEAR {

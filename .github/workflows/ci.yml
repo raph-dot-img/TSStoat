@@ -36,8 +36,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # No Chromium for ARM on the image of GitHub, and none outside a snap on
+          # Ubuntu. The image of the release has the package of Debian.
           - os: ubuntu-24.04-arm
-            setup: sudo apt-get update && sudo apt-get install --yes clang libclang-dev cmake protobuf-compiler
+            image: rust:1.98.1-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e
+            setup: apt-get update && apt-get install --yes chromium clang libclang-dev cmake protobuf-compiler
           - os: macos-15
             setup: brew install protobuf
           - os: macos-15-intel
@@ -45,6 +48,11 @@ jobs:
           - os: windows-2025
             setup: choco install protoc nasm --yes
     runs-on: ${{ matrix.os }}
+    # Without an image, the job runs on the machine itself.
+    container:
+      image: ${{ matrix.image }}
+      # Chromium needs more shared memory than a container has.
+      options: --shm-size=1g
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,5 +60,5 @@ jobs:
           persist-credentials: false
       - run: ${{ matrix.setup }}
       - run: cargo xtask ui --release
-      - run: cargo test --locked
+      - run: cargo test --locked --no-fail-fast
       - run: cargo build --locked --release --package tsstoat

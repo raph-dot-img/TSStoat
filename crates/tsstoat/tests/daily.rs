@@ -105,7 +105,13 @@ fn files_contain(base: &tempfile::TempDir, needle: &[u8]) -> bool {
     std::fs::read_dir(base.path().join("profile-test"))
         .unwrap()
         .any(|file| {
-            let content = std::fs::read(file.unwrap().path()).unwrap();
+            let path = file.unwrap().path();
+            // Windows lets nobody read the lock file while the program runs. It is empty.
+            if path.ends_with("lock") {
+                assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+                return false;
+            }
+            let content = std::fs::read(path).unwrap();
             content.windows(needle.len()).any(|part| part == needle)
         })
 }

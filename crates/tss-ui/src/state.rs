@@ -577,6 +577,14 @@ impl Ui {
                 return;
             }
             self.loading.set(false);
+            // New messages can remove the oldest rows in the meantime.
+            if let PageAnchor::Before(first) = &anchor
+                && self
+                    .rows
+                    .with_untracked(|rows| rows.first().is_none_or(|row| row.id != *first))
+            {
+                return;
+            }
             match reply {
                 Ok(Reply::Messages(page)) => {
                     if anchor == PageAnchor::Latest || backwards || self.rows_empty() {

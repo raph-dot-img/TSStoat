@@ -25,6 +25,11 @@ fn all_bytes(directory: &Path) -> Vec<u8> {
     for file in std::fs::read_dir(directory).unwrap() {
         let file = file.unwrap();
         bytes.extend(file.file_name().into_encoded_bytes());
+        // Windows lets nobody read the lock file while the program runs. It is empty.
+        if file.file_name() == "lock" {
+            assert_eq!(std::fs::metadata(file.path()).unwrap().len(), 0);
+            continue;
+        }
         bytes.extend(std::fs::read(file.path()).unwrap());
     }
     bytes

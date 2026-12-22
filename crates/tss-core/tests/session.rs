@@ -104,7 +104,13 @@ async fn i2_no_reply_and_no_file_holds_the_token() {
     .await;
     let directory = base.path().join("profile-test");
     for file in std::fs::read_dir(directory).unwrap() {
-        let content = std::fs::read(file.unwrap().path()).unwrap();
+        let path = file.unwrap().path();
+        // Windows lets nobody read the lock file while the program runs. It is empty.
+        if path.ends_with("lock") {
+            assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+            continue;
+        }
+        let content = std::fs::read(path).unwrap();
         assert!(!content.windows(token.len()).any(|w| w == token.as_bytes()));
     }
 }
