@@ -15,6 +15,7 @@ pub mod notifications;
 pub mod outbox;
 pub mod program;
 pub mod qr;
+pub mod reports;
 mod sealed;
 pub mod secure;
 pub mod session;

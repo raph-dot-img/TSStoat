@@ -49,6 +49,7 @@ handles!(
     InviteCode,
     AccountSessionId,
     MediaRef,
+    PreviewRef,
     MessageId,
     UploadId,
     KeyRef,

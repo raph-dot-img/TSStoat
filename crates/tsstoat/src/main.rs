@@ -1,12 +1,13 @@
 //! Truly Safe Stoat: an unofficial Stoat client.
 #![forbid(unsafe_code)]
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use tss_store::Profile;
 use tsstoat::backend::RealBackend;
 use tsstoat::cli::{self, Action, Options};
-use tsstoat::{hardening, paths, run};
+use tsstoat::{doctor, hardening, paths, release, run, update};
 
 #[tokio::main]
 async fn start(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
@@ -38,16 +39,43 @@ fn main() -> ExitCode {
             println!("{}", cli::USAGE);
             ExitCode::SUCCESS
         }
-        Some(Action::Run(options)) => match start(&options) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("tsstoat: {error}");
+        Some(Action::Run(options)) => report(start(&options)),
+        Some(Action::VerifyRelease(file)) => report(verify_release(Path::new(&file))),
+        Some(Action::UpdateCheck) => report(update_check()),
+        Some(Action::Doctor) => {
+            if doctor::run(paths::base_directory().as_deref()) {
+                ExitCode::SUCCESS
+            } else {
                 ExitCode::FAILURE
             }
-        },
+        }
         None => {
             eprintln!("{}", cli::USAGE);
             ExitCode::from(2)
         }
     }
+}
+
+fn report(result: Result<(), Box<dyn std::error::Error>>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("tsstoat: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn verify_release(file: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let (version, names) = release::verify_file(release::KEY, file)?;
+    println!("The signature is valid for version {version}.");
+    for name in names {
+        println!("ok {name}");
+    }
+    Ok(())
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn update_check() -> Result<(), Box<dyn std::error::Error>> {
+    Ok(update::check().await?)
 }

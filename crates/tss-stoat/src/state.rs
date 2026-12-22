@@ -425,6 +425,19 @@ impl StoatState {
         }
     }
 
+    /// Reads a frame like the connection does. Only the fuzzing target uses it.
+    #[cfg(feature = "fuzzing")]
+    pub fn read_frame(&mut self, text: &str) {
+        use crate::events::{Frame, parse};
+        for frame in parse(text) {
+            match frame {
+                Frame::Ready(ready) => self.ready(*ready),
+                Frame::Event(event) => self.apply(&event),
+                Frame::Authenticated | Frame::Pong | Frame::Error(_) | Frame::Logout => {}
+            }
+        }
+    }
+
     fn wipe(&mut self, user: &Id, flags: i32) {
         // The end of the own session arrives as a `Logout`.
         if *user == self.me {

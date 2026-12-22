@@ -14,9 +14,13 @@ workspace = true
 [dependencies]
 futures-util = { version = "0.3", default-features = false }
 open = "5"
+reqwest = { version = "0.13.5", default-features = false, features = ["http2", "rustls-no-provider"] }
+sha2.workspace = true
+thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tss-core.workspace = true
+tss-crypto.workspace = true
 tss-ipc.workspace = true
 tss-stoat.workspace = true
 tss-store.workspace = true
