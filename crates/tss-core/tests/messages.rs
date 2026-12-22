@@ -270,6 +270,32 @@ async fn a_lost_answer_gives_one_message() {
     assert!(page.messages.iter().all(|m| m.delivery == Delivery::Sent));
 }
 
+/// The event of the instance shows the message before the answer to the sending.
+#[tokio::test]
+async fn a_late_answer_does_not_bring_a_deleted_message_back() {
+    let mut scene = scene().await;
+    scene
+        .mock
+        .fail_next("POST /channels/{target}/messages", Fault::Delay(700));
+    let message = scene.send("r1", "gone").await.id;
+    scene
+        .message_that(&message, |m| m.delivery == Delivery::Sent)
+        .await;
+    let delete = Command::DeleteMessage {
+        message: message.clone(),
+    };
+    run(&scene.program, delete).await.unwrap();
+    until(
+        &mut scene.events,
+        |event| matches!(event, Event::MessageRemoved { message: gone, .. } if *gone == message),
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    while let Ok(event) = scene.events.try_recv() {
+        assert!(!matches!(event, Event::Message(_)), "{event:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_refused_message_waits_for_the_user() {
     let mut scene = scene().await;

@@ -28,7 +28,7 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 ## What verify does not cover yet
 
 - The end-to-end step on the release binary only tests its command line. The daily run uses the same code, built with the test feature that permits HTTP on 127.0.0.1.
-- The CI and release workflows were never executed. `Windows build` ran once on `develop` (`d092a29`): the native build, `version` and `doctor` passed on Windows Server 2025, then the upload failed because the artifact storage of the account is full.
-- The Windows access rights code is type-checked for `x86_64-pc-windows-gnu`, but no test ran it on Windows.
-- On 2026-12-22 the maintainer tested by hand on the real Stoat instance: a private encrypted conversation between a Windows and a Linux client, with text and one picture, and `doctor` without an error. Groups, a second device and the restore of a backup were never tried there. No program ever ran on macOS.
+- Only the CI runs the tests on Linux ARM, macOS and Windows: see the checks of pull request 1. Its first runs, on 2026-12-22, found two defects of the program, now corrected with a test each: a hole in the list of messages, and a deleted message that came back.
+- The release workflow was never executed: it needs a tag. `Windows build` ran once on `develop` (`d092a29`): the native build, `version` and `doctor` passed on Windows Server 2025, then the upload failed because the artifact storage of the account was full. The release workflow also uses this storage.
+- On 2026-12-22 the maintainer tested by hand on the real Stoat instance: a private encrypted conversation between a Windows and a Linux client, with text and one picture, and `doctor` without an error. Groups, a second device and the restore of a backup were never tried there. Nobody ever used the program on macOS.
 - The corrections that followed the last independent review, among them the new encryption of a late message, have tests but no second independent reading.

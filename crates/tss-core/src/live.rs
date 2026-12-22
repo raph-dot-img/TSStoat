@@ -1790,12 +1790,13 @@ impl Live {
     fn after_try(&self, nonce: &Nonce, result: Result<Outcome, OutboxError>) -> Option<Duration> {
         let name = name_of(nonce);
         let mut link = self.lock().ok()?;
+        // The echo of the instance arrived before this result. The message can already
+        // be deleted: it must not come back.
+        let sealed = link.timeline.outgoing(&name)?.sealed;
         let error = match result {
             Ok(Outcome::Delivered(message)) => {
-                let outgoing = link.timeline.outgoing(&name);
-                let sealed = outgoing.and_then(|outgoing| outgoing.sealed);
                 // A sealed edit replaced a message, so it brings no new one.
-                let edited = outgoing.is_some() && link.timeline.seen(&message.id).is_some();
+                let edited = link.timeline.seen(&message.id).is_some();
                 let changes = if edited {
                     link.timeline.replaced(&name, &message.id);
                     let new = (*message).clone();
@@ -1815,10 +1816,6 @@ impl Live {
                 if let Some(delivered) = changes.delivered {
                     self.spawn(Self::settle_later, delivered);
                 }
-                return None;
-            }
-            // The echo of the instance arrived before this failure.
-            _ if link.timeline.outgoing(&name).is_none() => {
                 return None;
             }
             Ok(Outcome::Kept(status, error)) => {

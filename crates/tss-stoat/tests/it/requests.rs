@@ -85,8 +85,10 @@ async fn unreachable_server_is_a_connection_error() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     let result = Connector::discover(ApiUrl::parse(&url).unwrap(), fast_client()).await;
     let error = result.err().unwrap();
+    // Windows tries a closed port again for two seconds, longer than the test waits.
+    let is_slow = cfg!(windows) && matches!(error, Error::Timeout);
     assert!(
-        matches!(error, Error::Connect | Error::ConnectionLost),
+        is_slow || matches!(error, Error::Connect | Error::ConnectionLost),
         "{error}"
     );
 }

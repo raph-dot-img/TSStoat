@@ -791,6 +791,10 @@ async fn notifications_follow_the_rules() {
     .await;
     b.click("Réglages").await;
     b.click("Notifications du système").await;
+    b.key("Escape").await;
+    b.wait("!document.querySelector('dialog')").await;
+    // A box changes at once. A new dialog shows what the program saved.
+    b.click("Réglages").await;
     b.wait("[...document.querySelectorAll('dialog .toggle')].find(t => t.innerText.includes('Notifications du système')).querySelector('input').checked")
         .await;
     b.key("Escape").await;
