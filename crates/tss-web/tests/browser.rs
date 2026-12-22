@@ -355,6 +355,73 @@ async fn i4_each_reason_to_block_is_shown_with_its_way_out() {
     }
 }
 
+#[tokio::test]
+async fn new_terms_and_the_audit_log() {
+    let (demo, launcher) = start().await;
+    demo.state().policies = vec![PolicyChangeView {
+        description: "Nouvelles règles".into(),
+        url: "javascript:window.pwned=1".into(),
+        effective_at: 1_800_000_000_000,
+    }];
+    let mut browser = sign_in(&launcher, 1280, 800).await;
+    let b = &mut browser;
+    b.wait_text("Nouvelles règles").await;
+    // The address comes from the instance: the page does not trust it.
+    b.click("Lire").await;
+    b.wait("document.querySelector('dialog [role=alert]')")
+        .await;
+    assert_eq!(
+        b.eval("!!document.querySelector('dialog a') || !!window.pwned")
+            .await,
+        false
+    );
+    b.key("Escape").await;
+    b.click("J'ai lu et j'accepte").await;
+    b.wait("!document.body.innerText.includes('Nouvelles règles')")
+        .await;
+
+    b.click("Club des Galets").await;
+    b.click("Réglages du serveur").await;
+    b.click("Journal").await;
+    b.wait_text("Action non gérée par cette version").await;
+    b.click("Entrées plus anciennes").await;
+    b.wait("document.querySelectorAll('dialog .results li').length === 6")
+        .await;
+    b.wait("!document.querySelector('dialog').innerText.includes('Entrées plus anciennes')")
+        .await;
+    b.wait_text("raison 5").await;
+    b.screenshot("audit-log").await;
+    no_problem(b);
+}
+
+#[tokio::test]
+async fn a_message_sent_twice_in_one_moment_still_changes() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 700).await;
+    let b = &mut browser;
+    b.click("Alice").await;
+    b.wait_text("On y va samedi ?").await;
+    // A slow request keeps the events, and applies them again together: the
+    // message gets its two dates in one moment.
+    demo.state().answer_delay = Duration::from_millis(700);
+    b.click("Messages épinglés").await;
+    let at = b.eval("Date.now()").await.as_i64().unwrap();
+    demo.receive(message("twice", "alice", "alice", at - 10, "deux dates"));
+    demo.emit(Event::Message(Box::new(message(
+        "twice",
+        "alice",
+        "alice",
+        at,
+        "deux dates",
+    ))));
+    b.wait_text("deux dates").await;
+    pause(1_200).await;
+    let mut last = message("twice", "alice", "alice", at, "changé");
+    last.edited_at = Some(at);
+    demo.emit(Event::Message(Box::new(last)));
+    b.wait("[...document.querySelectorAll('.message .text')].pop().innerText.includes('changé')")
+        .await;
+}
+
 fn message_id(number: i64) -> MessageId {
     message(&format!("n{number:04}"), "salon000", "bob", 0, "").id
 }
@@ -402,6 +469,8 @@ async fn long_lists_stay_fast() {
     b.click("salon-000").await;
     b.wait_text("Message numéro 999").await;
     lap("conversation", 2_000);
+    b.wait("(() => { const t = document.querySelector('.timeline'); return t.scrollTop > 0 && t.scrollHeight - t.scrollTop - t.clientHeight < 5; })()")
+        .await;
     // The reader goes up to the first message. Each page keeps the place: the
     // message that was at the top stays in view, even when the end is cut.
     for first in (0..19).rev().map(|page| page * 50) {
@@ -1092,7 +1161,8 @@ async fn a_session_is_revoked_with_a_proof() {
     b.wait_text("Vieux téléphone").await;
     b.click("Révoquer").await;
     b.wait_text("Stoat demande une preuve").await;
-    b.eval("(() => { const s = document.querySelector('dialog select'); s.value = 'totp'; s.dispatchEvent(new Event('change')); })()").await;
+    // Only what the instance accepts for this account.
+    b.wait("[...document.querySelectorAll('dialog select option')].map(o => o.value).join() === 'totp,recovery'").await;
     b.fill("Code de l'application", "000000").await;
     b.click("Confirmer").await;
     b.wait_text("Code incorrect.").await;

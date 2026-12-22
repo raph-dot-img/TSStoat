@@ -298,6 +298,15 @@ fn sessions() -> AnyView {
     // What to revoke: one session, or all the others.
     let target = RwSignal::new(None::<Option<AccountSessionId>>);
     let method = RwSignal::new(MfaMethod::Password);
+    let methods = RwSignal::new(Vec::<MfaMethod>::new());
+    ui.ask(Command::ListMfaMethods, move |reply| {
+        if let Reply::MfaMethods(found) = reply
+            && let Some(first) = found.first()
+        {
+            method.try_set(*first);
+            methods.try_set(found);
+        }
+    });
     let code = RwSignal::new(String::new());
     let load = move || {
         ui.ask(Command::ListAccountSessions, move |reply| {
@@ -330,6 +339,7 @@ fn sessions() -> AnyView {
                 })
                 .collect_view()
         }),
+        p().class("hint").child(ui.t(|t| t.account_elsewhere)),
         div().class("row").child((
             text_button(Tone::Danger, ui.t(|t| t.session_revoke_others), move || {
                 target.set(Some(None));
@@ -360,7 +370,11 @@ fn sessions() -> AnyView {
                         load();
                     });
                 };
-                let methods = vec![MfaMethod::Password, MfaMethod::Totp, MfaMethod::Recovery];
+                let mut methods = methods.get();
+                if methods.is_empty() {
+                    // The instance did not say which ones it accepts.
+                    methods = vec![MfaMethod::Password, MfaMethod::Totp, MfaMethod::Recovery];
+                }
                 form_view(
                     send,
                     (

@@ -332,7 +332,10 @@ impl Browser {
             if found[2] == true {
                 return;
             }
-            assert!(start.elapsed() < PATIENCE, "the tool {name} never shows");
+            if start.elapsed() > PATIENCE {
+                self.screenshot("failure").await;
+                panic!("the tool {name} never shows: {found}");
+            }
         }
     }
 

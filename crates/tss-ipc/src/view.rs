@@ -178,6 +178,8 @@ pub struct Abilities {
     pub manage_nicknames: bool,
     pub change_own_nickname: bool,
     pub invite: bool,
+    pub manage_emojis: bool,
+    pub view_audit_log: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

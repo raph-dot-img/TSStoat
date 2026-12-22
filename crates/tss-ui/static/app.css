@@ -208,6 +208,10 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--border); }
 .message.first { margin-top: 0.7rem; }
 .message:hover, .message:focus-within { background: var(--panel); }
 .message.mentioned { background: var(--warn-bg); box-shadow: inset 3px 0 var(--accent); }
+.message.chosen { background: var(--good-bg); }
+.choose { flex: none; align-self: center; width: 1.5rem; height: 1.5rem; }
+.chosen-bar { padding: 0.5rem 1rem; border-top: 1px solid var(--border); background: var(--panel); }
+.role-place { padding-top: 0.75rem; }
 .gutter { flex: none; width: 2.5rem; }
 .gutter .avatar { width: 2.5rem; height: 2.5rem; font-size: 0.95rem; }
 .hover-time { visibility: hidden; font-size: 0.7rem; color: var(--muted); }

@@ -58,6 +58,13 @@ impl NotificationRules {
         .unwrap_or_default()
     }
 
+    pub fn set(&mut self, target: &NotificationTarget, rule: NotificationRule) {
+        match target {
+            NotificationTarget::Server(id) => self.servers.insert(id.clone(), rule),
+            NotificationTarget::Channel(id) => self.channels.insert(id.clone(), rule),
+        };
+    }
+
     /// Same defaults as the official client: everything in a conversation, and
     /// only the mentions in a server.
     #[must_use]

@@ -14,6 +14,7 @@ pub fn app() -> AnyView {
     let ui = ui();
     let phase = Memo::new(move |_| ui.status.with(|s| s.as_ref().map(|s| s.phase)));
     let lost = Memo::new(move |_| ui.link.get() == Link::Lost);
+    let no_dialog = Memo::new(move |_| ui.dialog.with(Option::is_none));
     let no_session = Memo::new(move |_| ui.link.get() == Link::NoSession);
     (
         move || {
@@ -37,12 +38,13 @@ pub fn app() -> AnyView {
             })
         },
         dialogs::host(),
-        toasts(),
+        move || no_dialog.get().then(toasts),
     )
         .into_any()
 }
 
-fn toasts() -> AnyView {
+/// An open dialog shows them itself: it hides all that is outside.
+pub fn toasts() -> AnyView {
     let ui = ui();
     div()
         .class("toasts")
@@ -84,12 +86,14 @@ fn ready() -> AnyView {
             div()
                 .class("nav-shade")
                 .on(ev::click, move |_| ui.nav_open.set(false)),
-            leptos::html::main()
-                .class("content")
-                .child((connection_banner(), move || match ui.route.get() {
+            leptos::html::main().class("content").child((
+                connection_banner(),
+                policy_notice(),
+                move || match ui.route.get() {
                     Route::Friends => friends(),
                     Route::Channel(id) => chat::conversation(id),
-                })),
+                },
+            )),
         ))
         .into_any()
 }
@@ -105,6 +109,54 @@ fn connection_banner() -> AnyView {
             }
         };
         Some(div().class("banner").role("status").child(text))
+    })
+    .into_any()
+}
+
+/// New terms of the instance. The user accepts them with a click (I9).
+fn policy_notice() -> AnyView {
+    let ui = ui();
+    let changes = RwSignal::new(Vec::<PolicyChangeView>::new());
+    Effect::new(move |_| {
+        if ui.connection.get() == Connection::Online {
+            ui.ask(Command::ListPolicyChanges, move |reply| {
+                if let Reply::PolicyChanges(found) = reply {
+                    changes.try_set(found);
+                }
+            });
+        }
+    });
+    (move || {
+        let found = changes.get();
+        (!found.is_empty()).then(|| {
+            div().class("notice").role("status").child((
+                strong().child(ui.t(|t| t.policy_title)),
+                ul().class("lines").child(
+                    found
+                        .into_iter()
+                        .map(|change| {
+                            li().child((
+                                div().class("grow").child((
+                                    p().child(crate::text::safe_name(&change.description).text),
+                                    p().class("hint").child(move || {
+                                        let date = date_only(ui, change.effective_at);
+                                        fill(ui.texts().policy_date, date)
+                                    }),
+                                )),
+                                text_button(Tone::Plain, ui.t(|t| t.policy_read), move || {
+                                    ui.dialog.set(Some(Dialog::Link(change.url.clone())));
+                                }),
+                            ))
+                        })
+                        .collect_view(),
+                ),
+                text_button(Tone::Primary, ui.t(|t| t.policy_accept), move || {
+                    ui.ask(Command::AcceptPolicyChanges, move |_| {
+                        changes.try_set(Vec::new());
+                    });
+                }),
+            ))
+        })
     })
     .into_any()
 }
@@ -425,6 +477,11 @@ fn server_panel(id: ServerId) -> AnyView {
     let can_manage =
         Memo::new(move |_| view.with(|s| s.as_ref().is_some_and(|s| s.abilities.manage_channel)));
     let new_channel = id.clone();
+    let has_unread = Memo::new({
+        let id = id.clone();
+        move |_| server_unread(ui, &id).0
+    });
+    let read = id.clone();
     nav()
         .class("panel")
         .aria_label(ui.t(|t| t.channels))
@@ -437,6 +494,14 @@ fn server_panel(id: ServerId) -> AnyView {
                     can_manage.get().then(|| {
                         icon_button(Icon::Plus, ui.t(|t| t.new_channel), move || {
                             ui.dialog.set(Some(Dialog::NewChannel(id.clone())));
+                        })
+                    })
+                },
+                move || {
+                    let id = read.clone();
+                    has_unread.get().then(|| {
+                        icon_button(Icon::Check, ui.t(|t| t.mark_all_read), move || {
+                            ui.mark_server_read(id.clone());
                         })
                     })
                 },

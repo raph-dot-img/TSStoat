@@ -36,6 +36,7 @@ pub struct State {
     pub next_metadata: FileMetadata,
     requests: BTreeMap<RequestId, MessageId>,
     pub media_reads: u32,
+    pub policies: Vec<PolicyChangeView>,
     old_session_revoked: bool,
 }
 
@@ -101,6 +102,8 @@ fn all_abilities() -> Abilities {
         manage_nicknames: true,
         change_own_nickname: true,
         invite: true,
+        manage_emojis: true,
+        view_audit_log: true,
     }
 }
 
@@ -268,6 +271,7 @@ impl Default for Demo {
                 next_metadata: FileMetadata::NotApplicable,
                 requests: BTreeMap::new(),
                 media_reads: 0,
+                policies: Vec::new(),
                 old_session_revoked: false,
             }),
             events: broadcast::channel(256).0,
@@ -455,6 +459,40 @@ impl Demo {
                 }
                 self.enter(state, Phase::Ready)
             }
+            Command::ListPolicyChanges => Ok(Reply::PolicyChanges(state.policies.clone())),
+            Command::AcceptPolicyChanges => {
+                state.policies.clear();
+                Ok(Reply::Done)
+            }
+            Command::ListMfaMethods => Ok(Reply::MfaMethods(vec![
+                MfaMethod::Totp,
+                MfaMethod::Recovery,
+            ])),
+            Command::FetchAuditLog { before, .. } => {
+                let kinds = [
+                    AuditKind::MessageBulkDelete,
+                    AuditKind::MemberKick,
+                    AuditKind::Unknown,
+                ];
+                let first = if before.is_some() { 3 } else { 0 };
+                let entry = |(index, kind)| AuditEntryView {
+                    id: AuditEntryId::new(format!("e{}", first + index)).unwrap(),
+                    at: now() - (first + index) as i64 * HOUR,
+                    by: user("alice"),
+                    kind,
+                    target: (kind == AuditKind::MemberKick).then(|| user("bob")),
+                    channel: Some(channel("general")),
+                    role: None,
+                    name: None,
+                    count: (kind == AuditKind::MessageBulkDelete).then_some(12),
+                    reason: Some(format!("raison {}", first + index)),
+                };
+                Ok(Reply::AuditLog(AuditLogPage {
+                    entries: kinds.into_iter().enumerate().map(entry).collect(),
+                    users: Vec::new(),
+                    has_older: before.is_none(),
+                }))
+            }
             Command::ListAccountSessions => Ok(Reply::AccountSessions(
                 [("s1", "TSStoat", true), ("s2", "Vieux téléphone", false)]
                     .into_iter()
@@ -526,7 +564,12 @@ impl Demo {
                     abilities: all_abilities(),
                 }],
                 channels: state.channels.values().cloned().collect(),
-                emojis: Vec::new(),
+                emojis: vec![EmojiView {
+                    id: EmojiId::new(format!("E{:0>25}", "loutre")).unwrap(),
+                    name: "loutre".into(),
+                    server: Some(server()),
+                    media: MediaRef::new("png").unwrap(),
+                }],
                 notifications: NotificationRules::default(),
             }))),
             Command::FetchMessages { channel, anchor } => {
