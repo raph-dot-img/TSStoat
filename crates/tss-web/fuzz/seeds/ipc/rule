@@ -1,0 +1,1 @@
+{"set_notification_rule": {"target": {"server": "01HZX2N8R7Q8Z3V8T0WJ2M4K5P"}, "rule": {"level": "mention", "mute": {"until": 5}}}}
