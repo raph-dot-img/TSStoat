@@ -202,7 +202,9 @@ pub fn channel_dialog(id: ChannelId) -> AnyView {
     });
     let permissions = (channel.server.is_some() && channel.abilities.manage_permissions)
         .then(|| channel_permissions(ui, &channel));
-    let can_encrypt_end = channel.security.state == EncryptionState::Encrypted;
+    // The protocol has no end of the encryption for a group.
+    let can_encrypt_end =
+        channel.kind == ChannelKind::Direct && channel.security.state == EncryptionState::Encrypted;
     let end = can_encrypt_end.then(|| {
         let channel = id.clone();
         text_button(Tone::Danger, ui.t(|t| t.end_encryption), move || {

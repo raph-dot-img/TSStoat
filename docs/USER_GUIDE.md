@@ -4,8 +4,6 @@
 
 Dans ce guide, un texte en gras est un texte de l'interface.
 
-TSStoat est en développement. Si un bouton de ce guide n'est pas dans ton interface, ta version ne gère pas encore cette fonction.
-
 ## 1. Avant de commencer
 
 TSStoat est un client non officiel, sans lien avec Stoat ni avec Signal. Il n'a pas eu d'audit externe.
@@ -20,7 +18,7 @@ Conseil : utilise un profil de navigateur sans extension.
 
 1. Lance `tsstoat`. L'interface s'ouvre dans ton navigateur.
 2. Lis les limites. Clique sur **J'ai lu ces limites**.
-3. Choisis une phrase secrète de 12 caractères au minimum. Le bouton **Proposer une phrase** en crée une bonne.
+3. Choisis une phrase secrète de 12 caractères au minimum. TSStoat refuse une phrase trop facile à deviner. Le bouton **Proposer une phrase** en crée une bonne.
 4. Écris cette phrase dans un endroit sûr. Personne ne peut la retrouver. Si tu la perds, tes données locales sont perdues.
 5. Clique sur **Créer le coffre**.
 6. Entre ton e-mail et ton mot de passe Stoat. Clique sur **Se connecter**.
@@ -76,9 +74,14 @@ Les deux personnes doivent utiliser TSStoat.
 
 L'offre expire après 7 jours. Tu peux cliquer sur **Annuler l'offre** avant.
 
-Pour un groupe, chaque membre doit accepter. Le groupe reste en clair tant qu'une personne manque. L'interface montre qui manque.
+Pour un groupe :
 
-Pour arrêter, clique sur **Arrêter le chiffrement** dans les réglages de la conversation. L'autre personne doit donner son accord.
+1. Chaque membre clique sur **Activer le chiffrement**. Le groupe reste en clair tant qu'une personne manque. L'interface montre qui manque.
+2. Quand tout le monde est prêt, contrôle la liste des membres. Clique sur **Confirmer ces membres**.
+
+Dans un groupe, l'offre expire après 30 jours. Un groupe chiffré ne peut pas revenir en clair. Pour parler en clair, crée un autre groupe.
+
+Pour arrêter dans une conversation à deux, clique sur **Arrêter le chiffrement** dans les réglages de la conversation. L'autre personne doit donner son accord.
 
 Les anciens messages en clair restent lisibles par Stoat. Le chiffrement ne protège que les messages suivants.
 
@@ -108,9 +111,11 @@ TSStoat bloque l'envoi et affiche une alerte. Causes possibles :
 
 Dans un groupe, un nouveau membre bloque aussi l'envoi. La liste des membres vient de Stoat, et Stoat peut mentir. Confirme seulement les personnes que tu attends.
 
+Si Stoat montre soudain une autre personne dans une conversation chiffrée, l'envoi est bloqué aussi. Préviens ton contact par un autre moyen.
+
 ## 9. Messages illisibles et messages éphémères
 
-- **Message illisible : session inconnue.** Clique sur **Renouveler la session**. TSStoat n'envoie rien avant ton clic.
+- **Message illisible : session inconnue.** Clique sur **Renouveler la session**. TSStoat n'envoie rien avant ton clic. L'autre personne doit ensuite cliquer sur **Accepter**.
 - Un message arrivé en clair dans une conversation chiffrée porte une alerte rouge. Ne crois pas son contenu : l'instance peut l'avoir écrit.
 - **Messages éphémères** efface les copies locales après la durée choisie. La copie chiffrée reste sur le serveur. Ton correspondant peut aussi garder une copie.
 
@@ -213,8 +218,6 @@ Les données sont dans ces dossiers. Un profil est un sous-dossier `profile-<nom
 
 In this guide, a text in bold is a text of the interface.
 
-TSStoat is in development. If a button of this guide is not in your interface, your version does not support this function yet.
-
 ## 1. Before you start
 
 TSStoat is an unofficial client, not affiliated with Stoat or Signal. It has had no external audit.
@@ -229,7 +232,7 @@ Advice: use a browser profile without extensions.
 
 1. Start `tsstoat`. The interface opens in your browser.
 2. Read the limits. Click **I have read these limits**.
-3. Choose a passphrase of 12 characters or more. The button **Suggest a passphrase** makes a good one.
+3. Choose a passphrase of 12 characters or more. TSStoat refuses a passphrase that is too easy to guess. The button **Suggest a passphrase** makes a good one.
 4. Write this passphrase in a safe place. Nobody can recover it. If you lose it, your local data is lost.
 5. Click **Create the vault**.
 6. Enter your Stoat e-mail and password. Click **Log in**.
@@ -285,9 +288,14 @@ Both people must use TSStoat.
 
 The offer expires after 7 days. You can click **Cancel the offer** before.
 
-For a group, each member must accept. The group stays in clear while a person is missing. The interface shows who is missing.
+For a group:
 
-To stop, click **End encryption** in the settings of the conversation. The other person must agree.
+1. Each member clicks **Enable encryption**. The group stays in clear while a person is missing. The interface shows who is missing.
+2. When everybody is ready, check the list of members. Click **Confirm these members**.
+
+In a group, the offer expires after 30 days. An encrypted group cannot go back to clear. To talk in clear, create another group.
+
+To stop in a conversation of two people, click **End encryption** in the settings of the conversation. The other person must agree.
 
 Stoat can still read the old clear messages. The encryption protects only the messages that follow.
 
@@ -317,9 +325,11 @@ TSStoat blocks sending and shows an alert. Possible causes:
 
 In a group, a new member also blocks sending. The list of members comes from Stoat, and Stoat can lie. Confirm only the people that you expect.
 
+If Stoat suddenly shows another person in an encrypted conversation, sending is also blocked. Tell your contact by another channel.
+
 ## 9. Unreadable messages and disappearing messages
 
-- **Unreadable message: unknown session.** Click **Renew the session**. TSStoat sends nothing before your click.
+- **Unreadable message: unknown session.** Click **Renew the session**. TSStoat sends nothing before your click. The other person must then click **Accept**.
 - A message that arrived in clear in an encrypted conversation has a red alert. Do not trust its content: the instance can have written it.
 - **Disappearing messages** erases the local copies after the time that you choose. The encrypted copy stays on the server. Your contact can also keep a copy.
 
