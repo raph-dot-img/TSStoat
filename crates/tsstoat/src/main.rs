@@ -56,7 +56,7 @@ fn main() -> ExitCode {
                 .and_then(|profile| Ok(backup::import(&profile, Path::new(&file), keep_devices)?)),
         ),
         Some(Action::VerifyRelease(file)) => report(verify_release(Path::new(&file))),
-        Some(Action::UpdateCheck) => report(update_check()),
+        Some(Action::UpdateCheck(route)) => report(update_check(route)),
         Some(Action::Doctor) => {
             if doctor::run(paths::base_directory().as_deref()) {
                 ExitCode::SUCCESS
@@ -91,6 +91,6 @@ fn verify_release(file: &Path) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn update_check() -> Result<(), Box<dyn std::error::Error>> {
-    Ok(update::check().await?)
+async fn update_check(route: cli::Route) -> Result<(), Box<dyn std::error::Error>> {
+    Ok(update::check(route).await?)
 }

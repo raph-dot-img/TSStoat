@@ -19,8 +19,9 @@ Advice: use a browser profile without extensions.
 3. Choose a passphrase of 12 characters or more. TSStoat refuses a passphrase that is too easy to guess. The button **Suggest a passphrase** makes a good one.
 4. Write this passphrase in a safe place. Nobody can recover it. If you lose it, your local data is lost.
 5. Click **Create the vault**.
-6. Enter your Stoat e-mail and password. Click **Log in**.
-7. If your account has two-step verification, enter the code.
+6. To hide your IP address from Stoat, choose **Through Tor** now, before you log in (section 17).
+7. Enter your Stoat e-mail and password. Click **Log in**.
+8. If your account has two-step verification, enter the code.
 
 TSStoat does not create Stoat accounts. Use the official client for this.
 
@@ -197,10 +198,43 @@ Each profile has its own vault, passphrase and account.
 tsstoat --profile work
 ```
 
-## 17. Problems
+## 17. Tor and proxy
+
+TSStoat can send all its traffic through Tor or another SOCKS5 proxy. This is off at first.
+
+1. Start Tor. With Tor Browser, keep it open.
+2. Set **Connection to Stoat** to **Through Tor**. You find it in the login form, or in **Settings**, then **Network**.
+3. Check **IP address and port of the proxy**. The Tor service uses `127.0.0.1:9050`. Tor Browser uses `127.0.0.1:9150`.
+4. Click **Log in**, or **Save** in the settings.
+
+In the settings, a change locks the vault. The next unlock uses the new connection. Attached files that are not sent yet are removed.
+
+If the proxy stops, TSStoat stays offline until it comes back. It never connects directly instead.
+
+What Tor does not hide:
+
+- Stoat still knows your account, your contacts and the times when you use it.
+- If you used this account without Tor before, Stoat already saw your IP address.
+- A link opens in your browser, not in TSStoat. The site can see your IP address. To stay hidden, copy the address into Tor Browser.
+
+Warning: version 0.1.0 does not know this setting. If you go back to it, it connects directly as soon as you unlock the vault, and Stoat sees your IP address. Click **Log out** before you go back.
+
+**Through another SOCKS5 proxy** works in the same way. TSStoat does not support a proxy password.
+
+The search for a new version does not know the setting of the interface. Use:
+
+```sh
+tsstoat update check --tor
+tsstoat update check --tor=127.0.0.1:9150
+```
+
+Without an option, the command asks before it connects directly.
+
+## 18. Problems
 
 | Problem | Solution |
 |---|---|
+| The connection through the proxy fails | Check that Tor is running and that the port is right (9050 or 9150). Tor can need a minute after its start |
 | The browser does not open | Start `tsstoat --no-open`. Open the address that it shows. It works once, for 60 seconds |
 | **Open TSStoat from the program** | Press Enter in the terminal, or start TSStoat again |
 | Lost passphrase | There is no solution. Delete the folder of the profile, then start again. Your local data is lost, your Stoat account stays |

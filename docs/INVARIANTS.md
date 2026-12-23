@@ -46,7 +46,7 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 - Test, members: `i6_a_phantom_member_or_device_blocks_the_message`, `i6_a_new_member_blocks_the_group_until_the_confirmation`, `i6_different_member_lists_give_a_warning`, `i6_an_added_member_is_visible`.
 - Test, order: `i6_dropped_events_are_found_in_the_history`, `i6_replayed_and_reordered_events_are_visible_to_the_caller`, `i6_catch_up_ends_when_the_server_repeats_a_page`, `i6_any_order_of_events_keeps_the_state_consistent`.
 - Test, size and format: `i6_giant_answers_are_cut`, `i6_nested_groups_are_bounded`, `i6_random_bytes_never_panic`, `i6_a_member_cannot_make_our_records_look_damaged`, `i6_arbitrary_events_do_not_stop_the_client`, `i6_no_text_makes_the_parser_panic`.
-- Test, network: `i6_a_download_never_leaves_the_file_server`, `i6_a_redirect_cannot_leave_the_file_server`, `i6_a_public_instance_cannot_point_at_the_local_network`, `i6_private_addresses_are_recognised`.
+- Test, network: `i6_a_download_never_leaves_the_file_server`, `i6_a_redirect_cannot_leave_the_file_server`, `i6_a_public_instance_cannot_point_at_the_local_network`, `i6_private_addresses_are_recognised`, `i6_a_limited_authority_keeps_its_limits`.
 - Fuzzing: envelope, received ciphertexts, identity document, passphrase file, backup, link package and archive data (`crates/tss-crypto/fuzz`, `crates/tss-core/fuzz`). Markdown (`crates/tss-ui/fuzz`). Commands of the page and raw requests to the local server, HTTP and WebSocket (`crates/tss-web/fuzz`). Stoat events (`crates/tss-stoat/fuzz`); this target also checks that an account outside a channel gets no permission in it. Each target ran for 10 minutes on 2026-12-22 without a crash.
 - **Gap**: a server that deletes or delays messages is not always visible.
 
@@ -78,8 +78,10 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 - Test: `i10_the_instance_configuration_is_checked`, `i10_link_images_go_through_the_proxy_of_the_instance`, `i6_a_download_never_leaves_the_file_server`.
 - Test, the manual search for a new version: `i10_redirects_stay_at_github`.
+- Test, proxy: `i10_all_the_traffic_goes_through_the_proxy`, `i10_behind_a_proxy_no_name_is_looked_up_here`, `i10_nothing_goes_around_the_proxy_from_the_first_connection`, `i10_a_sign_in_without_the_proxy_fails_and_stays_silent`, `i10_a_change_of_route_locks_the_vault`, `i10_the_search_goes_through_the_proxy_or_fails`, `i10_tor_is_chosen_before_the_first_connection`. The simulated server announces a port that is a trap, and only the proxy leads to the real one: `the_trap_sees_a_direct_connection` checks the trap itself.
 - Structure: only `tss-stoat` opens connections to the outside, with one exception. `tsstoat update check` contacts GitHub (`crates/tsstoat/src/update.rs`), only when the user types this command. The interface never does.
 - **Gap**: no test records all the connections of the release program.
+- **Gap**: the behaviour behind a proxy was never tested on Windows or macOS, nor with the real Stoat instance.
 
 ## I11. No unsafe code
 

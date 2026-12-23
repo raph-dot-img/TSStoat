@@ -70,7 +70,8 @@ pub fn phase(program: &Program) -> Phase {
 
 pub async fn until(events: &mut Receiver<Event>, wanted: impl Fn(&Event) -> bool) {
     let wait = async { while !wanted(&events.recv().await.unwrap()) {} };
-    tokio::time::timeout(Duration::from_secs(10), wait)
+    // Windows takes about 2 seconds to refuse each connection to a closed local port.
+    tokio::time::timeout(Duration::from_secs(30), wait)
         .await
         .expect("the event did not arrive");
 }

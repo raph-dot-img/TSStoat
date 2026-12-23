@@ -42,14 +42,23 @@ TSStoat has had **no external audit**. Do not use it where a failure could put s
 | Injects a clear message in an encrypted conversation | Red alert; never shown as protected | |
 | Forces a return to clear text | End of encryption is asked in an encrypted message and confirmed by each side (I3) | |
 | Sends huge, deep or malformed data | Strict bounds before decoding, fuzzing | Denial of service of one account stays possible |
-| Makes the program contact another host | Media relay limited to the hosts announced by the instance, private addresses blocked, no cross-host redirect | The instance knows the IP address of the user |
+| Makes the program contact another host | Media relay limited to the hosts announced by the instance, private addresses blocked, no cross-host redirect | Without a proxy, the instance knows the IP address of the user |
 | Makes the program act alone | Each write needs a user action (I9) | |
 
 ### B. A network observer, including one who stores traffic
 
 - HTTPS protects the link with the instance. PQXDH and the post-quantum ratchet protect encrypted messages if the traffic is stored for a future quantum computer.
 - Each file has its own age identity, of the post-quantum type of the `age` crate. It travels only inside a libsignal message. Its public recipient is never published, not even in a log: this keeps the file secret even if the public-key algorithm falls.
-- The observer sees the instance, times and volumes.
+- The observer sees the instance, times and volumes. With Tor, the observer near the user sees Tor instead of the instance.
+
+**Optional proxy (Tor or SOCKS5).** API, events, files and names all go through it, or nothing leaves (ADR 0101). What remains:
+
+- Tor hides the IP address, not the account: the instance still knows who signs in, when, and with whom they speak. An account that was used once without Tor is already linked to an IP address.
+- Somebody who sees both ends of Tor can compare times and volumes.
+- A SOCKS5 proxy that is not Tor knows the IP address of the user and the servers. If it is on another machine, the network between the two sees them too. The content stays under HTTPS.
+- The links open in the browser, outside of the proxy.
+- `tsstoat update check` has its own options. Without them, it asks before a direct connection.
+- Behind a proxy, a revoked certificate is not detected: the question to the authority would avoid the proxy.
 
 ### C. A malicious web site in the same browser
 
@@ -108,7 +117,7 @@ What remains: a site can find out that a program listens on the port, by timing.
 
 ## 5. Out of scope
 
-Anonymity, censorship resistance, protection of the Stoat account itself (its password and MFA), availability of the instance, and side channels in the hardware.
+Complete anonymity (the proxy hides an address, nothing more), censorship resistance, protection of the Stoat account itself (its password and MFA), availability of the instance, and side channels in the hardware.
 
 ## 6. Local interface: rules that a review must check
 

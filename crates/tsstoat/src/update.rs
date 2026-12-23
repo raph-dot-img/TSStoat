@@ -7,11 +7,12 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use reqwest::header::LOCATION;
-use reqwest::redirect::Policy;
 use reqwest::{Client, Response, Url};
 
+use crate::cli::Route;
 use crate::release::{self, Release, Version};
 use crate::texts::{Texts, texts};
+use tss_stoat::Proxy;
 
 /// Page of the releases. The only address of this module.
 const RELEASES: &str = "https://github.com/raph-dot-img/TSStoat/releases";
@@ -30,6 +31,8 @@ pub enum Error {
     NoRelease,
     #[error("the download failed")]
     Download,
+    #[error("the proxy needs an IP address and a port, for example 127.0.0.1:9050")]
+    ProxyAddress,
     #[error("the server redirects to an unexpected address")]
     Redirect,
     #[error("the file is too large")]
@@ -89,13 +92,10 @@ trait Source {
 struct GitHub(Client);
 
 impl GitHub {
-    fn new() -> Result<Self, Error> {
-        let tls = tss_stoat::tls_config(&[b"h2", b"http/1.1"]).map_err(|_| Error::Tls)?;
-        Client::builder()
-            .tls_backend_preconfigured(tls)
+    fn new(proxy: Option<&Proxy>) -> Result<Self, Error> {
+        tss_stoat::client_builder(proxy)
+            .map_err(|_| Error::Tls)?
             .https_only(true)
-            .no_proxy()
-            .redirect(Policy::none())
             .user_agent("tsstoat")
             .timeout(TIMEOUT)
             .build()
@@ -260,25 +260,42 @@ fn install(program: &Path, content: &[u8]) -> std::io::Result<PathBuf> {
 }
 
 /// Only the full word counts. A script cannot answer: there is no option to skip the question.
-fn confirmed(texts: &Texts) -> bool {
+fn confirmed(texts: &Texts, without_terminal: &str, question: &str) -> bool {
     let input = std::io::stdin();
     if !input.is_terminal() {
-        println!("{}", texts.no_terminal);
+        println!("{without_terminal}");
         return false;
     }
-    print!("{}", texts.type_yes);
+    print!("{question}");
     let _ = std::io::stdout().flush();
     let mut answer = String::new();
     input.lock().read_line(&mut answer).is_ok() && answer.trim() == texts.yes
 }
 
 /// Runs the command.
-pub async fn check() -> Result<(), Error> {
+pub async fn check(route: Route) -> Result<(), Error> {
     let texts = texts();
+    let proxy = match route {
+        Route::Direct => None,
+        Route::Tor(address) => Some(Proxy::tor(&address)),
+        Route::Socks5(address) => Some(Proxy::socks5(&address)),
+        Route::Ask => {
+            println!("{}", texts.direct_warning);
+            if !confirmed(texts, texts.direct_no_terminal, texts.type_yes_direct) {
+                println!("{}", texts.nothing_sent);
+                return Ok(());
+            }
+            None
+        }
+    };
+    let proxy = proxy.transpose().map_err(|_| Error::ProxyAddress)?;
     let platform = platform().ok_or(Error::UnsupportedPlatform)?;
     let current = Version::parse(env!("CARGO_PKG_VERSION")).ok_or(release::Error::Malformed)?;
-    let source = GitHub::new()?;
+    let source = GitHub::new(proxy.as_ref())?;
     println!("{} {RELEASES}", texts.contacting);
+    if let Some(proxy) = &proxy {
+        println!("{} {}", texts.through, proxy.address());
+    }
     let Some(update) = find(&source, release::KEY, current, platform).await? else {
         println!("{} {current}", texts.latest);
         return Ok(());
@@ -288,7 +305,7 @@ pub async fn check() -> Result<(), Error> {
         .and_then(std::fs::canonicalize)
         .map_err(Error::Install)?;
     println!("{} {}", texts.replace, program.display());
-    if !confirmed(texts) {
+    if !confirmed(texts, texts.no_terminal, texts.type_yes) {
         println!("{}", texts.unchanged);
         return Ok(());
     }
@@ -377,6 +394,25 @@ mod tests {
             find(&server("9.8.7"), TEST_KEY, current, "riscv64").await,
             Err(Error::NoProgram(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn i10_the_search_goes_through_the_proxy_or_fails() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // The proxy leads to a server that is not GitHub: the certificate check must fail.
+        let proxy = tss_mock::SocksProxy::start(0, server.local_addr().unwrap())
+            .await
+            .unwrap();
+        tokio::spawn(async move { while server.accept().await.is_ok() {} });
+        let route = Proxy::tor(&proxy.address().to_string()).unwrap();
+        let source = GitHub::new(Some(&route)).unwrap();
+        assert!(matches!(source.latest().await, Err(Error::Download)));
+        let visits = proxy.visits();
+        assert_eq!(visits.len(), 1);
+        assert_eq!(
+            (visits[0].by_name, &*visits[0].host, visits[0].port),
+            (true, "github.com", 443)
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@ usage: tsstoat [--no-open] [--profile <name>]
        tsstoat backup export [--profile <name>] <file>
        tsstoat backup import [--profile <name>] [--keep-devices] <file>
        tsstoat verify-release <file>
-       tsstoat update check
+       tsstoat update check [--tor[=<address>] | --proxy=<address> | --direct]
        tsstoat doctor
        tsstoat version
 
@@ -15,6 +15,11 @@ usage: tsstoat [--no-open] [--profile <name>]
   verify-release     check a published file, or all the files of SHA512SUMS
   update check       look for a new version, and ask before it replaces anything
   doctor             check this system; changes nothing and stays offline
+
+  --tor              look for the new version through Tor, at 127.0.0.1:9050
+  --tor=<address>    the same with another address; Tor Browser: 127.0.0.1:9150
+  --proxy=<address>  the same through a SOCKS5 proxy: IP address and port
+  --direct           connect directly, without a question: GitHub sees your IP address
 
   --no-open          show the address of the interface, do not open a browser
   --keep-devices     the devices of the backup still work: keep them
@@ -38,6 +43,17 @@ impl Default for Options {
     }
 }
 
+/// How `update check` reaches GitHub. The proxy of the interface is inside the vault, so this
+/// command cannot know it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    /// The user said nothing: ask before a direct connection.
+    Ask,
+    Direct,
+    Tor(String),
+    Socks5(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Run(Options),
@@ -52,7 +68,7 @@ pub enum Action {
     },
     /// Path of the file.
     VerifyRelease(String),
-    UpdateCheck,
+    UpdateCheck(Route),
     Doctor,
     Version,
     Help,
@@ -72,8 +88,14 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
         Some("doctor") => Some(Action::Doctor),
         Some("update") => {
             arguments.next();
-            arguments.peek().filter(|word| *word == "check")?;
-            Some(Action::UpdateCheck)
+            arguments.next_if(|word| word == "check")?;
+            let route = arguments
+                .next()
+                .map_or(Some(Route::Ask), |word| route(&word))?;
+            return arguments
+                .next()
+                .is_none()
+                .then_some(Action::UpdateCheck(route));
         }
         Some("verify-release") => {
             arguments.next();
@@ -107,6 +129,18 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
         options.profile = profile;
     }
     Some(Action::Run(options))
+}
+
+fn route(word: &str) -> Option<Route> {
+    Some(match word {
+        "--direct" => Route::Direct,
+        "--tor" => Route::Tor(tss_stoat::Proxy::TOR.to_owned()),
+        _ => match word.split_once('=')? {
+            ("--tor", address) => Route::Tor(address.to_owned()),
+            ("--proxy", address) => Route::Socks5(address.to_owned()),
+            _ => return None,
+        },
+    })
 }
 
 fn parse_backup(mut arguments: impl Iterator<Item = String>) -> Option<Action> {
@@ -169,7 +203,21 @@ mod tests {
         assert_eq!(read("version"), Some(Action::Version));
         assert_eq!(read("--help"), Some(Action::Help));
         assert_eq!(read("doctor"), Some(Action::Doctor));
-        assert_eq!(read("update check"), Some(Action::UpdateCheck));
+        for (line, route) in [
+            ("update check", Route::Ask),
+            ("update check --direct", Route::Direct),
+            ("update check --tor", Route::Tor("127.0.0.1:9050".into())),
+            (
+                "update check --tor=127.0.0.1:9150",
+                Route::Tor("127.0.0.1:9150".into()),
+            ),
+            (
+                "update check --proxy=10.0.0.2:1080",
+                Route::Socks5("10.0.0.2:1080".into()),
+            ),
+        ] {
+            assert_eq!(read(line), Some(Action::UpdateCheck(route)), "{line}");
+        }
         assert_eq!(
             read("verify-release SHA512SUMS"),
             Some(Action::VerifyRelease("SHA512SUMS".to_owned()))
@@ -210,6 +258,8 @@ mod tests {
             "update",
             "update now",
             "update check now",
+            "update check --proxy",
+            "update check --tor --direct",
             "verify-release",
             "verify-release a b",
             "run",

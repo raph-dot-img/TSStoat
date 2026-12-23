@@ -8,11 +8,13 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tokio::sync::watch;
 
 use crate::action::HumanAction;
 use crate::error::{ApiErrorKind, Error, Result};
 use crate::instance::{ApiUrl, Instance};
 use crate::net::Resolver;
+use crate::proxy::Proxy;
 use crate::ratelimit::RateLimiter;
 use crate::routes::{Method, Route};
 use crate::tls;
@@ -31,6 +33,8 @@ pub struct ClientConfig {
     pub max_rate_limit_wait: Duration,
     /// Largest JSON answer.
     pub max_response_bytes: u64,
+    /// Route of all the traffic. `None` connects directly.
+    pub proxy: Option<Proxy>,
 }
 
 impl Default for ClientConfig {
@@ -42,6 +46,7 @@ impl Default for ClientConfig {
             transfer_timeout: Duration::from_secs(600),
             max_rate_limit_wait: Duration::from_secs(20),
             max_response_bytes: 32 * 1024 * 1024,
+            proxy: None,
         }
     }
 }
@@ -154,15 +159,25 @@ pub(crate) struct Http {
     pub(crate) config: Arc<ClientConfig>,
     /// One try only, without any wait.
     pub(crate) impatient: bool,
+    /// Becomes `true` once, for all the copies.
+    closed: Arc<watch::Sender<bool>>,
 }
 
+/// A proxy adds time to each connection: Tor builds a circuit through three relays.
+pub(crate) const PROXY_PATIENCE: u32 = 3;
+
 impl Http {
-    pub(crate) fn new(config: ClientConfig, resolver: Resolver) -> Result<Self> {
+    pub(crate) fn new(mut config: ClientConfig, resolver: Resolver) -> Result<Self> {
+        if config.proxy.is_some() {
+            config.connect_timeout *= PROXY_PATIENCE;
+            config.request_timeout *= PROXY_PATIENCE;
+        }
         Ok(Self {
             client: client(&config, resolver)?,
             limiter: Arc::default(),
             config: Arc::new(config),
             impatient: false,
+            closed: Arc::new(watch::Sender::new(false)),
         })
     }
 
@@ -238,8 +253,30 @@ impl Http {
         self.send(policy, request).await.map(|answer| answer.body)
     }
 
-    /// Sends a request, waits for rate limits, and tries again when it is safe.
+    pub(crate) fn close(&self) {
+        self.closed.send_replace(true);
+    }
+
+    /// Sends a request, waits for rate limits, and tries again when it is safe. Stops at once
+    /// when the client is closed.
     pub(crate) async fn send(
+        &self,
+        policy: Policy<'_>,
+        request: impl Fn() -> RequestBuilder,
+    ) -> Result<Answer> {
+        let mut closed = self.closed.subscribe();
+        let closed = async move {
+            let _ = closed.wait_for(|closed| *closed).await;
+        };
+        tokio::select! {
+            biased;
+            // The server may have the request: the caller must look for its effect.
+            () = closed => Err(Error::ConnectionLost),
+            answer = self.send_until_done(policy, request) => answer,
+        }
+    }
+
+    async fn send_until_done(
         &self,
         policy: Policy<'_>,
         request: impl Fn() -> RequestBuilder,
@@ -263,7 +300,7 @@ impl Http {
                 Error::RateLimited { retry_after } => {
                     self.wait_for_limit(&mut waited, *retry_after).await?
                 }
-                Error::Connect => tokio::time::sleep(backoff(retries)).await,
+                Error::Connect | Error::Proxy => tokio::time::sleep(backoff(retries)).await,
                 Error::ConnectionLost
                 | Error::Api {
                     status: 502..=504, ..
@@ -289,7 +326,12 @@ impl Http {
         policy: Policy<'_>,
         request: &impl Fn() -> RequestBuilder,
     ) -> Result<Answer> {
-        let response = request().send().await.map_err(|e| transport_error(&e))?;
+        let response = request().send().await.map_err(|error| {
+            match (transport_error(&error), &self.config.proxy) {
+                (Error::Connect, Some(_)) => Error::Proxy,
+                (error, _) => error,
+            }
+        })?;
         self.record_limit(policy.bucket, response.headers());
         let status = response.status();
         if status.is_success() {
@@ -358,15 +400,39 @@ impl Http {
     }
 }
 
-/// No proxy from the environment, no redirect, no cookie.
-fn client(config: &ClientConfig, resolver: Resolver) -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .tls_backend_preconfigured(tls::client_config(&[b"h2", b"http/1.1"])?)
+/// Refuses every name. Behind a proxy, reqwest has no reason to ask: if it ever does, the call
+/// fails instead of a leak.
+struct NoLookup;
+
+impl reqwest::dns::Resolve for NoLookup {
+    fn resolve(&self, _: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async { Err("no name is resolved outside of the proxy".into()) })
+    }
+}
+
+/// Base of every HTTP client of the program: no proxy from the environment, no redirect, no
+/// cookie. With a proxy, no connection and no DNS question goes around it.
+pub fn client_builder(proxy: Option<&Proxy>) -> Result<reqwest::ClientBuilder> {
+    let builder = reqwest::Client::builder()
+        .tls_backend_preconfigured(tls::client_config(&[b"h2", b"http/1.1"], proxy.is_some())?)
         .https_only(!cfg!(feature = "insecure-loopback"))
-        .dns_resolver(Arc::new(resolver))
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .referer(false)
+        .referer(false);
+    Ok(match proxy {
+        Some(proxy) => builder
+            .proxy(proxy.for_http()?)
+            .dns_resolver(Arc::new(NoLookup)),
+        None => builder,
+    })
+}
+
+fn client(config: &ClientConfig, resolver: Resolver) -> Result<reqwest::Client> {
+    let mut builder = client_builder(config.proxy.as_ref())?;
+    if config.proxy.is_none() {
+        builder = builder.dns_resolver(Arc::new(resolver));
+    }
+    builder
         .user_agent(&config.user_agent)
         .connect_timeout(config.connect_timeout)
         .build()

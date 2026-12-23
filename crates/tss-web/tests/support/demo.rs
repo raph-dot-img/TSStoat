@@ -21,6 +21,7 @@ pub struct Demo {
 pub struct State {
     phase: Phase,
     settings: Settings,
+    proxy: Proxy,
     pub channels: BTreeMap<ChannelId, ChannelView>,
     pub messages: BTreeMap<ChannelId, Vec<MessageView>>,
     pub log: Vec<Command>,
@@ -260,6 +261,7 @@ impl Default for Demo {
             state: Mutex::new(State {
                 phase: Phase::NoVault,
                 settings: Settings::default(),
+                proxy: Proxy::default(),
                 channels,
                 messages,
                 log: Vec::new(),
@@ -516,6 +518,11 @@ impl Demo {
                     return Err(ErrorCode::InvalidMfaCode.into());
                 }
                 state.old_session_revoked = true;
+                Ok(Reply::Done)
+            }
+            Command::GetProxy => Ok(Reply::Proxy(state.proxy.clone())),
+            Command::SetProxy(proxy) => {
+                state.proxy = proxy;
                 Ok(Reply::Done)
             }
             Command::GetSettings => Ok(Reply::Settings(state.settings.clone())),

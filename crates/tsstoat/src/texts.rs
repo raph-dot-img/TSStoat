@@ -9,6 +9,13 @@ pub struct Texts {
     pub stopping: &'static str,
     /// Before the address that the search for a new version contacts.
     pub contacting: &'static str,
+    /// Before the address of the proxy.
+    pub through: &'static str,
+    /// Before a direct connection that no option asked for, and its question.
+    pub direct_warning: &'static str,
+    pub type_yes_direct: &'static str,
+    pub direct_no_terminal: &'static str,
+    pub nothing_sent: &'static str,
     pub latest: &'static str,
     pub available: &'static str,
     /// Before the path of the program.
@@ -42,6 +49,11 @@ const FRENCH: Texts = Texts {
     stop: "Appuie sur Ctrl+C pour arrêter.",
     stopping: "Arrêt de TSStoat…",
     contacting: "Connexion à",
+    through: "Par le proxy :",
+    direct_warning: "Cette commande contacte GitHub directement, même si l'interface utilise Tor ou un proxy. GitHub verra ton adresse IP. Pour passer par Tor, relance avec --tor.",
+    type_yes_direct: "Écris « oui » pour te connecter directement : ",
+    direct_no_terminal: "Sans terminal, choisis avec --tor, --proxy=<adresse> ou --direct.",
+    nothing_sent: "Aucune connexion n'a eu lieu.",
     latest: "Tu as la dernière version :",
     available: "Nouvelle version, avec une signature valide :",
     replace: "Programme à remplacer :",
@@ -69,6 +81,11 @@ const ENGLISH: Texts = Texts {
     stop: "Press Ctrl+C to stop.",
     stopping: "TSStoat stops…",
     contacting: "Contacting",
+    through: "Through the proxy:",
+    direct_warning: "This command contacts GitHub directly, even if the interface uses Tor or a proxy. GitHub will see your IP address. To use Tor, run it again with --tor.",
+    type_yes_direct: "Type \"yes\" to connect directly: ",
+    direct_no_terminal: "Without a terminal, choose with --tor, --proxy=<address> or --direct.",
+    nothing_sent: "No connection was made.",
     latest: "You have the latest version:",
     available: "New version, with a valid signature:",
     replace: "Program to replace:",

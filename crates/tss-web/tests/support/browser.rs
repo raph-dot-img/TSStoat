@@ -357,6 +357,31 @@ impl Browser {
         }
     }
 
+    /// Puts the mouse on an element, without a click.
+    pub async fn hover(&mut self, css: &str) {
+        let place = format!(
+            "(() => {{
+                const e = document.querySelector({css});
+                if (!e) return null;
+                e.scrollIntoView({{block: 'center'}});
+                const r = e.getBoundingClientRect();
+                return [r.x + r.width / 2, r.y + r.height / 2];
+            }})()",
+            css = json!(css)
+        );
+        let point = self.wait(&place).await;
+        self.call(
+            "Input.dispatchMouseEvent",
+            json!({"type": "mouseMoved", "x": point[0], "y": point[1]}),
+        )
+        .await;
+        self.wait(&format!(
+            "document.querySelector({}).matches(':hover')",
+            json!(css)
+        ))
+        .await;
+    }
+
     pub async fn insert(&mut self, text: &str) {
         self.call("Input.insertText", json!({"text": text})).await;
     }

@@ -90,6 +90,24 @@ impl Default for Settings {
     }
 }
 
+/// Route of the traffic to Stoat. It is not in [`Settings`]: a backup or a late page must never
+/// put the program back on a direct connection.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Proxy {
+    #[default]
+    Direct,
+    /// `address` is an IP address and a port.
+    Tor { address: String },
+    /// Another SOCKS5 proxy, without authentication.
+    Socks5 { address: String },
+}
+
+impl Proxy {
+    /// Address of the Tor service. Tor Browser uses the port 9150.
+    pub const TOR: &'static str = "127.0.0.1:9050";
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PassphraseStrength {
     /// Estimated logarithm in base 2 of the number of tries.

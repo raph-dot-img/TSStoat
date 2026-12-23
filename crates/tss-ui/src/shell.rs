@@ -105,7 +105,12 @@ fn connection_banner() -> AnyView {
             Connection::Online => return None,
             Connection::Connecting => ui.texts().connecting.to_owned(),
             Connection::Offline { retry_in_ms } => {
-                fill(ui.texts().offline, retry_in_ms.div_ceil(1000))
+                let mut text = fill(ui.texts().offline, retry_in_ms.div_ceil(1000));
+                if ui.has_proxy() {
+                    text.push(' ');
+                    text.push_str(ui.texts().route_offline);
+                }
+                text
             }
         };
         Some(div().class("banner").role("status").child(text))

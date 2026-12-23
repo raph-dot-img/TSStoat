@@ -16,7 +16,7 @@ A problem in Stoat itself, in libsignal, in age or in minisign goes to that proj
 
 ## Versions with corrections
 
-Only the latest version gets corrections. `tsstoat update check` looks for it. The program never looks by itself.
+Only the latest version gets corrections. `tsstoat update check` looks for it. The program never looks by itself. Add `--tor` to hide your IP address from GitHub.
 
 ## Check a download
 

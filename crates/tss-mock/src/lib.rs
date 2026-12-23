@@ -10,6 +10,7 @@
 mod handlers;
 mod id;
 mod server;
+mod socks;
 mod spec;
 mod totp;
 mod world;
@@ -22,6 +23,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+pub use socks::{SocksProxy, Trap, Visit};
 pub use totp::code as totp_code;
 pub use world::{Fault, Hostility, Record};
 
@@ -31,6 +33,8 @@ use world::{Outgoing, World};
 /// A running server. It stops when this value is dropped.
 pub struct MockServer {
     address: SocketAddr,
+    /// Address that the clients know.
+    base: String,
     world: Shared,
     task: JoinHandle<()>,
 }
@@ -42,6 +46,9 @@ pub struct Options {
     pub port: u16,
     /// Applies the limits of the real server. They slow a test down.
     pub rate_limits: bool,
+    /// Port that the server announces instead of its own. The tests of the proxy put a trap
+    /// there, so a client that goes around the proxy is seen.
+    pub announced_port: Option<u16>,
 }
 
 /// An account created for a test.
@@ -76,16 +83,18 @@ impl MockServer {
     pub async fn start(options: Options) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, options.port)).await?;
         let address = listener.local_addr()?;
-        let world = Arc::new(Mutex::new(World::new(
-            format!("http://{address}"),
-            options.rate_limits,
-        )));
+        let base = match options.announced_port {
+            Some(port) => format!("http://localhost:{port}"),
+            None => format!("http://{address}"),
+        };
+        let world = Arc::new(Mutex::new(World::new(base.clone(), options.rate_limits)));
         let router = server::router(world.clone());
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, router).await;
         });
         Ok(Self {
             address,
+            base,
             world,
             task,
         })
@@ -96,9 +105,14 @@ impl MockServer {
         let _ = (&mut self.task).await;
     }
 
-    /// Address of the API.
+    /// Address of the API, as the server announces it.
     pub fn url(&self) -> String {
-        format!("http://{}", self.address)
+        self.base.clone()
+    }
+
+    /// Where the server really listens.
+    pub fn address(&self) -> SocketAddr {
+        self.address
     }
 
     /// Creates an account. Its password is long enough and unique.

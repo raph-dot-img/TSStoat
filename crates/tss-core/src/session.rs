@@ -11,7 +11,7 @@ use tokio::sync::broadcast;
 use tokio::task::{JoinHandle, JoinSet};
 use tss_ipc::{
     ApiError, AppStatus, Command, Connection, ErrorCode, Event, Feature, LoginOutcome, MfaMethod,
-    MfaTicketRef, PassphraseStrength, Phase, Reply, SecretInput, Settings,
+    MfaTicketRef, PassphraseStrength, Phase, Proxy, Reply, SecretInput, Settings,
 };
 use tss_stoat::gateway::{GatewayConfig, GatewayEvent, StopReason};
 use tss_stoat::state::StoatState;
@@ -28,6 +28,8 @@ use crate::views::error as api_error;
 
 pub(crate) const SPACE: Space = Space::new("program");
 pub(crate) const SETTINGS: &[u8] = b"settings";
+/// Not in the settings: see [`Proxy`].
+const PROXY: &[u8] = b"proxy";
 const ACCOUNT: &[u8] = b"account";
 /// Account that this profile belongs to. It stays after a sign-out, because the
 /// history and the keys of the profile are those of this account.
@@ -67,6 +69,7 @@ pub struct Sessions {
 pub struct Open {
     pub(crate) database: SharedDatabase,
     pub(crate) settings: Mutex<Settings>,
+    route: Mutex<Route>,
     uploads: Mutex<Uploads>,
     /// Work for the signed-in account. It stops with the session.
     tasks: Mutex<JoinSet<()>>,
@@ -74,6 +77,31 @@ pub struct Open {
     tickets: Mutex<HashMap<MfaTicketRef, PendingLogin>>,
     online: Mutex<Option<Online>>,
     lock_timer: Mutex<Option<JoinHandle<()>>>,
+}
+
+/// The proxy that the user chose, and the network settings that apply it.
+#[derive(Clone)]
+struct Route {
+    proxy: Proxy,
+    client: ClientConfig,
+}
+
+impl Route {
+    /// An address that cannot be used is an error, never a direct connection.
+    fn new(proxy: Proxy, base: &ClientConfig) -> Result<Self> {
+        let route = match &proxy {
+            Proxy::Direct => Ok(None),
+            Proxy::Tor { address } => tss_stoat::Proxy::tor(address).map(Some),
+            Proxy::Socks5 { address } => tss_stoat::Proxy::socks5(address).map(Some),
+        };
+        Ok(Self {
+            proxy,
+            client: ClientConfig {
+                proxy: route.map_err(|_| ErrorCode::BadRequest)?,
+                ..base.clone()
+            },
+        })
+    }
 }
 
 struct PendingLogin {
@@ -197,13 +225,24 @@ impl Open {
             timer.abort();
         }
         self.disconnect();
-        lock(&self.tickets).clear();
+        self.forget_tickets();
         self.database.close();
+    }
+
+    /// Ends the sign-ins that wait for a code, with their connections.
+    fn forget_tickets(&self) {
+        for (_, login) in lock(&self.tickets).drain() {
+            login.connector.close();
+        }
     }
 
     fn disconnect(&self) {
         if let Some(online) = lock(&self.online).take() {
             online.task.abort();
+            // A call can outlive the page and the vault. It must not keep the old route.
+            if let Some(client) = &lock(&online.link).client {
+                client.close();
+            }
             // A task that is still running finds nothing to use, and nothing
             // more goes to the page.
             lock(&online.link).close();
@@ -358,6 +397,8 @@ impl Sessions {
             }
             Command::GetSettings => Reply::Settings(lock(&self.open()?.settings).clone()),
             Command::SetSettings(settings) => self.set_settings(settings).await?,
+            Command::GetProxy => Reply::Proxy(lock(&self.open()?.route).proxy.clone()),
+            Command::SetProxy(proxy) => self.set_proxy(proxy).await?,
             Command::Login {
                 instance,
                 email,
@@ -415,17 +456,25 @@ impl Sessions {
             .await?
             .map_err(|error| store_error(&error))?;
         let database = SharedDatabase::new(database);
-        let (settings, account) = with_database(&database, |database| {
+        let (settings, proxy, account) = with_database(&database, |database| {
             let settings: Option<Settings> = read(database, SETTINGS)?;
+            // A damaged value is an error: the vault stays closed, and nothing leaves directly.
+            let proxy: Option<Proxy> = read(database, PROXY)?;
             let account: Option<Account> = read(database, ACCOUNT)?;
-            Ok((settings.unwrap_or_default(), account))
+            Ok((
+                settings.unwrap_or_default(),
+                proxy.unwrap_or_default(),
+                account,
+            ))
         })
         .await
         .map_err(|error| outbox_error(&error))?;
 
+        let route = Route::new(proxy, &self.config.client)?;
         let open = Arc::new(Open {
             database,
             settings: Mutex::new(settings),
+            route: Mutex::new(route),
             uploads: Mutex::default(),
             tasks: Mutex::default(),
             activity: Mutex::new(Activity::now()),
@@ -479,13 +528,37 @@ impl Sessions {
         Ok(Reply::Done)
     }
 
+    /// Changes the route of the traffic. Nothing uses the old route when this returns.
+    async fn set_proxy(self: &Arc<Self>, proxy: Proxy) -> Result<Reply> {
+        let _guard = self.phase_change.lock().await;
+        let open = self.open()?;
+        if lock(&open.route).proxy == proxy {
+            return Ok(Reply::Done);
+        }
+        let route = Route::new(proxy, &self.config.client)?;
+        let mut batch = Batch::new();
+        put(&mut batch, PROXY, &route.proxy)?;
+        open.commit(batch).await?;
+        *lock(&open.route) = route;
+        // A sign-in that waits for its code used the old route.
+        open.forget_tickets();
+        let is_online = lock(&open.online).is_some();
+        if is_online {
+            // The encryption state has one owner at a time (I8). The lock ends the current one,
+            // as it does every day, so no second way to replace it is necessary.
+            self.lock_now().await?;
+        }
+        Ok(Reply::Done)
+    }
+
     async fn connector_for_login(&self, instance: &str) -> Result<Connector> {
         let open = self.open()?;
         if lock(&open.online).is_some() {
             return Err(ErrorCode::Conflict.into());
         }
         let url = ApiUrl::parse(instance).map_err(|error| api_error(&error))?;
-        Connector::discover(url, self.config.client.clone())
+        let client = lock(&open.route).client.clone();
+        Connector::discover(url, client)
             .await
             .map_err(|error| api_error(&error))
     }
@@ -657,7 +730,10 @@ impl Sessions {
             Arc::downgrade(open),
             Arc::clone(&link),
             start,
-            self.config.clone(),
+            Config {
+                client: lock(&open.route).client.clone(),
+                ..self.config.clone()
+            },
         ));
         if !broken {
             let live = Live {

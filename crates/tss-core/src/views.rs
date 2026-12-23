@@ -238,6 +238,7 @@ pub fn error(error: &Error) -> ipc::ApiError {
             _ => ErrorCode::InstanceRejected.into(),
         },
         Error::Connect | Error::ConnectionLost | Error::Timeout => ErrorCode::Offline.into(),
+        Error::Proxy => ErrorCode::ProxyFailed.into(),
         Error::InvalidRequest(_) => ErrorCode::BadRequest.into(),
         Error::FileTooLarge { .. } => ErrorCode::TooLarge.into(),
         Error::Unsupported(_) => ErrorCode::Unsupported.into(),

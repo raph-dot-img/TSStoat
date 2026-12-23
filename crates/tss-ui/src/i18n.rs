@@ -47,6 +47,7 @@ pub fn error_text(t: &'static Texts, code: ErrorCode) -> &'static str {
         ErrorCode::UnsupportedFile => t.err_unsupported_file,
         ErrorCode::RateLimited => t.err_rate_limited,
         ErrorCode::Offline => t.err_offline,
+        ErrorCode::ProxyFailed => t.err_proxy,
         ErrorCode::InstanceRejected => t.err_instance,
         ErrorCode::Unsupported => t.err_unsupported,
         ErrorCode::Internal => t.err_internal,
@@ -252,6 +253,7 @@ texts! {
     link_title: "Ouvrir ce lien externe ?", "Open this external link?";
     link_body: "Adresse réelle :", "Real address:";
     link_open: "Ouvrir dans un nouvel onglet", "Open in a new tab";
+    link_outside_proxy: "Ton navigateur ouvre ce lien, pas TSStoat. Il n'utilise pas le proxy de TSStoat : le site peut voir ton adresse IP. Pour rester caché, copie l'adresse dans Tor Browser.", "Your browser opens this link, not TSStoat. It does not use the proxy of TSStoat: the site can see your IP address. To stay hidden, copy the address into Tor Browser.";
     webhook: "nom choisi par un robot", "name chosen by a bot";
     bot: "robot", "bot";
     // Search.
@@ -405,9 +407,23 @@ texts! {
     set_profile: "Mon profil", "My profile";
     set_sessions: "Sessions Stoat", "Stoat sessions";
     set_security: "Sécurité", "Security";
+    set_network: "Réseau", "Network";
     set_devices: "Appareils", "Devices";
     set_backup: "Sauvegarde", "Backup";
     set_about: "À propos", "About";
+    // Network.
+    route: "Connexion à Stoat", "Connection to Stoat";
+    route_direct: "Directe", "Direct";
+    route_tor: "Par Tor", "Through Tor";
+    route_socks5: "Par un autre proxy SOCKS5", "Through another SOCKS5 proxy";
+    route_direct_hint: "L'instance voit ton adresse IP.", "The instance sees your IP address.";
+    route_tor_hint: "Lance d'abord Tor. Avec Tor Browser, le port est 9150. Tor cache ton adresse IP à l'instance, mais pas ton compte ni tes horaires.", "Start Tor first. With Tor Browser, the port is 9150. Tor hides your IP address from the instance, but not your account or the times when you use it.";
+    route_socks5_hint: "Le proxy voit ton adresse IP et les serveurs que tu contactes. TSStoat ne gère pas de mot de passe de proxy.", "The proxy sees your IP address and the servers that you contact. TSStoat does not support a proxy password.";
+    route_closed: "Si le proxy ne répond pas, TSStoat reste hors ligne. Il ne repasse jamais en connexion directe.", "If the proxy does not answer, TSStoat stays offline. It never goes back to a direct connection.";
+    route_address: "Adresse IP et port du proxy", "IP address and port of the proxy";
+    route_locks: "Un changement verrouille le coffre. Le déverrouillage suivant utilise la nouvelle connexion. Les fichiers joints pas encore envoyés sont retirés.", "A change locks the vault. The next unlock uses the new connection. Attached files that are not sent yet are removed.";
+    route_bad_address: "Donne une adresse IP et un port, par exemple 127.0.0.1:9050.", "Give an IP address and a port, for example 127.0.0.1:9050.";
+    route_offline: "Vérifie que Tor ou ton proxy est lancé. Rien ne part en direct.", "Check that Tor or your proxy is running. Nothing leaves directly.";
     language: "Langue", "Language";
     theme: "Thème", "Theme";
     theme_system: "Comme le système", "Same as the system";
@@ -493,6 +509,7 @@ texts! {
     err_unsupported_file: "Type de fichier non géré.", "Unsupported file type.";
     err_rate_limited: "Trop de demandes. Attends un peu.", "Too many requests. Wait a moment.";
     err_offline: "Hors ligne.", "Offline.";
+    err_proxy: "La connexion par le proxy a échoué. Vérifie que Tor ou ton proxy est lancé, et l'adresse de l'instance. Rien n'est parti en direct.", "The connection through the proxy failed. Check that Tor or your proxy is running, and the address of the instance. Nothing left directly.";
     err_account_unfinished: "Ton compte Stoat n'a pas encore de nom d'utilisateur. Finis l'inscription dans le client officiel, puis reviens.", "Your Stoat account has no user name yet. Finish the sign-up in the official client, then come back.";
     err_instance: "L'instance a refusé la demande.", "The instance refused the request.";
     err_unsupported: "Cette version ne gère pas cette fonction.", "This version does not support this function.";
