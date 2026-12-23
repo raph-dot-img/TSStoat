@@ -8,6 +8,11 @@ Each version lists what changes for the user. The numbers follow [Semantic Versi
 - A warning shows before a link opens in the browser, outside of the proxy.
 - `update check` accepts `--tor`, `--proxy=<address>` and `--direct`. Without an option, it now asks before it contacts GitHub directly.
 - Settings of the Stoat account: username, e-mail, password, two-step verification with a QR code, and recovery codes.
+- New look: floating panels, message bubbles, and a glass effect that a setting turns off. TSStoat also turns it off when the system asks for less transparency.
+- The panel "Who can read?" tells who can read the next message. It holds the safety number, the timed messages and the order to enable encryption. In a narrow window, the badge at the top of the conversation opens it.
+- The friends are next to the name of the program, at the top left.
+
+Going back: version 0.1.0 opens the vault of this version and keeps its settings, except the glass. It restores a backup of this version without the settings.
 
 ## 0.1.0
 

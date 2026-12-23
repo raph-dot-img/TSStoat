@@ -29,14 +29,107 @@ pub fn trust_text(ui: Ui, trust: Trust) -> &'static str {
 
 /// Icon and text, never a colour alone (SPEC section 9).
 pub fn badge(ui: Ui, badge: Badge) -> AnyView {
-    let (class, drawing) = match badge {
-        Badge::EncryptedVerified => ("badge verified", Icon::LockCheck),
-        Badge::EncryptedUnverified => ("badge encrypted", Icon::Lock),
-        Badge::Clear => ("badge clear", Icon::Unlock),
+    let class = match badge {
+        Badge::EncryptedVerified => "badge verified",
+        Badge::EncryptedUnverified => "badge encrypted",
+        Badge::Clear => "badge clear",
     };
     span()
         .class(class)
-        .child((icon(drawing), badge_text(ui, badge)))
+        .child((badge_icon(badge), badge_text(ui, badge)))
+        .into_any()
+}
+
+pub fn badge_icon(badge: Badge) -> impl IntoView {
+    icon(match badge {
+        Badge::EncryptedVerified => Icon::LockCheck,
+        Badge::EncryptedUnverified => Icon::Lock,
+        Badge::Clear => Icon::Unlock,
+    })
+}
+
+/// Who can read the next message, in one sentence, with its look.
+fn readers(ui: Ui, c: &ChannelView) -> (&'static str, Icon, String) {
+    let t = ui.texts();
+    let s = &c.security;
+    if s.block.is_some() || matches!(s.state, EncryptionState::NeedsRekey) {
+        return ("note bad", Icon::Warning, t.reads_nobody.to_owned());
+    }
+    let direct = |text| fill(text, ui.channel_name(c));
+    let group = c.kind == ChannelKind::Group;
+    match s.badge() {
+        Badge::EncryptedVerified => (
+            "note verified",
+            Icon::LockCheck,
+            if group {
+                t.reads_verified_group.to_owned()
+            } else {
+                direct(t.reads_verified_direct)
+            },
+        ),
+        Badge::EncryptedUnverified => (
+            "note encrypted",
+            Icon::Lock,
+            if group {
+                t.reads_unverified_group.to_owned()
+            } else {
+                direct(t.reads_unverified_direct)
+            },
+        ),
+        Badge::Clear => (
+            "note clear",
+            Icon::Unlock,
+            match c.kind {
+                ChannelKind::Direct => direct(t.reads_clear_direct),
+                ChannelKind::Group => t.reads_clear_group.to_owned(),
+                ChannelKind::SavedNotes => t.reads_clear_notes.to_owned(),
+                ChannelKind::ServerText | ChannelKind::ServerVoice => {
+                    t.reads_clear_server.to_owned()
+                }
+            },
+        ),
+    }
+}
+
+/// Panel "Who can read?". On a small screen, the badge of the header opens it.
+pub fn reader_panel(
+    id: ChannelId,
+    view: Memo<Option<ChannelView>>,
+    open: RwSignal<bool>,
+) -> AnyView {
+    let ui = ui();
+    // An order that disappears gives the focus back to the body: Escape must
+    // still close the panel.
+    let listener = window_event_listener(ev::keydown, move |e| {
+        let here = document().active_element().is_none_or(|focused| {
+            focused.tag_name() == "BODY" || focused.closest("#readers").is_ok_and(|p| p.is_some())
+        });
+        if e.key() == "Escape" && here && open.get_untracked() {
+            open.set(false);
+            crate::dialogs::focus_by_id("readers-button");
+        }
+    });
+    on_cleanup(move || listener.remove());
+    section()
+        .id("readers")
+        .class("readers soft-glass")
+        .class(("open", move || open.get()))
+        .tabindex("-1")
+        .aria_label(ui.t(|t| t.who_reads))
+        .child((
+            h2().child(ui.t(|t| t.who_reads)),
+            move || {
+                view.with(|c| {
+                    c.as_ref().map(|c| {
+                        let (class, drawing, text) = readers(ui, c);
+                        p().class(class).child((icon(drawing), span().child(text)))
+                    })
+                })
+            },
+            p().class("hint").child(ui.t(|t| t.reads_next)),
+            encryption_actions(id, view, open),
+            p().class("hint").child(ui.t(|t| t.reads_metadata)),
+        ))
         .into_any()
 }
 
@@ -61,6 +154,78 @@ pub fn composer_line(security: Memo<ConversationSecurity>) -> AnyView {
             })
         })
         .into_any()
+}
+
+fn timer_text(ui: Ui, seconds: Option<u32>) -> String {
+    let t = ui.texts();
+    let value = match seconds {
+        None | Some(0) => t.timer_off.to_owned(),
+        Some(3_600) => t.hour.to_owned(),
+        Some(86_400) => t.day.to_owned(),
+        Some(604_800) => t.week.to_owned(),
+        Some(other) => format!("{other} s"),
+    };
+    fill(t.timer_now, value)
+}
+
+/// Orders of the panel, as the state permits them.
+fn encryption_actions(
+    id: ChannelId,
+    view: Memo<Option<ChannelView>>,
+    open: RwSignal<bool>,
+) -> AnyView {
+    let ui = ui();
+    let kind = Memo::new(move |_| view.with(|c| c.as_ref().map(|c| c.kind)));
+    let state = Memo::new(move |_| view.with(|c| c.as_ref().map(|c| c.security.state)));
+    let seconds =
+        Memo::new(move |_| view.with(|c| c.as_ref().and_then(|c| c.security.timer_seconds)));
+    (move || {
+        let possible = match kind.get() {
+            Some(ChannelKind::Direct) => ui.has(Feature::DirectEncryption),
+            Some(ChannelKind::Group) => ui.has(Feature::GroupEncryption),
+            _ => false,
+        };
+        if !possible {
+            return None;
+        }
+        let id = id.clone();
+        let other = view.with(|c| c.as_ref().and_then(|c| ui.other_person(c)));
+        match state.get()? {
+            EncryptionState::Plain => Some(
+                text_button(Tone::Primary, ui.t(|t| t.encrypt_enable), move || {
+                    ui.act(Command::OfferEncryption {
+                        channel: id.clone(),
+                    });
+                    // This button disappears, and the answer shows under the header.
+                    let narrow = open.get_untracked();
+                    open.set(false);
+                    crate::dialogs::focus_by_id(if narrow { "readers-button" } else { "readers" });
+                })
+                .into_any(),
+            ),
+            EncryptionState::Encrypted | EncryptionState::KeyChanged => Some(
+                (
+                    other.map(|user| {
+                        text_button(Tone::Plain, ui.t(|t| t.safety_number), move || {
+                            ui.dialog.set(Some(Dialog::Safety(user.clone())));
+                        })
+                    }),
+                    ui.has(Feature::DisappearingMessages).then(|| {
+                        (
+                            p().class("reader-timer")
+                                .child((icon(Icon::Clock), move || timer_text(ui, seconds.get()))),
+                            text_button(Tone::Plain, ui.t(|t| t.timer), move || {
+                                ui.dialog.set(Some(Dialog::Timer(id.clone())));
+                            }),
+                        )
+                    }),
+                )
+                    .into_any(),
+            ),
+            _ => None,
+        }
+    })
+    .into_any()
 }
 
 fn names(ui: Ui, users: &[UserId]) -> AnyView {

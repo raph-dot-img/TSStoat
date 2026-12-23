@@ -762,6 +762,13 @@ async fn read(b: &mut Browser, text: &str) {
     .await;
 }
 
+/// Clicks an order of the panel "Who can read?". The window of these tests is
+/// narrow, so the badge of the header opens the panel first.
+async fn from_readers(b: &mut Browser, order: &str) {
+    b.click_css("#readers-button").await;
+    b.click(order).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn i2_two_people_encrypt_their_conversation_with_clicks() {
     let mock = MockServer::start(Options::default()).await.unwrap();
@@ -771,7 +778,7 @@ async fn i2_two_people_encrypt_their_conversation_with_clicks() {
         tokio::join!(person(&mock, &alice), person(&mock, &bob));
     a.click("Écrire un message").await;
     a.wait_text("Le prochain message part en clair").await;
-    a.click("Activer le chiffrement").await;
+    from_readers(&mut a, "Activer le chiffrement").await;
     a.wait_text("Offre de chiffrement envoyée").await;
 
     b.wait("document.querySelector('.panel')?.textContent.includes('alice')")
@@ -804,7 +811,7 @@ async fn i2_two_people_encrypt_their_conversation_with_clicks() {
     // Both see the same number, and mark it.
     let mut digits = Vec::new();
     for page in [&mut a, &mut b] {
-        page.click("Numéro de sécurité").await;
+        from_readers(page, "Numéro de sécurité").await;
         page.wait("document.querySelector('dialog .safety-digits')")
             .await;
         digits.push(
@@ -948,7 +955,7 @@ async fn i3_an_encrypted_edit_that_fails_changes_nothing() {
 /// Two people go to their conversation and encrypt it.
 async fn encrypt(a: &mut Browser, b: &mut Browser) {
     a.click("Écrire un message").await;
-    a.click("Activer le chiffrement").await;
+    from_readers(a, "Activer le chiffrement").await;
     a.wait_text("Offre de chiffrement envoyée").await;
     b.wait("document.querySelector('.panel')?.textContent.includes('alice')")
         .await;

@@ -162,6 +162,18 @@ texts! {
     next_clear: "Le prochain message part en clair. L'instance peut le lire.", "The next message is not encrypted. The instance can read it.";
     next_encrypted: "Le prochain message part chiffré.", "The next message is encrypted.";
     next_blocked: "Envoi bloqué.", "Sending is blocked.";
+    who_reads: "Qui peut lire ?", "Who can read?";
+    reads_nobody: "Personne : aucun message ne part.", "Nobody: no message is sent.";
+    reads_clear_direct: "Toi, {} et l'instance", "You, {} and the instance";
+    reads_clear_group: "Les membres du groupe et l'instance", "The members of the group and the instance";
+    reads_clear_notes: "Toi et l'instance", "You and the instance";
+    reads_clear_server: "Les personnes qui ont accès à ce salon, et l'instance", "The people who have access to this channel, and the instance";
+    reads_verified_direct: "Seulement toi et {}", "Only you and {}";
+    reads_verified_group: "Seulement les membres du groupe, tous vérifiés", "Only the members of the group, all verified";
+    reads_unverified_direct: "Toi et {}, si sa clé est la bonne. Compare le numéro de sécurité.", "You and {}, if their key is the right one. Compare the safety number.";
+    reads_unverified_group: "Les membres du groupe, si leurs clés sont les bonnes. Compare leurs numéros de sécurité.", "The members of the group, if their keys are the right ones. Compare their safety numbers.";
+    reads_next: "Cela concerne le prochain message.", "This is about the next message.";
+    reads_metadata: "L'instance voit toujours avec qui tu parles, et quand.", "The instance always sees who you talk to, and when.";
     encrypt_enable: "Activer le chiffrement", "Enable encryption";
     encrypt_offer_sent: "Offre de chiffrement envoyée. La conversation reste en clair jusqu'à l'acceptation.", "Encryption offer sent. The conversation stays in clear until it is accepted.";
     encrypt_offer_received: "{} propose de chiffrer cette conversation. Elle reste en clair jusqu'à ton accord.", "{} offers to encrypt this conversation. It stays in clear until you accept.";
@@ -206,6 +218,7 @@ texts! {
     consent_clear_accept: "Autoriser l'envoi en clair", "Allow sending in clear";
     end_requested: "{} demande d'arrêter le chiffrement. La conversation reste chiffrée jusqu'à ton accord.", "{} asks to end encryption. The conversation stays encrypted until you agree.";
     timer: "Messages éphémères", "Disappearing messages";
+    timer_now: "Effacement local : {}", "Local deletion: {}";
     timer_limit: "Le minuteur efface les copies locales. Il n'efface pas la copie chiffrée sur le serveur.", "The timer erases local copies. It does not erase the encrypted copy on the server.";
     timer_off: "Désactivé", "Off";
     hour: "1 heure", "1 hour";
@@ -435,6 +448,8 @@ texts! {
     theme_system: "Comme le système", "Same as the system";
     theme_light: "Clair", "Light";
     theme_dark: "Sombre", "Dark";
+    glass: "Effet verre", "Glass effect";
+    glass_hint: "Les barres et les fenêtres laissent voir le fond. Coupe cet effet si le texte te gêne ou si ton ordinateur ralentit. TSStoat le coupe aussi quand ton système demande moins de transparence.", "The bars and the windows let the background show through. Turn it off if the text is hard to read or if your computer slows down. TSStoat also turns it off when your system asks for less transparency.";
     auto_lock: "Verrouillage après inactivité (minutes)", "Lock after inactivity (minutes)";
     notifications: "Notifications du système", "System notifications";
     notifications_denied: "Le navigateur refuse les notifications.", "The browser refuses notifications.";

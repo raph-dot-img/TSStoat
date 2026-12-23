@@ -7,7 +7,17 @@ use std::process::Command;
 use wasm_bindgen_cli_support::Bindgen;
 
 const TARGET: &str = "wasm32-unknown-unknown";
-const STATIC_FILES: [&str; 5] = ["index.html", "boot.js", "app.css", "icon.svg", "symbol.svg"];
+const STATIC_FILES: [&str; 9] = [
+    "index.html",
+    "boot.js",
+    "app.css",
+    "icon.svg",
+    "symbol.svg",
+    "river-light.svg",
+    "river-light-soft.svg",
+    "river-dark.svg",
+    "river-dark-soft.svg",
+];
 
 /// Ways to turn text into HTML or code. None of them may reach the page.
 const FORBIDDEN_IN_JS: [&str; 8] = [

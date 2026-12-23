@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice">
+<filter id="soft" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="24"/><feColorMatrix type="saturate" values="1.5"/></filter>
+<g filter="url(#soft)">
+<path fill="#f6dcbc" d="M-200-200H1480V1000H-200Z"/>
+<circle fill="#e39a68" cx="170" cy="150" r="120"/>
+<path fill="#a9cdbf" d="M-200 250H0C180 170 300 330 520 260S900 120 1280 230H1480V1000H-200Z"/>
+<path fill="#7fb3a3" d="M-200 420H0C160 340 330 500 560 410S960 330 1280 420H1480V1000H-200Z"/>
+<path fill="#5c9786" d="M-200 600H0C200 510 340 670 600 580S1000 520 1280 610H1480V1000H-200Z"/>
+<path fill="#e39a68" d="M-200 715H0C170 660 380 770 620 705S1040 660 1280 730H1480V1000H-200Z"/>
+</g>
+</svg>

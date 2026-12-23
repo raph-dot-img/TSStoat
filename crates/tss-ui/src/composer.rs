@@ -32,10 +32,12 @@ pub fn composer(
         if can_send.get() {
             editor(id.clone(), view, security)
         } else {
-            (
-                security::composer_line(security),
-                p().class("hint pad").child(ui.t(|t| t.cannot_send)),
-            )
+            footer()
+                .class("composer glass")
+                .child((
+                    security::composer_line(security),
+                    p().class("hint").child(ui.t(|t| t.cannot_send)),
+                ))
                 .into_any()
         }
     })
@@ -112,7 +114,7 @@ fn editor(
     let last_mine = id;
 
     footer()
-        .class("composer")
+        .class("composer glass")
         .on(ev::dragover, |e| e.prevent_default())
         .on(ev::drop, move |e| {
             e.prevent_default();

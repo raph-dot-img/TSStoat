@@ -193,6 +193,8 @@ async fn i4_the_state_is_visible_and_i5_a_key_change_blocks() {
     b.wait_text("La conversation reste en clair jusqu'à l'acceptation")
         .await;
     b.wait_text("Le prochain message part en clair").await;
+    // The button is gone, and the keyboard is not lost.
+    b.wait("document.activeElement.id === 'readers'").await;
 
     b.click("Bob Marin").await;
     b.wait_text("Le prochain message part chiffré").await;
@@ -505,7 +507,7 @@ async fn long_lists_stay_fast() {
         b.wait(&format!(
             "document.querySelector('.timeline').innerText.includes('Message numéro {first},') \
              && Math.abs({top}.getBoundingClientRect().top \
-             - document.querySelector('.timeline').getBoundingClientRect().top) < 120"
+             - document.querySelector('.above').getBoundingClientRect().bottom) < 120"
         ))
         .await;
     }
@@ -780,6 +782,154 @@ async fn language_theme_and_small_screen() {
     b.resize(1280, 800).await;
     b.wait_text("Encrypted and verified").await;
     b.screenshot("encrypted-dark").await;
+    no_problem(b);
+}
+
+const GLASS: &str = "['.top', '.composer'].every(name => \
+    getComputedStyle(document.querySelector(name)).backdropFilter.includes('blur')) \
+    && ['.nav', '.readers'].every(name => \
+    getComputedStyle(document.querySelector(name)).backgroundImage.includes('-soft.svg'))";
+const OPAQUE: &str = "['.shell', '.nav', '.top', '.composer', '.readers'].every(name => { \
+    const style = getComputedStyle(document.querySelector(name)); \
+    return style.backdropFilter === 'none' && !style.backgroundImage.includes('url'); })";
+
+#[tokio::test]
+async fn the_glass_can_be_turned_off() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    b.wait(GLASS).await;
+    b.prefer_opaque().await;
+    b.wait(OPAQUE).await;
+    b.prefer("light").await;
+    b.wait(GLASS).await;
+    b.click("Réglages").await;
+    b.wait_text("Effet verre").await;
+    b.screenshot("settings-light").await;
+    b.click("Effet verre").await;
+    b.wait(OPAQUE).await;
+    assert!(last_command(&demo).contains("glass: false"));
+    b.key("Escape").await;
+    b.screenshot("no-glass-light").await;
+    no_problem(b);
+}
+
+#[tokio::test]
+async fn i12_the_panel_tells_who_reads_the_next_message() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    let says = |text: &str| {
+        format!("document.querySelector('.readers .note')?.innerText.trim() === {text:?}")
+    };
+    b.click("Alice").await;
+    b.wait(&says("Toi, Alice et l'instance")).await;
+    b.click("Sortie kayak").await;
+    b.wait(&says("Les membres du groupe et l'instance")).await;
+    b.click("Club des Galets").await;
+    b.wait(&says(
+        "Les personnes qui ont accès à ce salon, et l'instance",
+    ))
+    .await;
+    b.click("Accueil").await;
+    b.click("Bob Marin").await;
+    b.wait(&says("Seulement toi et Bob Marin")).await;
+    demo.change_channel("bob", |c| c.security.trust = Trust::Unverified);
+    b.wait(&says(
+        "Toi et Bob Marin, si sa clé est la bonne. Compare le numéro de sécurité.",
+    ))
+    .await;
+    block_bob(&demo, "key-1");
+    b.wait(&says("Personne : aucun message ne part.")).await;
+    b.click("Sortie kayak").await;
+    for (trust, text) in [
+        (
+            Trust::Unverified,
+            "Les membres du groupe, si leurs clés sont les bonnes. Compare leurs numéros de sécurité.",
+        ),
+        (
+            Trust::Verified,
+            "Seulement les membres du groupe, tous vérifiés",
+        ),
+    ] {
+        demo.change_channel("groupe", |c| {
+            c.security.state = EncryptionState::Encrypted;
+            c.security.trust = trust;
+        });
+        b.wait(&says(text)).await;
+    }
+    b.click("Bob Marin").await;
+
+    // Without room for the panel, the badge of the header opens it.
+    b.resize(900, 700).await;
+    b.wait("!document.querySelector('.readers').getClientRects().length")
+        .await;
+    b.click_css("#readers-button").await;
+    b.wait(
+        "document.activeElement.id === 'readers' && document.activeElement.getClientRects().length",
+    )
+    .await;
+    b.screenshot("readers-open").await;
+    b.key("Escape").await;
+    b.wait("document.activeElement.id === 'readers-button'")
+        .await;
+    b.wait("!document.querySelector('.readers').getClientRects().length")
+        .await;
+    no_problem(b);
+}
+
+/// Small windows, and the ones of a zoom of 200 % or 400 %.
+#[tokio::test]
+async fn i4_a_long_draft_hides_no_encryption_state_and_no_decision() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    block_bob(&demo, "key-1");
+    b.wait("document.querySelectorAll('.notices button').length === 3")
+        .await;
+    b.click_css(".composer textarea").await;
+    b.insert(&["Une ligne"; 12].join("\n")).await;
+    for (width, height) in [
+        (320, 256),
+        (320, 360),
+        (320, 568),
+        (640, 360),
+        (900, 600),
+        (1280, 400),
+        (1280, 800),
+    ] {
+        b.resize(width, height).await;
+        b.wait(&format!(
+            "innerWidth === {width} && innerHeight === {height} \
+             && document.documentElement.scrollHeight <= innerHeight"
+        ))
+        .await;
+        for place in [
+            ".notices button:nth-of-type(1)",
+            ".notices button:nth-of-type(2)",
+            ".notices button:nth-of-type(3)",
+            ".composer textarea",
+        ] {
+            let seen = format!(
+                "(async () => {{
+                    const hit = e => {{
+                        const r = e.getBoundingClientRect();
+                        const p = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                        return !!p && (e.contains(p) || p.contains(e) && p.matches('button'));
+                    }};
+                    const e = document.querySelector('{place}');
+                    e.focus();
+                    e.scrollIntoView({{block: 'nearest'}});
+                    await new Promise(requestAnimationFrame);
+                    const badges = [...document.querySelectorAll('.top .badge, .privacy .badge')];
+                    return hit(e) && badges.some(hit);
+                }})()"
+            );
+            assert_eq!(b.eval(&seen).await, true, "{place} at {width}x{height}");
+        }
+        b.screenshot(&format!("low-{width}x{height}")).await;
+    }
     no_problem(b);
 }
 
@@ -1557,6 +1707,11 @@ async fn audit_theme(theme: &str) {
 
     b.resize(400, 800).await;
     audit(b, "small", found).await;
+    b.click_css("#readers-button").await;
+    b.wait("document.querySelector('.readers').getClientRects().length")
+        .await;
+    audit(b, "small, readers", found).await;
+    b.key("Escape").await;
     b.click("Menu").await;
     audit(b, "small, menu", found).await;
     b.click("Verrouiller").await;

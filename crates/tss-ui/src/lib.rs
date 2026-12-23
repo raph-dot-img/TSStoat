@@ -5,6 +5,8 @@ mod account;
 mod api;
 mod chat;
 mod composer;
+#[cfg(test)]
+mod contrast;
 mod dialogs;
 mod draft;
 mod gate;
@@ -36,14 +38,16 @@ fn root() -> AnyView {
     provide_context(ui);
 
     Effect::new(move |_| {
-        let (theme, french) = ui.settings.with(|s| {
+        let (theme, glass, french) = ui.settings.with(|s| {
             (
                 settings::theme_key(s.theme),
+                if s.glass { "on" } else { "off" },
                 s.locale == tss_ipc::Locale::Fr,
             )
         });
         if let Some(html) = document().document_element() {
             let _ = html.set_attribute("data-theme", theme);
+            let _ = html.set_attribute("data-glass", glass);
             let _ = html.set_attribute("lang", if french { "fr" } else { "en" });
         }
     });

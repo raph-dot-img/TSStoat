@@ -91,7 +91,8 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 ## I12. Honesty
 
+- Test, interface: `i12_the_panel_tells_who_reads_the_next_message`.
 - Test: `i12_a_backup_of_an_unknown_key_is_not_called_authentic`.
 - Text: `docs/THREAT_MODEL.md`, section 4, and the page "Limits" of the interface say what is not protected, and that there was no external audit.
-- Review: on 2026-12-22, all the texts of the interface were read against the real functions, and the false ones were corrected.
+- Review: on 2026-12-22, all the texts of the interface were read against the real functions, and the false ones were corrected. The new texts of the panel "Who can read?" were read in the same way on 2026-12-23.
 - **Gap**: a test cannot judge a text. Each new text needs a review.

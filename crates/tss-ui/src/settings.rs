@@ -99,6 +99,8 @@ fn general() -> AnyView {
                 change(ui, |s| s.theme = theme);
             },
         ),
+        switch(ui, |t| t.glass, |s| s.glass, |s, on| s.glass = on),
+        p().class("hint").child(ui.t(|t| t.glass_hint)),
         form_view(
             move || match minutes.get_untracked().trim().parse() {
                 Ok(value @ 1..=1440) => change(ui, |s| s.auto_lock_minutes = value),
