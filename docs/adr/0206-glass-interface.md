@@ -8,6 +8,7 @@ Status: accepted, 2026-12-23
 - The opacity comes from the contrast, not from the taste. A unit test of `tss-ui` computes each text on its worst background: any colour of the drawing for the panels, black and white for the bars. The minimum is 4.5.
 - The setting `glass` is on by default. The style sheet also turns the glass off for `prefers-reduced-transparency`, for forced colours, and for a browser that cannot blur.
 - The bars float over the list of messages. A `ResizeObserver` gives their height to the style sheet, so that the list keeps a free space at each end.
+- In a low window or at a large zoom (`max-height: 35rem`), nothing floats: the whole sheet scrolls, and the header stays in view because it has the encryption state (I4).
 - No style in the page: the CSP stays the same.
 
 ## Why
@@ -16,4 +17,4 @@ Measured on 23 December 2026, with Chromium 1920x1080, without a graphics card, 
 ## Limits
 - The glass does not bend the image as on Apple systems. This needs a filter that only Chromium supports.
 - The speed was not measured in Firefox or Safari.
-- Version 0.1.0 refuses unknown settings, so it cannot read the settings that a newer version saved.
+- Version 0.1.0 refuses unknown settings, and then does not open the vault. The setting `glass` is thus in its own record, and the record of the settings keeps the format of 0.1.0. A backup holds both together, so 0.1.0 restores it without the settings.

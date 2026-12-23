@@ -183,6 +183,12 @@ fn top_bar(
     });
     let (pinned, options) = (id.clone(), id);
     let person = Memo::new(move |_| view.with(|c| c.as_ref().and_then(|c| ui.other_person(c))));
+    let is_voice = Memo::new(move |_| {
+        view.with(|c| {
+            c.as_ref()
+                .is_some_and(|c| c.kind == ChannelKind::ServerVoice)
+        })
+    });
     header()
         .class("top glass")
         .child((
@@ -205,27 +211,33 @@ fn top_bar(
                 },
             )),
             span()
-                .class("only-wide")
+                .class(move || if is_voice.get() { "" } else { "only-wide" })
                 .child(move || security::badge(ui, security.with(ConversationSecurity::badge))),
-            button()
-                .r#type("button")
-                .id("readers-button")
-                .class("readers-button")
-                .attr("aria-expanded", move || readers_open.get().to_string())
-                .on(ev::click, move |_| {
-                    readers_open.update(|open| *open = !*open);
-                    if readers_open.get_untracked() {
-                        // The panel is only there at the next drawing.
-                        request_animation_frame(|| {
-                            crate::dialogs::focus_by_id("readers");
-                        });
-                    }
+            // A voice channel has no panel to open.
+            move || {
+                (!is_voice.get()).then(|| {
+                    button()
+                        .r#type("button")
+                        .id("readers-button")
+                        .class("readers-button")
+                        .attr("aria-controls", "readers")
+                        .attr("aria-expanded", move || readers_open.get().to_string())
+                        .on(ev::click, move |_| {
+                            readers_open.update(|open| *open = !*open);
+                            if readers_open.get_untracked() {
+                                // The panel is only there at the next drawing.
+                                request_animation_frame(|| {
+                                    crate::dialogs::focus_by_id("readers");
+                                });
+                            }
+                        })
+                        .child((
+                            move || security::badge(ui, security.with(ConversationSecurity::badge)),
+                            icon(Icon::Unfold),
+                            span().class("visually-hidden").child(ui.t(|t| t.who_reads)),
+                        ))
                 })
-                .child((
-                    move || security::badge(ui, security.with(ConversationSecurity::badge)),
-                    icon(Icon::Unfold),
-                    span().class("visually-hidden").child(ui.t(|t| t.who_reads)),
-                )),
+            },
             move || {
                 person.get().map(|user| {
                     icon_button(Icon::People, ui.t(|t| t.profile), move || {

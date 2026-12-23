@@ -706,7 +706,6 @@ async fn i2_two_people_encrypt_their_conversation_with_clicks() {
     a.wait_text("Le prochain message part en clair").await;
     from_readers(&mut a, "Activer le chiffrement").await;
     a.wait_text("Offre de chiffrement envoyée").await;
-    a.click_css("#readers-button").await;
 
     b.wait("document.querySelector('.panel')?.textContent.includes('alice')")
         .await;
@@ -884,7 +883,6 @@ async fn encrypt(a: &mut Browser, b: &mut Browser) {
     a.click("Écrire un message").await;
     from_readers(a, "Activer le chiffrement").await;
     a.wait_text("Offre de chiffrement envoyée").await;
-    a.click_css("#readers-button").await;
     b.wait("document.querySelector('.panel')?.textContent.includes('alice')")
         .await;
     b.click("Écrire un message").await;

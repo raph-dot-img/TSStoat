@@ -10,7 +10,7 @@ use crate::outbox::{OutboxError, SharedDatabase};
 use crate::sealed::now;
 use crate::secure::devices::{DeviceError, Summary, inspect_backup};
 use crate::secure::{Secure, SecureError};
-use crate::session::{OWNER, Owner, SETTINGS, SPACE, are_permitted, host_of, read};
+use crate::session::{OWNER, Owner, are_permitted, host_of, put_settings, read, read_settings};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OfflineError {
@@ -49,7 +49,7 @@ impl Offline {
 
     /// Makes a backup, encrypted with its own passphrase.
     pub fn export(&self, passphrase: &SecretString) -> Result<Vec<u8>> {
-        let settings: Option<Settings> = self.database.run(|database| read(database, SETTINGS))?;
+        let settings = self.database.run(|database| read_settings(database))?;
         let settings =
             serde_json::to_vec(&settings.unwrap_or_default()).map_err(|_| SecureError::Damaged)?;
         let work = passphrase::calibrate().map_err(|error| DeviceError::Backup(error.into()))?;
@@ -75,17 +75,17 @@ impl Offline {
             .secure
             .import_backup(file, passphrase, keep_devices, now())?;
         // Only the settings of this version. If not, the user sets them again.
-        if are_usable(&settings) {
+        if let Some(settings) = usable(&settings) {
             let mut batch = Batch::new();
-            batch.put(SPACE, SETTINGS, &settings);
+            put_settings(&mut batch, &settings).map_err(|_| SecureError::Damaged)?;
             self.database.run(|database| Ok(database.commit(&batch)?))?;
         }
         Ok(())
     }
 }
 
-fn are_usable(settings: &[u8]) -> bool {
-    serde_json::from_slice(settings).is_ok_and(|found| are_permitted(&found))
+fn usable(settings: &[u8]) -> Option<Settings> {
+    serde_json::from_slice(settings).ok().filter(are_permitted)
 }
 
 /// Compares two passphrases without a copy of them.
@@ -107,11 +107,11 @@ mod tests {
                 auto_lock_minutes,
                 ..Settings::default()
             };
-            are_usable(&serde_json::to_vec(&settings).unwrap())
+            super::usable(&serde_json::to_vec(&settings).unwrap()).is_some()
         };
         assert!(usable(Settings::default().auto_lock_minutes));
         assert!(!usable(0));
         assert!(!usable(u32::MAX));
-        assert!(!are_usable(b"{}"));
+        assert!(super::usable(b"{}").is_none());
     }
 }

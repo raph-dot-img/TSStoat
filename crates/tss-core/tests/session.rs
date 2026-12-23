@@ -216,6 +216,7 @@ async fn settings_are_checked_and_kept() {
     create(&program).await;
     let settings = |minutes| Settings {
         auto_lock_minutes: minutes,
+        glass: false,
         ..Settings::default()
     };
     for minutes in [0, 100_000] {

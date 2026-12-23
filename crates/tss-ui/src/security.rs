@@ -98,18 +98,24 @@ pub fn reader_panel(
     open: RwSignal<bool>,
 ) -> AnyView {
     let ui = ui();
+    // An order that disappears gives the focus back to the body: Escape must
+    // still close the panel.
+    let listener = window_event_listener(ev::keydown, move |e| {
+        let here = document().active_element().is_none_or(|focused| {
+            focused.tag_name() == "BODY" || focused.closest("#readers").is_ok_and(|p| p.is_some())
+        });
+        if e.key() == "Escape" && here && open.get_untracked() {
+            open.set(false);
+            crate::dialogs::focus_by_id("readers-button");
+        }
+    });
+    on_cleanup(move || listener.remove());
     section()
         .id("readers")
         .class("readers soft-glass")
         .class(("open", move || open.get()))
         .tabindex("-1")
         .aria_label(ui.t(|t| t.who_reads))
-        .on(ev::keydown, move |e| {
-            if e.key() == "Escape" && open.get_untracked() {
-                open.set(false);
-                crate::dialogs::focus_by_id("readers-button");
-            }
-        })
         .child((
             h2().child(ui.t(|t| t.who_reads)),
             move || {
@@ -121,7 +127,7 @@ pub fn reader_panel(
                 })
             },
             p().class("hint").child(ui.t(|t| t.reads_next)),
-            encryption_actions(id, view),
+            encryption_actions(id, view, open),
             p().class("hint").child(ui.t(|t| t.reads_metadata)),
         ))
         .into_any()
@@ -163,7 +169,11 @@ fn timer_text(ui: Ui, seconds: Option<u32>) -> String {
 }
 
 /// Orders of the panel, as the state permits them.
-fn encryption_actions(id: ChannelId, view: Memo<Option<ChannelView>>) -> AnyView {
+fn encryption_actions(
+    id: ChannelId,
+    view: Memo<Option<ChannelView>>,
+    open: RwSignal<bool>,
+) -> AnyView {
     let ui = ui();
     let kind = Memo::new(move |_| view.with(|c| c.as_ref().map(|c| c.kind)));
     let state = Memo::new(move |_| view.with(|c| c.as_ref().map(|c| c.security.state)));
@@ -186,6 +196,10 @@ fn encryption_actions(id: ChannelId, view: Memo<Option<ChannelView>>) -> AnyView
                     ui.act(Command::OfferEncryption {
                         channel: id.clone(),
                     });
+                    // This button disappears, and the answer shows under the header.
+                    let narrow = open.get_untracked();
+                    open.set(false);
+                    crate::dialogs::focus_by_id(if narrow { "readers-button" } else { "readers" });
                 })
                 .into_any(),
             ),

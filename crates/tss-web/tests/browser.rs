@@ -193,6 +193,8 @@ async fn i4_the_state_is_visible_and_i5_a_key_change_blocks() {
     b.wait_text("La conversation reste en clair jusqu'à l'acceptation")
         .await;
     b.wait_text("Le prochain message part en clair").await;
+    // The button is gone, and the keyboard is not lost.
+    b.wait("document.activeElement.id === 'readers'").await;
 
     b.click("Bob Marin").await;
     b.wait_text("Le prochain message part chiffré").await;
@@ -839,6 +841,24 @@ async fn i12_the_panel_tells_who_reads_the_next_message() {
     .await;
     block_bob(&demo, "key-1");
     b.wait(&says("Personne : aucun message ne part.")).await;
+    b.click("Sortie kayak").await;
+    for (trust, text) in [
+        (
+            Trust::Unverified,
+            "Les membres du groupe, si leurs clés sont les bonnes. Compare leurs numéros de sécurité.",
+        ),
+        (
+            Trust::Verified,
+            "Seulement les membres du groupe, tous vérifiés",
+        ),
+    ] {
+        demo.change_channel("groupe", |c| {
+            c.security.state = EncryptionState::Encrypted;
+            c.security.trust = trust;
+        });
+        b.wait(&says(text)).await;
+    }
+    b.click("Bob Marin").await;
 
     // Without room for the panel, the badge of the header opens it.
     b.resize(900, 700).await;
@@ -855,6 +875,61 @@ async fn i12_the_panel_tells_who_reads_the_next_message() {
         .await;
     b.wait("!document.querySelector('.readers').getClientRects().length")
         .await;
+    no_problem(b);
+}
+
+/// Small windows, and the ones of a zoom of 200 % or 400 %.
+#[tokio::test]
+async fn i4_a_long_draft_hides_no_encryption_state_and_no_decision() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    block_bob(&demo, "key-1");
+    b.wait("document.querySelectorAll('.notices button').length === 3")
+        .await;
+    b.click_css(".composer textarea").await;
+    b.insert(&["Une ligne"; 12].join("\n")).await;
+    for (width, height) in [
+        (320, 256),
+        (320, 360),
+        (320, 568),
+        (640, 360),
+        (900, 600),
+        (1280, 400),
+        (1280, 800),
+    ] {
+        b.resize(width, height).await;
+        b.wait(&format!(
+            "innerWidth === {width} && innerHeight === {height} \
+             && document.documentElement.scrollHeight <= innerHeight"
+        ))
+        .await;
+        for place in [
+            ".notices button:nth-of-type(1)",
+            ".notices button:nth-of-type(2)",
+            ".notices button:nth-of-type(3)",
+            ".composer textarea",
+        ] {
+            let seen = format!(
+                "(async () => {{
+                    const hit = e => {{
+                        const r = e.getBoundingClientRect();
+                        const p = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                        return !!p && (e.contains(p) || p.contains(e) && p.matches('button'));
+                    }};
+                    const e = document.querySelector('{place}');
+                    e.focus();
+                    e.scrollIntoView({{block: 'nearest'}});
+                    await new Promise(requestAnimationFrame);
+                    const badges = [...document.querySelectorAll('.top .badge, .privacy .badge')];
+                    return hit(e) && badges.some(hit);
+                }})()"
+            );
+            assert_eq!(b.eval(&seen).await, true, "{place} at {width}x{height}");
+        }
+        b.screenshot(&format!("low-{width}x{height}")).await;
+    }
     no_problem(b);
 }
 
