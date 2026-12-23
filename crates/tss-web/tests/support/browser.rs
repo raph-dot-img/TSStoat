@@ -120,10 +120,14 @@ impl Browser {
     }
 
     /// The theme of the system: `light` or `dark`.
+    /// The transparency is fixed too: some machines ask for less of it.
     pub async fn prefer(&mut self, theme: &str) {
         self.call(
             "Emulation.setEmulatedMedia",
-            json!({"features": [{"name": "prefers-color-scheme", "value": theme}]}),
+            json!({"features": [
+                {"name": "prefers-color-scheme", "value": theme},
+                {"name": "prefers-reduced-transparency", "value": "no-preference"},
+            ]}),
         )
         .await;
     }

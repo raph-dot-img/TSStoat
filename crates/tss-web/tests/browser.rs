@@ -799,6 +799,7 @@ async fn the_glass_can_be_turned_off() {
     let b = &mut browser;
     b.click("Bob Marin").await;
     b.wait_text("Le prochain message part chiffré").await;
+    b.prefer("light").await;
     b.wait(GLASS).await;
     b.prefer_opaque().await;
     b.wait(OPAQUE).await;
