@@ -1514,6 +1514,10 @@ async fn a_late_answer_keeps_what_the_user_types() {
     demo.state().answer_delay = Duration::from_millis(1_000);
     b.click("Confirmer").await;
     b.wait_text("Demande acceptée.").await;
+    // The notice does not hide the orders of the account.
+    b.wait("(() => { const r = document.querySelector('.toast').getBoundingClientRect(), l = document.querySelector('dialog .lines').getBoundingClientRect(); return r.top >= l.bottom && document.elementFromPoint(r.x + 20, r.y + r.height / 2).closest('.toast'); })()")
+        .await;
+    b.screenshot("account-notice").await;
     // The account loads again now.
     b.click("Changer le nom").await;
     b.fill("Nouveau nom d'utilisateur", "alicia").await;

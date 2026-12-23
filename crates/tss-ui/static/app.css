@@ -437,7 +437,8 @@ blockquote { margin: 0.25rem 0; padding-inline-start: 0.75rem; border-inline-sta
 .banner { margin-bottom: 0.6rem; border-radius: 1rem; padding: 0.4rem 1rem; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
 .banner.danger { background: var(--bad-bg); color: var(--bad); }
 .floating { position: fixed; inset: 0 0 auto; z-index: 15; text-align: center; }
-.toasts { position: fixed; inset-block-end: 9rem; inset-inline-end: 1rem; z-index: 15; display: flex; flex-direction: column; gap: 0.5rem; max-width: min(26rem, calc(100vw - 2rem)); }
+.toasts { position: fixed; inset: auto 1rem 9rem auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; z-index: 15; display: flex; flex-direction: column; gap: 0.5rem; max-width: min(26rem, calc(100vw - 2rem)); }
+.dialog .toasts { inset-block-end: 1rem; }
 .toast { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.4rem 0.4rem 1rem; border-radius: 10px; background: var(--good-bg); color: var(--good); border: 2px solid var(--good); font-weight: 600; }
 .toast.error { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
 
