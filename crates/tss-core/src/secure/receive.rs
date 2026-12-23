@@ -83,6 +83,11 @@ impl Secure {
         if is_read {
             return Ok(Incoming::AlreadyKnown);
         }
+        // Each delivery of this installation is tracked, and `is_own` found the others.
+        let not_sent_here = stored
+            .latest
+            .as_ref()
+            .is_none_or(|latest| *latest < position(message, now));
         let result = self.receive_new(channel, stored, author, message, envelope, now);
         let error = match result {
             Err(SecureError::Crypto(error)) => error,
@@ -97,11 +102,17 @@ impl Secure {
                 }
             }
             CryptoError::Duplicate | CryptoError::OfferUsed => Incoming::AlreadyKnown,
-            CryptoError::OwnMessage => Incoming::OwnMessage(None),
-            CryptoError::NotForThisDevice => {
+            CryptoError::OwnMessage if !not_sent_here => Incoming::OwnMessage(None),
+            // An earlier installation can have had the same random device number.
+            CryptoError::OwnMessage | CryptoError::NotForThisDevice => {
                 self.drop_used_offer(channel, author, message, &decoded)?;
                 self.note_elsewhere(channel, kind, &position(message, now), &decoded)?;
                 Incoming::NotForThisDevice
+            }
+            // A message to that earlier installation, from a peer without a key here.
+            CryptoError::UnknownContact if matches!(decoded, Envelope::Direct(_)) => {
+                self.note_elsewhere(channel, kind, &position(message, now), &decoded)?;
+                Incoming::Unreadable(error)
             }
             CryptoError::NoReservedKey => Incoming::NotForThisDevice,
             // These are our problems, not a property of the message.

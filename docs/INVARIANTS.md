@@ -21,7 +21,7 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 ## I3. No clear text when the encryption fails
 
 - Test, states: `i3_protected_states_never_become_clear_alone`, `i3_clear_text_needs_a_clear_state_that_the_user_saw`.
-- Test, engine and conversations: `i3_never_sends_plaintext_in_encrypted_conversation` (in `tss-crypto` and in `tss-core`), `a_second_device_never_falls_back_to_clear_text`, `i8_a_restored_backup_uses_no_old_key`.
+- Test, engine and conversations: `i3_never_sends_plaintext_in_encrypted_conversation` (in `tss-crypto` and in `tss-core`), `a_second_device_never_falls_back_to_clear_text`, `i3_a_new_installation_with_the_old_device_number_blocks_clear_text`, `i8_a_restored_backup_uses_no_old_key`.
 - Test, outbox: `i3_a_clear_item_is_not_sent_once_the_conversation_is_protected`.
 - Test, whole programs: `i3_i4_two_people_write_and_the_server_reads_nothing`, `i3_a_clear_message_that_waits_for_the_rate_limit_does_not_leave_after_the_acceptance`, `i3_a_new_channel_with_the_same_person_asks_before_clear_text`, `i3_a_clear_message_that_arrives_while_the_program_is_closed_gets_a_warning`.
 - Test, late or withdrawn steps: `i3_an_acceptance_read_after_the_expiry_encrypts_the_conversation`, `i3_a_withdrawn_end_does_not_count_as_a_confirmation`, `i3_an_unknown_state_never_permits_clear_text`.
