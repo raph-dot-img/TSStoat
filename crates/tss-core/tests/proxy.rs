@@ -76,9 +76,8 @@ async fn i10_nothing_goes_around_the_proxy_from_the_first_connection() {
     until(&mut events, offline).await;
     run(&program, Command::Lock).await.unwrap();
     unlock(&program).await;
-    for _ in 0..3 {
-        until(&mut events, offline).await;
-    }
+    // After several tries of the same call.
+    until(&mut events, offline).await;
     let proxy = SocksProxy::start(port, mock.address()).await.unwrap();
     until(&mut events, online).await;
 

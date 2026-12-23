@@ -1651,6 +1651,8 @@ async fn audit_theme(theme: &str) {
     b.click("Créer le coffre").await;
     b.wait_text("Mot de passe").await;
     audit(b, "account", found).await;
+    b.hover(".button.primary").await;
+    audit(b, "account, mouse on the button", found).await;
     b.fill("E-mail", "otter@example.org").await;
     b.fill("Mot de passe", PASSWORD).await;
     b.click("Se connecter").await;
