@@ -5,6 +5,7 @@ Each version lists what changes for the user. The numbers follow [Semantic Versi
 ## Unreleased
 
 - Settings of the Stoat account: username, e-mail, password, two-step verification with a QR code, and recovery codes.
+- Correction: after a new installation without a backup, clear text in a conversation that was encrypted before now always waits for your decision. In 1 case out of 127, version 0.1.0 did not ask.
 
 ## 0.1.0
 

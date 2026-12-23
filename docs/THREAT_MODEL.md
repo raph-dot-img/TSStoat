@@ -99,7 +99,7 @@ What remains: a site can find out that a program listens on the port, by timing.
 2. **The first contact is trust on first use (TOFU).** An active instance can intercept it until both people compare the safety number by another channel. A minisign signature received through Stoat does not solve this by itself.
 3. **A compromised machine is not covered**: malware, debugger, keylogger, administrator.
 4. **A malicious browser extension is not covered.** An extension that can read all pages can read messages and the passphrase as it is typed.
-5. **Browser memory is not under our control.** We empty the page on lock, but we cannot prove that the browser erased its memory. WebAssembly memory is not wiped by the browser on request. The network buffers of the browser and of the local server also hold what the user typed, and nothing erases them. The browser can offer to save the passphrase: refuse, or it is only as safe as the browser.
+5. **Browser memory is not under our control.** We empty the page on lock, but we cannot prove that the browser erased its memory. WebAssembly memory is not wiped by the browser on request. The network buffers of the browser and of the local server also hold what the user typed, and nothing erases them. The browser can offer to save the passphrase: refuse, or it is only as safe as the browser. A browser can also ask its maker if a password that you type leaked before. Chrome does this with Google, unless you turn it off in its security settings.
 6. **Server channels and clear conversations are not protected.**
 7. Group Sender Keys recover less well after a compromise than pairwise sessions.
 8. A stolen, unlocked device knows the account identity key. Revocation needs a new identity.
