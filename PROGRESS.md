@@ -22,6 +22,7 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
 ## Version 0.2, in progress
 
+- Test build: the branch has the three functions together, with the version number 0.1.99. This number is never released: `update check` then offers 0.2.0. Set 0.2.0 before the release.
 - Proxy and Tor (ADR 0101): done on its branch. Evidence: `cargo test -p tss-stoat --test it proxy::`, `cargo test -p tss-core --test proxy`, `cargo test -p tsstoat --test daily i10_`. Still to try by hand: the real Stoat instance through Tor (sign-in, events, files), Tor Browser, Windows and macOS.
 
 ## Known limits
