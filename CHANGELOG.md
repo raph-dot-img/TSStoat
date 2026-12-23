@@ -2,6 +2,10 @@
 
 Each version lists what changes for the user. The numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- Settings of the Stoat account: username, e-mail, password, two-step verification with a QR code, and recovery codes.
+
 ## 0.1.0
 
 First version.

@@ -36,6 +36,11 @@ pub fn error_text(t: &'static Texts, code: ErrorCode) -> &'static str {
         ErrorCode::MfaRequired => t.err_mfa_required,
         ErrorCode::AccountUnfinished => t.err_account_unfinished,
         ErrorCode::InvalidMfaCode => t.err_invalid_mfa,
+        ErrorCode::WeakPassword => t.err_weak_password,
+        ErrorCode::UsernameTaken => t.err_username_taken,
+        ErrorCode::InvalidUsername => t.err_invalid_username,
+        ErrorCode::EmailRefused => t.err_email_refused,
+        ErrorCode::AnswerLost => t.err_answer_lost,
         ErrorCode::InvalidInstance => t.err_invalid_instance,
         ErrorCode::PermissionDenied => t.err_permission,
         ErrorCode::NotFound => t.err_not_found,
@@ -403,6 +408,7 @@ texts! {
     // Settings.
     set_general: "Général", "General";
     set_profile: "Mon profil", "My profile";
+    set_account: "Compte Stoat", "Stoat account";
     set_sessions: "Sessions Stoat", "Stoat sessions";
     set_security: "Sécurité", "Security";
     set_devices: "Appareils", "Devices";
@@ -435,7 +441,43 @@ texts! {
     presence: "Présence", "Presence";
     avatar: "Image de profil", "Profile picture";
     avatar_remove: "Retirer l'image", "Remove the picture";
-    account_elsewhere: "Pour changer ton e-mail, ton mot de passe, ton nom d'utilisateur ou la vérification en deux étapes, utilise le client officiel.", "To change your e-mail, your password, your username or the two-step verification, use the official client.";
+    username: "Nom d'utilisateur", "Username";
+    username_change: "Changer le nom", "Change the username";
+    username_new: "Nouveau nom d'utilisateur", "New username";
+    username_hint: "Ce nom sert à te demander en ami. Stoat peut aussi changer les chiffres après le #.", "People use this name to send you a friend request. Stoat can also change the digits after the #.";
+    email_change: "Changer l'e-mail", "Change the e-mail";
+    email_new: "Nouvel e-mail", "New e-mail";
+    email_hint: "Stoat peut envoyer un lien à la nouvelle adresse. L'ancienne reste active tant que tu n'as pas ouvert ce lien.", "Stoat can send a link to the new address. The old one stays active until you open this link.";
+    email_done: "Demande acceptée. Regarde les messages de ta nouvelle adresse.", "Request accepted. Look at the mail of your new address.";
+    password_change: "Changer le mot de passe", "Change the password";
+    password_current: "Mot de passe Stoat actuel", "Current Stoat password";
+    password_new: "Nouveau mot de passe Stoat", "New Stoat password";
+    password_again: "Nouveau mot de passe, encore une fois", "New password, once more";
+    password_hint: "C'est le mot de passe de ton compte Stoat, pas la phrase secrète du coffre. Tes autres sessions peuvent rester ouvertes : révoque-les si quelqu'un connaît l'ancien.", "This is the password of your Stoat account, not the passphrase of the vault. Your other sessions can stay open: revoke them if somebody knows the old one.";
+    password_mismatch: "Les deux mots de passe sont différents.", "The two passwords are different.";
+    password_done: "Mot de passe changé", "Password changed";
+    totp_is_on: "activée", "on";
+    totp_is_off: "désactivée", "off";
+    totp_on: "Activer la vérification", "Turn on the verification";
+    totp_off: "Désactiver la vérification", "Turn off the verification";
+    totp_on_hint: "Stoat demandera un code de ton téléphone à chaque connexion. Il te faut une application d'authentification.", "Stoat will ask for a code of your telephone at each login. You need an authenticator application.";
+    totp_off_hint: "Ton mot de passe suffira ensuite pour ouvrir ton compte.", "Your password will then be enough to open your account.";
+    totp_app: "Ajoute le compte dans ton application", "Add the account to your application";
+    totp_scan: "Scanne ce code avec ton application, ou copie la clé. Ne montre cet écran à personne.", "Scan this code with your application, or copy the key. Show this screen to nobody.";
+    totp_qr: "QR code de la clé d'authentification", "QR code of the authentication key";
+    totp_copy: "Copier la clé", "Copy the key";
+    totp_finish: "Vérifier et activer", "Check and turn on";
+    totp_done: "Vérification en deux étapes activée", "Two-step verification is on";
+    codes: "Codes de récupération", "Recovery codes";
+    codes_show: "Voir les codes", "Show the codes";
+    codes_renew: "Créer de nouveaux codes", "Create new codes";
+    codes_hint: "Chaque code remplace ton téléphone une seule fois.", "Each code replaces your telephone one time only.";
+    codes_renew_hint: "Les anciens codes ne marcheront plus.", "The old codes will stop working.";
+    codes_keep: "Garde ces codes hors de cet ordinateur. Sans eux, tu perds ton compte si tu perds ton téléphone. TSStoat ne les enregistre pas.", "Keep these codes away from this computer. Without them, you lose your account if you lose your telephone. TSStoat does not save them.";
+    codes_copy: "Copier les codes", "Copy the codes";
+    codes_saved: "J'ai gardé ces codes", "I have kept these codes";
+    account_proof: "La vérification en deux étapes est active. Donne aussi un code.", "Two-step verification is on. Also give a code.";
+    account_on_site: "Pour créer un compte, retrouver un mot de passe oublié ou supprimer ton compte, utilise le client officiel.", "To create an account, recover a forgotten password or delete your account, use the official client.";
     session_current: "session actuelle", "current session";
     session_revoke: "Révoquer", "Revoke";
     session_proof: "Stoat demande une preuve. Donne ton mot de passe, ou un code si ton compte a la vérification en deux étapes.", "Stoat asks for a proof. Give your password, or a code if your account has two-step verification.";
@@ -482,6 +524,11 @@ texts! {
     err_invalid_credentials: "E-mail, mot de passe ou jeton incorrect.", "Wrong e-mail, password or token.";
     err_mfa_required: "Une vérification en deux étapes est nécessaire.", "Two-step verification is needed.";
     err_invalid_mfa: "Code incorrect.", "Wrong code.";
+    err_weak_password: "Stoat refuse ce nouveau mot de passe : il est trop court ou trop connu.", "Stoat refuses this new password: it is too short or too common.";
+    err_username_taken: "Ce nom est déjà pris.", "This name is already taken.";
+    err_invalid_username: "Stoat refuse ce nom.", "Stoat refuses this name.";
+    err_email_refused: "Stoat refuse cette adresse, ou ne peut pas lui écrire.", "Stoat refuses this address, or cannot write to it.";
+    err_answer_lost: "Pas de réponse de Stoat. Le changement est peut-être fait : vérifie avant de recommencer.", "No answer from Stoat. The change may be done: check before you try again.";
     err_invalid_instance: "Cette adresse n'est pas une instance Stoat valide.", "This address is not a valid Stoat instance.";
     err_permission: "Tu n'as pas la permission.", "You do not have permission.";
     err_not_found: "Introuvable.", "Not found.";

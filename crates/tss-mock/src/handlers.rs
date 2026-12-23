@@ -768,6 +768,9 @@ impl World {
                 if text(&body["password"]).len() < 8 {
                     return fail("ShortPassword");
                 }
+                if body["password"] == "password1" {
+                    return fail("CompromisedPassword");
+                }
                 self.account(user)?.password = text(&body["password"]).into();
                 Value::Null
             }
@@ -980,6 +983,10 @@ impl World {
             "PATCH /users/@me/username" => {
                 if body["password"] != self.accounts[user].password {
                     return fail("InvalidCredentials");
+                }
+                // The real server refuses the names of its team.
+                if body["username"] == "admin" {
+                    return fail("InvalidUsername");
                 }
                 let object = found(self.users.get_mut(user), "NotFound")?;
                 object["username"] = body["username"].clone();

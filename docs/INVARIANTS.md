@@ -15,6 +15,7 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 - Test: `i2_no_reply_and_no_event_holds_a_key_or_a_session_state`, `i2_no_reply_and_no_file_holds_the_token`, `i2_the_token_is_never_in_an_address`, `i2_secret_input_is_absent_from_debug_output`, `i1_another_program_on_the_port_gets_no_passphrase`.
 - Structure: `tss-ipc`, the only format between the program and the page, does not depend on `tss-crypto`.
+- The page also shows the key of an authenticator application and the recovery codes: the user must copy them (ADR 0026).
 - **Gap**: the search covers the usual commands and the usual ways to write bytes, not each command nor a transformed key.
 
 ## I3. No clear text when the encryption fails
@@ -52,7 +53,7 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 ## I7. Nothing sensitive at rest in clear
 
-- Test, disk: `i7_no_marker_reaches_the_disk`, `i7_every_file_is_private`, `i7_a_record_copied_to_another_row_is_refused`, `i7_core_dumps_are_disabled`.
+- Test, disk: `i7_no_marker_reaches_the_disk`, `i7_every_file_is_private`, `i7_account_secrets_stay_out_of_files_and_events`, `i7_a_record_copied_to_another_row_is_refused`, `i7_core_dumps_are_disabled`.
 - Test, logs and errors: `i7_errors_and_debug_output_hide_content`, `i7_errors_and_debug_output_hide_the_content`, `i7_debug_output_hides_the_content`, `i7_debug_output_hides_the_text`, `i7_debug_output_hides_secrets`, `i7_debug_output_has_no_secret`, `i7_debug_texts_hold_no_secret`, `i7_debug_hides_the_text`, `i7_a_secret_header_is_hidden`.
 - Test, page: `i7_nothing_comes_back_after_the_lock`, `i7_the_page_empties_when_the_program_is_gone`.
 - **Gap**: swap and hibernation, and the memory of the browser (`docs/THREAT_MODEL.md`, section 4).

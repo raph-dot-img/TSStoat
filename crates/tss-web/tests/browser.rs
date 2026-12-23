@@ -7,7 +7,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 use support::browser::Browser;
-use support::demo::{Demo, PASSPHRASE, PASSWORD, channel, message, server_channel, user};
+use support::demo::{Demo, PASSPHRASE, PASSWORD, TOTP_KEY, channel, message, server_channel, user};
 use tss_ipc::*;
 use tss_web::*;
 
@@ -1270,6 +1270,78 @@ async fn a_session_is_revoked_with_a_proof() {
     b.wait("!document.querySelector('dialog').innerText.includes('Vieux téléphone')")
         .await;
     b.wait("!document.querySelector('dialog select')").await;
+}
+
+#[tokio::test]
+async fn the_second_factor_is_turned_on_after_the_codes_are_kept() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 900).await;
+    demo.state().totp = false;
+    let b = &mut browser;
+    b.click("Réglages").await;
+    b.click("Compte Stoat").await;
+    b.wait_text("c***@example.org").await;
+    b.wait("!document.querySelector('dialog').innerText.includes('Voir les codes')")
+        .await;
+    b.screenshot("account").await;
+    b.click("Activer la vérification").await;
+    b.fill("Mot de passe", "wrong").await;
+    b.click("Confirmer").await;
+    b.wait_text("mot de passe ou jeton incorrect").await;
+    b.fill("Mot de passe", PASSWORD).await;
+    b.click("Confirmer").await;
+    b.wait_text("galet-00009").await;
+    // The key waits until the user says that the codes are safe.
+    b.wait("!document.querySelector('dialog .qr')").await;
+    b.click("J'ai gardé ces codes").await;
+    b.wait("document.querySelector('dialog .qr')").await;
+    b.wait_text(TOTP_KEY).await;
+    b.screenshot("account-totp").await;
+    let mut found = Vec::new();
+    audit(b, "second factor", &mut found).await;
+    assert!(found.is_empty(), "{found:#?}");
+    b.fill("Code de l'application", "123 456").await;
+    b.click("Vérifier et activer").await;
+    b.wait_text("Voir les codes").await;
+    b.wait(&format!(
+        "!document.querySelector('dialog').innerText.includes('{TOTP_KEY}')"
+    ))
+    .await;
+    assert!(demo.state().totp);
+    let shown = b.eval("document.querySelector('dialog').innerText").await;
+    assert!(!shown.as_str().unwrap().contains("galet-0"), "{shown}");
+}
+
+#[tokio::test]
+async fn the_password_of_the_account_changes() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 900).await;
+    let b = &mut browser;
+    b.click("Réglages").await;
+    b.click("Compte Stoat").await;
+    b.click("Changer le mot de passe").await;
+    b.fill("Mot de passe Stoat actuel", PASSWORD).await;
+    b.fill("Nouveau mot de passe Stoat", "seven grey pebbles")
+        .await;
+    b.fill("Nouveau mot de passe, encore une fois", "seven grey")
+        .await;
+    b.fill("Code de l'application", "123456").await;
+    b.click("Confirmer").await;
+    b.wait_text("Les deux mots de passe sont différents.").await;
+    let changes = |demo: &Demo| {
+        let state = demo.state();
+        let sent = |c: &&Command| matches!(c, Command::ChangePassword { .. });
+        state.log.iter().filter(sent).count()
+    };
+    assert_eq!(changes(&demo), 0, "nothing left the page");
+    b.fill(
+        "Nouveau mot de passe, encore une fois",
+        "seven grey pebbles",
+    )
+    .await;
+    b.screenshot("account-password").await;
+    b.click("Confirmer").await;
+    b.wait_text("Mot de passe changé").await;
+    b.wait("!document.querySelector('dialog input')").await;
+    assert_eq!(changes(&demo), 1);
 }
 
 #[tokio::test]

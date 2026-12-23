@@ -1,6 +1,7 @@
 //! Browser interface of TSStoat.
 #![forbid(unsafe_code)]
 
+mod account;
 mod api;
 mod chat;
 mod composer;

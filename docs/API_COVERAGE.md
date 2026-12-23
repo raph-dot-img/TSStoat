@@ -14,7 +14,7 @@ Source: `docs/vendor/stoat/openapi.json`, version 0.16.6 (the production version
 | `GET /users/{target}` | Profiles | `fetch_user` | done | `tss_core::clear` | `media::avatars_are_relayed` |
 | `PATCH /users/{target}` | Status, presence, display name, avatar and profile | `edit_self` | done | `tss_core::clear` | `gateway::first_state_and_live_changes` |
 | `GET /users/{target}/flags` | Profiles: suspended or deleted account | `fetch_user_flags` | done | not needed: the profile already contains this data | `users::profile_is_edited` |
-| `PATCH /users/@me/username` | Account settings | `change_username` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::account_details_change` |
+| `PATCH /users/@me/username` | Account settings | `change_username` | done | `tss_core::account` | `account::account_details_change` |
 | `GET /users/{target}/default_avatar` | Default avatar, through the relay | `MediaClient::default_avatar` | done | not needed: the interface draws the initials, without a request | `media::avatars_are_relayed` |
 | `GET /users/{target}/profile` | Profiles | `fetch_profile` | done | `tss_core::clear` | `users::profile_is_edited` |
 | `GET /users/dms` | List of private messages | `fetch_dms` | done | not needed: the initial state and the events already give this data | `users::conversations_and_groups` |
@@ -101,10 +101,10 @@ Source: `docs/vendor/stoat/openapi.json`, version 0.16.6 (the production version
 | `POST /auth/account/reverify` | account creation and recovery, CAPTCHA: official client | | out of scope | | |
 | `PUT /auth/account/delete` | account creation and recovery, CAPTCHA: official client | | out of scope | | |
 | `POST /auth/account/delete` | account deletion: irreversible and confirmed by e-mail, official client | | out of scope | | |
-| `GET /auth/account/` | Account settings | `fetch_account` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::account_details_change` |
+| `GET /auth/account/` | Account settings | `fetch_account` | done | `tss_core::account` | `account::account_details_change` |
 | `POST /auth/account/disable` | account deactivation: official client | | out of scope | | |
-| `PATCH /auth/account/change/password` | Account settings | `change_password` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::account_details_change` |
-| `PATCH /auth/account/change/email` | Account settings | `change_email` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::account_details_change` |
+| `PATCH /auth/account/change/password` | Account settings | `change_password` | done | `tss_core::account` | `account::account_details_change` |
+| `PATCH /auth/account/change/email` | Account settings | `change_email` | done | `tss_core::account` | `account::account_details_change` |
 | `POST /auth/account/verify/{code}` | account creation and recovery, CAPTCHA: official client | | out of scope | | |
 | `POST /auth/account/reset_password` | account creation and recovery, CAPTCHA: official client | | out of scope | | |
 | `PATCH /auth/account/reset_password` | account creation and recovery, CAPTCHA: official client | | out of scope | | |
@@ -115,13 +115,13 @@ Source: `docs/vendor/stoat/openapi.json`, version 0.16.6 (the production version
 | `DELETE /auth/session/{id}` | Revocation of a session | `revoke_session` | done | `tss_core::clear` | `account::sessions_are_managed_with_a_ticket` |
 | `PATCH /auth/session/{id}` | Name of a session | `rename_session` | done | not requested: the spec covers the list and the revocation | `account::sessions_are_managed_with_a_ticket` |
 | `PUT /auth/mfa/ticket` | Confirmation of identity before a sensitive action | `create_mfa_ticket` | done | `tss_core::clear` | `account::sessions_are_managed_with_a_ticket` |
-| `GET /auth/mfa/` | Security settings | `fetch_mfa_status` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::second_factor_is_managed_from_the_client` |
-| `POST /auth/mfa/recovery` | Recovery codes | `fetch_recovery_codes` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::second_factor_is_managed_from_the_client` |
-| `PATCH /auth/mfa/recovery` | Recovery codes | `regenerate_recovery_codes` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::second_factor_is_managed_from_the_client` |
-| `GET /auth/mfa/methods` | Security settings | `fetch_mfa_methods` | done | `tss_core::administration` | `account::second_factor_is_managed_from_the_client` |
-| `PUT /auth/mfa/totp` | Turn on TOTP | `enable_totp` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::login_with_totp_and_with_a_recovery_code` |
-| `POST /auth/mfa/totp` | Turn on TOTP | `generate_totp_secret` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::second_factor_is_managed_from_the_client` |
-| `DELETE /auth/mfa/totp` | Turn off TOTP | `disable_totp` | done | not requested: the spec covers login and sessions. The official client manages the secrets of the account | `account::second_factor_is_managed_from_the_client` |
+| `GET /auth/mfa/` | Security settings | `fetch_mfa_status` | done | `tss_core::account` | `account::second_factor_is_managed_from_the_client` |
+| `POST /auth/mfa/recovery` | Recovery codes | `fetch_recovery_codes` | done | `tss_core::account` | `account::second_factor_is_managed_from_the_client` |
+| `PATCH /auth/mfa/recovery` | Recovery codes | `regenerate_recovery_codes` | done | `tss_core::account` | `account::second_factor_is_managed_from_the_client` |
+| `GET /auth/mfa/methods` | Security settings | `fetch_mfa_methods` | done | `tss_core::administration`, `tss_core::account` | `account::second_factor_is_managed_from_the_client` |
+| `PUT /auth/mfa/totp` | Turn on TOTP | `enable_totp` | done | `tss_core::account` | `account::login_with_totp_and_with_a_recovery_code` |
+| `POST /auth/mfa/totp` | Turn on TOTP | `generate_totp_secret` | done | `tss_core::account` | `account::second_factor_is_managed_from_the_client` |
+| `DELETE /auth/mfa/totp` | Turn off TOTP | `disable_totp` | done | `tss_core::account` | `account::second_factor_is_managed_from_the_client` |
 | `GET /onboard/hello` | Account without a name: pointer to the official client | `needs_onboarding` | done | `tss_core::session` | `account::login_without_second_factor` |
 | `POST /onboard/complete` | account creation and recovery, CAPTCHA: official client | | out of scope | | |
 | `POST /policy/acknowledge` | Change of the terms of use | `acknowledge_policy` | done | `tss_core::administration` | `account::account_details_change` |

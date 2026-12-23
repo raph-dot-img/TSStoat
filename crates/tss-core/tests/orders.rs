@@ -9,12 +9,12 @@ use tss_core::media::{MediaBook, MediaSource};
 use tss_core::reports::{Draft, Subject};
 use tss_core::views::Views;
 use tss_ipc::{
-    Abilities, ApiError, AuditKind, CategoryId, CategoryView, Change, ChannelKind, ChannelView,
-    Command, Connection, ConversationSecurity, EncryptionState, ErrorCode, FriendAction, MessageId,
-    MfaMethod, PermissionOverride, PermissionTarget, Presence, Relationship, Reply, ServerView,
-    Snapshot, UploadId, UserId, UserView,
+    Abilities, AccountProof, AccountView, ApiError, AuditKind, CategoryId, CategoryView, Change,
+    ChannelKind, ChannelView, Command, Connection, ConversationSecurity, EncryptionState,
+    ErrorCode, FriendAction, MessageId, MfaMethod, PermissionOverride, PermissionTarget, Presence,
+    Relationship, Reply, SecretInput, ServerView, Snapshot, TotpSetup, UploadId, UserId, UserView,
 };
-use tss_mock::{MockServer, Options, TestUser};
+use tss_mock::{Fault, MockServer, Options, TestUser};
 use tss_stoat::gateway::{Gateway, GatewayConfig, GatewayEvent};
 use tss_stoat::media::Upload;
 use tss_stoat::state::StoatState;
@@ -705,6 +705,225 @@ async fn account_sessions_need_a_proof() {
         1
     );
     mock.assert_no_violation();
+}
+
+async fn account(program: &mut Program) -> AccountView {
+    match program.ok(Command::GetAccount).await {
+        Reply::Account(account) => account,
+        other => panic!("not an account: {other:?}"),
+    }
+}
+
+fn typed(text: &str) -> SecretInput {
+    text.to_owned().into()
+}
+
+fn by(method: MfaMethod, code: &str) -> AccountProof {
+    AccountProof {
+        method,
+        code: typed(code),
+    }
+}
+
+async fn begin(program: &mut Program, proof: AccountProof) -> TotpSetup {
+    match program.ok(Command::BeginTotp { proof }).await {
+        Reply::TotpSetup(setup) => setup,
+        other => panic!("not a key: {other:?}"),
+    }
+}
+
+fn codes(reply: Reply) -> Vec<String> {
+    match reply {
+        Reply::RecoveryCodes(codes) => codes.iter().map(|c| c.expose().to_owned()).collect(),
+        other => panic!("not codes: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_name_the_address_and_the_password_change() {
+    let World {
+        mock,
+        mut alice,
+        alice_user,
+        ..
+    } = world(false).await;
+    assert_eq!(
+        account(&mut alice).await,
+        AccountView {
+            email: "a***@example.org".into(),
+            totp: false,
+            methods: vec![MfaMethod::Password],
+        }
+    );
+    let password = alice_user.password.as_str();
+    let name = |username: &str, password: &str| Command::ChangeUsername {
+        username: username.into(),
+        password: typed(password),
+    };
+    assert_eq!(
+        alice.code(name("alicia", "wrong")).await,
+        ErrorCode::InvalidCredentials
+    );
+    assert_eq!(
+        alice.code(name("alicia", "a wrong password")).await,
+        ErrorCode::InvalidCredentials
+    );
+    for refused in ["admin", "a", "two words"] {
+        assert_eq!(
+            alice.code(name(refused, password)).await,
+            ErrorCode::InvalidUsername,
+            "{refused}"
+        );
+    }
+    alice.ok(name(" alicia ", password)).await;
+    // Without waiting for the event.
+    assert_eq!(alice.me().username, "alicia");
+
+    let email = |password: &str| Command::ChangeEmail {
+        email: "new@example.org".into(),
+        password: typed(password),
+        proof: None,
+    };
+    assert_eq!(
+        alice.code(email("wrong")).await,
+        ErrorCode::InvalidCredentials
+    );
+    alice.ok(email(password)).await;
+    assert_eq!(account(&mut alice).await.email, "n***@example.org");
+
+    let change = |current: &str, new: &str| Command::ChangePassword {
+        current: typed(current),
+        new: typed(new),
+        proof: None,
+    };
+    for weak in ["short", "password1"] {
+        assert_eq!(
+            alice.code(change(password, weak)).await,
+            ErrorCode::WeakPassword
+        );
+    }
+    let new = "a longer password";
+    assert_eq!(
+        alice.code(change("wrong", new)).await,
+        ErrorCode::InvalidCredentials
+    );
+    alice.ok(change(password, new)).await;
+    assert_eq!(
+        alice.code(change(password, new)).await,
+        ErrorCode::InvalidCredentials
+    );
+
+    // The server did the change, and its answer is lost: the program must not say "refused".
+    mock.fail_next("PATCH /auth/account/change/password", Fault::LostAnswer);
+    assert_eq!(
+        alice.code(change(new, "another password")).await,
+        ErrorCode::AnswerLost
+    );
+    alice.ok(change("another password", new)).await;
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn the_second_factor_is_turned_on_and_off() {
+    let World {
+        mock,
+        mut alice,
+        alice_user,
+        ..
+    } = world(false).await;
+    let password = alice_user.password.as_str();
+    let wrong = Command::BeginTotp {
+        proof: by(MfaMethod::Password, "wrong"),
+    };
+    assert_eq!(alice.code(wrong).await, ErrorCode::InvalidCredentials);
+
+    let first = begin(&mut alice, by(MfaMethod::Password, password)).await;
+    assert_eq!(first.recovery_codes.len(), 10);
+    assert!(first.qr.width > 20);
+    let debug = format!("{first:?}");
+    assert!(!debug.contains(first.secret.expose()) && !debug.contains("true"));
+    assert!(
+        !account(&mut alice).await.totp,
+        "not active before the code"
+    );
+
+    // A second try shows the same codes. Otherwise the user could keep dead ones.
+    let setup = begin(&mut alice, by(MfaMethod::Password, password)).await;
+    let texts = |setup: &TotpSetup| -> Vec<String> {
+        let codes = setup.recovery_codes.iter();
+        codes.map(|c| c.expose().to_owned()).collect()
+    };
+    assert_eq!(texts(&first), texts(&setup));
+
+    let confirm = |code: &str| Command::ConfirmTotp { code: typed(code) };
+    assert_eq!(alice.code(confirm("0")).await, ErrorCode::InvalidMfaCode);
+    let now = || tss_mock::totp_code(setup.secret.expose());
+    alice.ok(confirm(&now())).await;
+    let view = account(&mut alice).await;
+    assert!(view.totp);
+    assert_eq!(view.methods, [MfaMethod::Totp, MfaMethod::Recovery]);
+    let again = Command::BeginTotp {
+        proof: by(MfaMethod::Totp, &now()),
+    };
+    assert_eq!(alice.code(again).await, ErrorCode::Conflict);
+
+    // Now the password alone is not enough.
+    let change = |proof| Command::ChangePassword {
+        current: typed(password),
+        new: typed("a longer password"),
+        proof,
+    };
+    assert_eq!(alice.code(change(None)).await, ErrorCode::InvalidMfaCode);
+    let proof = Some(by(MfaMethod::Totp, &now()));
+    alice.ok(change(proof)).await;
+
+    let known = texts(&setup);
+    let show = Command::ShowRecoveryCodes {
+        proof: by(MfaMethod::Recovery, &known[0]),
+    };
+    assert_eq!(
+        codes(alice.ok(show).await),
+        known[1..],
+        "a code serves once"
+    );
+    let renew = Command::RenewRecoveryCodes {
+        proof: by(MfaMethod::Totp, &now()),
+    };
+    let fresh = codes(alice.ok(renew).await);
+    assert_eq!(fresh.len(), 10);
+    let disable = |code: &str| Command::DisableTotp {
+        proof: by(MfaMethod::Recovery, code),
+    };
+    assert_eq!(
+        alice.code(disable(&known[1])).await,
+        ErrorCode::InvalidMfaCode
+    );
+    alice.ok(disable(&fresh[0])).await;
+    assert!(!account(&mut alice).await.totp);
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn i6_a_strange_authenticator_key_is_refused() {
+    let World {
+        mock,
+        mut alice,
+        alice_user,
+        ..
+    } = world(false).await;
+    for key in [
+        "",
+        "SHORT",
+        "AAAAAAAAAAAAAAAA&issuer=Bank",
+        "aaaaaaaaaaaaaaaaaaaa",
+    ] {
+        let body = serde_json::json!({ "secret": key }).to_string();
+        mock.fail_next("POST /auth/mfa/totp", Fault::Body(body));
+        let command = Command::BeginTotp {
+            proof: by(MfaMethod::Password, &alice_user.password),
+        };
+        assert_eq!(alice.code(command).await, ErrorCode::InstanceRejected);
+    }
 }
 
 #[tokio::test]
