@@ -3,9 +3,14 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::*;
 use tss_core::program::Program;
-use tss_ipc::{Command, Connection, ErrorCode, Event, LoginOutcome, Phase, Proxy, Reply, Settings};
+use tss_ipc::{
+    Command, Connection, Delivery, ErrorCode, Event, LoginOutcome, Phase, Privacy, Proxy, Reply,
+    RequestId, Settings, UserId,
+};
 use tss_mock::{MockServer, Options, SocksProxy, Trap};
 
 /// The server announces the port of the trap. Only a proxy leads to the real one.
@@ -119,17 +124,68 @@ async fn i10_a_change_of_route_locks_the_vault() {
     create(&program).await;
     run(&program, login(&mock, &user)).await.unwrap();
     until(&mut events, online).await;
+    // Calls that started before a lock, and before the change of route.
+    let older = program.sessions().client().unwrap();
+    run(&program, Command::Lock).await.unwrap();
+    unlock(&program).await;
+    until(&mut events, online).await;
     let old = program.sessions().client().unwrap();
 
     let proxy = SocksProxy::start(0, mock.address()).await.unwrap();
     run(&program, Command::SetProxy(tor(&proxy))).await.unwrap();
     assert_eq!(phase(&program), Phase::Locked);
-    // A task that still had the old connection cannot use it.
+    // A task that still had an old connection cannot use it.
     let before = mock.records().len();
     assert!(old.fetch_self().await.is_err());
+    assert!(older.fetch_self().await.is_err());
     assert_eq!(mock.records().len(), before);
 
     unlock(&program).await;
     until(&mut events, online).await;
     assert!(proxy.visits().len() >= 2);
+}
+
+#[tokio::test]
+async fn a_message_written_without_the_proxy_leaves_once_it_is_back() {
+    let (trap, mock) = hidden().await;
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    mock.befriend(&alice, &bob);
+    let proxy = SocksProxy::start(0, mock.address()).await.unwrap();
+    let port = proxy.address().port();
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    let mut events = program.sessions().subscribe();
+    create(&program).await;
+    run(&program, Command::SetProxy(tor(&proxy))).await.unwrap();
+    run(&program, login(&mock, &alice)).await.unwrap();
+    until(&mut events, online).await;
+    let user = UserId::new(&bob.id).unwrap();
+    let Reply::Channel(channel) = run(&program, Command::OpenDirect { user }).await.unwrap() else {
+        panic!("another reply")
+    };
+
+    proxy.stop().await;
+    until(&mut events, offline).await;
+    let message = Command::SendMessage {
+        request: RequestId::new("r1").unwrap(),
+        channel: channel.id,
+        content: "hello".into(),
+        replies: Vec::new(),
+        mention_replied: false,
+        uploads: Vec::new(),
+        expected_privacy: Privacy::Clear,
+    };
+    run(&program, message).await.unwrap();
+    // Time for a first try, which fails.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let _proxy = SocksProxy::start(port, mock.address()).await.unwrap();
+    let sent = |event: &Event| matches!(event, Event::Message(m) if m.delivery == Delivery::Sent);
+    until(&mut events, sent).await;
+    let sends = mock.records();
+    let sends = sends
+        .iter()
+        .filter(|record| record.operation == "POST /channels/{target}/messages");
+    assert_eq!(sends.count(), 1);
+    assert_eq!(trap.visits(), 0);
 }

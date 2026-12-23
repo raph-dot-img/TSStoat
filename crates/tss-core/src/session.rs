@@ -225,13 +225,24 @@ impl Open {
             timer.abort();
         }
         self.disconnect();
-        lock(&self.tickets).clear();
+        self.forget_tickets();
         self.database.close();
+    }
+
+    /// Ends the sign-ins that wait for a code, with their connections.
+    fn forget_tickets(&self) {
+        for (_, login) in lock(&self.tickets).drain() {
+            login.connector.close();
+        }
     }
 
     fn disconnect(&self) {
         if let Some(online) = lock(&self.online).take() {
             online.task.abort();
+            // A call can outlive the page and the vault. It must not keep the old route.
+            if let Some(client) = &lock(&online.link).client {
+                client.close();
+            }
             // A task that is still running finds nothing to use, and nothing
             // more goes to the page.
             lock(&online.link).close();
@@ -530,16 +541,9 @@ impl Sessions {
         open.commit(batch).await?;
         *lock(&open.route) = route;
         // A sign-in that waits for its code used the old route.
-        for (_, login) in lock(&open.tickets).drain() {
-            login.connector.close();
-        }
-        let online = lock(&open.online)
-            .as_ref()
-            .map(|online| lock(&online.link).client.clone());
-        if let Some(client) = online {
-            if let Some(client) = client {
-                client.close();
-            }
+        open.forget_tickets();
+        let is_online = lock(&open.online).is_some();
+        if is_online {
             // The encryption state has one owner at a time (I8). The lock ends the current one,
             // as it does every day, so no second way to replace it is necessary.
             self.lock_now().await?;

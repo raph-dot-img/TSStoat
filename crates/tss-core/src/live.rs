@@ -1845,10 +1845,11 @@ impl Live {
         outgoing.progress = None;
         outgoing.error = Some(error.code);
         // Another try gives the same answer: the user has to decide.
-        let hopeless = !matches!(
-            error.code,
-            ErrorCode::Offline | ErrorCode::RateLimited | ErrorCode::InstanceRejected
-        );
+        let hopeless = !error.code.is_offline()
+            && !matches!(
+                error.code,
+                ErrorCode::RateLimited | ErrorCode::InstanceRejected
+            );
         if hopeless {
             outgoing.held = true;
         }

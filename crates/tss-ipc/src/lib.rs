@@ -124,6 +124,15 @@ pub enum ErrorCode {
     Internal,
 }
 
+impl ErrorCode {
+    /// The instance could not be reached, directly or through the proxy. The same call can work
+    /// later, without any change.
+    #[must_use]
+    pub const fn is_offline(self) -> bool {
+        matches!(self, Self::Offline | Self::ProxyFailed)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiError {
     pub code: ErrorCode,

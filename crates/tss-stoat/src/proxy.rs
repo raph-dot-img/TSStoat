@@ -55,6 +55,10 @@ impl Proxy {
         })
     }
 
+    pub(crate) fn is_tor(&self) -> bool {
+        self.isolation.is_some()
+    }
+
     pub fn address(&self) -> SocketAddr {
         self.address
     }

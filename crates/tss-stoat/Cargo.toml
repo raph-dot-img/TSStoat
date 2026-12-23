@@ -41,7 +41,8 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 tower-service = "0.3"
 tracing.workspace = true
 url = "2.5"
-webpki-root-certs = "1"
+# Unlike `webpki-root-certs`, it keeps the domains to which Mozilla limits an authority.
+webpki-roots = "1"
 zeroize.workspace = true
 
 [dev-dependencies]

@@ -216,7 +216,8 @@ What Tor does not hide:
 - Stoat still knows your account, your contacts and the times when you use it.
 - If you used this account without Tor before, Stoat already saw your IP address.
 - A link opens in your browser, not in TSStoat. The site can see your IP address. To stay hidden, copy the address into Tor Browser.
-- Version 0.1.0 does not know this setting: it connects directly.
+
+Warning: version 0.1.0 does not know this setting. If you go back to it, it connects directly as soon as you unlock the vault, and Stoat sees your IP address. Click **Log out** before you go back.
 
 **Through another SOCKS5 proxy** works in the same way. TSStoat does not support a proxy password.
 

@@ -90,10 +90,7 @@ pub(crate) fn error(error: &SecureError) -> ErrorCode {
 
 /// Another try can work, without any change of the message.
 fn is_passing(code: ErrorCode) -> bool {
-    matches!(
-        code,
-        ErrorCode::Offline | ErrorCode::RateLimited | ErrorCode::Locked
-    )
+    code.is_offline() || matches!(code, ErrorCode::RateLimited | ErrorCode::Locked)
 }
 
 /// Which conversations a job can change.
@@ -1384,5 +1381,20 @@ impl Link {
         overview
             .and_then(|overview| overview.offer.clone())
             .ok_or_else(|| ErrorCode::NotFound.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// If not, a message that the proxy did not bring would count as damaged.
+    #[test]
+    fn a_failure_of_the_proxy_is_passing_like_any_other_outage() {
+        let code = |error| crate::views::error(&error).code;
+        for error in [tss_stoat::Error::Connect, tss_stoat::Error::Proxy] {
+            assert!(is_passing(code(error)));
+        }
+        assert!(!is_passing(ErrorCode::EncryptionFailed));
     }
 }

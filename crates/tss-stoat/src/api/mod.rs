@@ -41,7 +41,7 @@ pub struct Connector {
 impl Connector {
     /// Reads the configuration of an instance.
     pub async fn discover(api: ApiUrl, config: ClientConfig) -> Result<Self> {
-        let resolver = Resolver::new(&api, config.proxy.is_some());
+        let resolver = Resolver::new(&api, config.proxy.as_ref());
         resolver.check(api.url())?;
         let http = Http::new(config, resolver.clone())?;
         let instance = http.discover(api).await?;
@@ -130,7 +130,7 @@ impl Client {
     /// Opens the event connection.
     pub fn connect_events(&self, config: GatewayConfig) -> Result<Gateway> {
         let proxy = self.http().config.proxy.clone();
-        let resolver = Resolver::new(&self.instance().api, proxy.is_some());
+        let resolver = Resolver::new(&self.instance().api, proxy.as_ref());
         Gateway::connect(
             self.instance().events.clone(),
             resolver,

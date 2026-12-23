@@ -9,6 +9,7 @@ use url::{Host, Url};
 
 use crate::error::{Error, Result};
 use crate::instance::ApiUrl;
+use crate::proxy::Proxy;
 
 /// Refuses private addresses, except when the API that the user chose is itself on a private
 /// network.
@@ -16,6 +17,7 @@ use crate::instance::ApiUrl;
 pub(crate) struct Resolver {
     api: Arc<str>,
     behind_proxy: bool,
+    is_tor: bool,
     api_is_private_literal: bool,
 }
 
@@ -24,11 +26,12 @@ pub(crate) struct Resolver {
 struct Refused;
 
 impl Resolver {
-    pub(crate) fn new(api: &ApiUrl, behind_proxy: bool) -> Self {
+    pub(crate) fn new(api: &ApiUrl, proxy: Option<&Proxy>) -> Self {
         let host = api.url().host();
         Self {
             api: api.url().host_str().unwrap_or_default().into(),
-            behind_proxy,
+            behind_proxy: proxy.is_some(),
+            is_tor: proxy.is_some_and(Proxy::is_tor),
             api_is_private_literal: host.as_ref().and_then(literal).is_some_and(is_private),
         }
     }
@@ -40,8 +43,8 @@ impl Resolver {
     pub(crate) fn check(&self, url: &Url) -> Result<()> {
         if let Some(Host::Domain(name)) = url.host() {
             let name = name.trim_end_matches('.');
-            // Without Tor, the question would tell the DNS server which hidden site it is.
-            if !self.behind_proxy && has_ending(name, "onion") {
+            // Without Tor, the question would tell a DNS server which hidden site it is.
+            if !self.is_tor && has_ending(name, "onion") {
                 return Err(Error::InvalidUrl("an onion address needs Tor"));
             }
             let is_local = ["localhost", "local", "internal", "home.arpa"]
@@ -170,14 +173,14 @@ mod tests {
 
     #[tokio::test]
     async fn i6_a_public_instance_cannot_point_at_the_local_network() {
-        let public = Resolver::new(&ApiUrl::parse("https://93.184.215.14").unwrap(), false);
+        let public = Resolver::new(&ApiUrl::parse("https://93.184.215.14").unwrap(), None);
         assert!(
             public
                 .check(&Url::parse("https://192.168.1.1/x").unwrap())
                 .is_err()
         );
         assert!(Resolver::resolve(&public, "localhost", 443).await.is_err());
-        let private = Resolver::new(&ApiUrl::parse("https://192.168.1.2").unwrap(), false);
+        let private = Resolver::new(&ApiUrl::parse("https://192.168.1.2").unwrap(), None);
         assert!(
             private
                 .check(&Url::parse("https://192.168.1.1/x").unwrap())
@@ -189,8 +192,10 @@ mod tests {
     #[tokio::test]
     async fn i10_behind_a_proxy_no_name_is_looked_up_here() {
         let resolver =
-            |api, behind_proxy| Resolver::new(&ApiUrl::parse(api).unwrap(), behind_proxy);
-        let proxied = resolver("https://api.example.org", true);
+            |api, proxy: Option<&Proxy>| Resolver::new(&ApiUrl::parse(api).unwrap(), proxy);
+        let tor = Proxy::tor(Proxy::TOR).unwrap();
+        let socks5 = Proxy::socks5("10.0.0.2:1080").unwrap();
+        let proxied = resolver("https://api.example.org", Some(&tor));
         for name in ["localhost", "api.example.org"] {
             assert!(Resolver::resolve(&proxied, name, 443).await.is_err());
         }
@@ -207,11 +212,13 @@ mod tests {
             assert!(!accepts(&proxied, local), "{local}");
         }
         assert!(accepts(
-            &resolver("https://nas.local", true),
+            &resolver("https://nas.local", Some(&tor)),
             "https://nas.local"
         ));
-        let direct = resolver("https://api.example.org", false);
-        assert!(!accepts(&direct, "https://abc.onion"));
-        assert!(!accepts(&direct, "https://abc.ONION."));
+        for route in [None, Some(&socks5)] {
+            let other = resolver("https://api.example.org", route);
+            assert!(!accepts(&other, "https://abc.onion"));
+            assert!(!accepts(&other, "https://abc.ONION."));
+        }
     }
 }
