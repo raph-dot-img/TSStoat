@@ -71,6 +71,7 @@ What remains: a site can find out that a program listens on the port, by timing.
 - With `--no-open`, the address with the token is printed in the terminal. Whoever sees the terminal within 60 seconds can use it, once.
 - A token does not unlock the vault: the passphrase is still needed.
 - Directories are `0700` and files `0600` on Unix; on Windows the ACL is limited to the user.
+- The page shows the key of the authenticator application and the recovery codes, on request and after a proof of identity. The program does not save them. The clipboard gets them only if the user clicks Copy, and other programs can read it (ADR 0026).
 - After the program stops, another program can take its port. The page then sends nothing: the event stream must first repeat a secret that only our program knows. **A page that is loaded again, or opened by hand, comes from whoever holds the port.** Always open the interface from TSStoat, and never type the passphrase in a page that you opened yourself.
 - Connections are limited in number and in time. Another user can still take all the places and make the interface slow or unavailable.
 - **An administrator of the machine is not covered.**
@@ -98,7 +99,7 @@ What remains: a site can find out that a program listens on the port, by timing.
 2. **The first contact is trust on first use (TOFU).** An active instance can intercept it until both people compare the safety number by another channel. A minisign signature received through Stoat does not solve this by itself.
 3. **A compromised machine is not covered**: malware, debugger, keylogger, administrator.
 4. **A malicious browser extension is not covered.** An extension that can read all pages can read messages and the passphrase as it is typed.
-5. **Browser memory is not under our control.** We empty the page on lock, but we cannot prove that the browser erased its memory. WebAssembly memory is not wiped by the browser on request. The network buffers of the browser and of the local server also hold what the user typed, and nothing erases them. The browser can offer to save the passphrase: refuse, or it is only as safe as the browser.
+5. **Browser memory is not under our control.** We empty the page on lock, but we cannot prove that the browser erased its memory. WebAssembly memory is not wiped by the browser on request. The network buffers of the browser and of the local server also hold what the user typed, and nothing erases them. The browser can offer to save the passphrase: refuse, or it is only as safe as the browser. A browser can also ask its maker if a password that you type leaked before. Chrome does this with Google, unless you turn it off in its security settings.
 6. **Server channels and clear conversations are not protected.**
 7. Group Sender Keys recover less well after a compromise than pairwise sessions.
 8. A stolen, unlocked device knows the account identity key. Revocation needs a new identity.

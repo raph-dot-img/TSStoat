@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use common::*;
 use tss_ipc::{
-    Command, Connection, ErrorCode, Event, LoginOutcome, MfaMethod, Mute, NotificationLevel,
-    NotificationRule, NotificationTarget, Phase, Reply, ServerId, Settings,
+    AccountProof, Command, Connection, ErrorCode, Event, LoginOutcome, MfaMethod, Mute,
+    NotificationLevel, NotificationRule, NotificationTarget, Phase, Reply, SecretInput, ServerId,
+    Settings,
 };
 use tss_mock::{Fault, MockServer, Options};
 
@@ -113,6 +114,87 @@ async fn i2_no_reply_and_no_file_holds_the_token() {
         let content = std::fs::read(path).unwrap();
         assert!(!content.windows(token.len()).any(|w| w == token.as_bytes()));
     }
+}
+
+#[tokio::test]
+async fn i7_account_secrets_stay_out_of_files_and_events() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    let mut events = program.sessions().subscribe();
+    create(&program).await;
+    run(&program, login(&mock, &user)).await.unwrap();
+    until(&mut events, online).await;
+
+    let proof = AccountProof {
+        method: MfaMethod::Password,
+        code: secret(&user.password),
+    };
+    let reply = run(&program, Command::BeginTotp { proof }).await.unwrap();
+    let Reply::TotpSetup(setup) = reply else {
+        panic!("not a key")
+    };
+    let code = secret(&tss_mock::totp_code(setup.secret.expose()));
+    run(&program, Command::ConfirmTotp { code }).await.unwrap();
+    let mut secrets = vec![setup.secret.expose(), user.password.as_str()];
+    secrets.extend(setup.recovery_codes.iter().map(SecretInput::expose));
+    // This change gives an event. Nothing before it said a secret.
+    let rename = Command::ChangeUsername {
+        username: "alicia".into(),
+        password: secret(&user.password),
+    };
+    run(&program, rename).await.unwrap();
+    until(&mut events, |event| {
+        let text = serde_json::to_string(event).unwrap();
+        assert!(!secrets.iter().any(|secret| text.contains(secret)));
+        text.contains("alicia")
+    })
+    .await;
+    for file in std::fs::read_dir(base.path().join("profile-test")).unwrap() {
+        let path = file.unwrap().path();
+        if path.ends_with("lock") {
+            continue;
+        }
+        let content = std::fs::read(path).unwrap();
+        for secret in &secrets {
+            let secret = secret.as_bytes();
+            assert!(!content.windows(secret.len()).any(|w| w == secret));
+        }
+    }
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
+async fn two_pages_that_prepare_a_second_factor_show_the_same_codes() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    let mut events = program.sessions().subscribe();
+    create(&program).await;
+    run(&program, login(&mock, &user)).await.unwrap();
+    until(&mut events, online).await;
+    // The first page waits while the second one starts.
+    mock.fail_next("PATCH /auth/mfa/recovery", Fault::Delay(200));
+    let begin = || {
+        let proof = AccountProof {
+            method: MfaMethod::Password,
+            code: secret(&user.password),
+        };
+        run(&program, Command::BeginTotp { proof })
+    };
+    let codes = |reply| match reply {
+        Ok(Reply::TotpSetup(setup)) => setup
+            .recovery_codes
+            .iter()
+            .map(|code| code.expose().to_owned())
+            .collect::<Vec<_>>(),
+        other => panic!("not a key: {other:?}"),
+    };
+    let (first, second) = tokio::join!(begin(), begin());
+    assert_eq!(codes(first), codes(second));
+    mock.assert_no_violation();
 }
 
 #[tokio::test]

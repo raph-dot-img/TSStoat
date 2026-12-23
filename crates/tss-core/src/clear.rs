@@ -14,10 +14,11 @@ use tss_stoat::model::{
 use tss_stoat::state::StoatState;
 use tss_stoat::{
     ApiErrorKind, ChannelEdit, Client, DefaultPermissions, DeleteMessages, Error, FileId,
-    HumanAction, Id, InviteCode, MemberEdit, MfaAnswer, NewChannel, NewGroup, NewInvite,
-    ProfileEdit, ProfileText, RoleEdit, ServerEdit, Text,
+    HumanAction, Id, InviteCode, MemberEdit, NewChannel, NewGroup, NewInvite, ProfileEdit,
+    ProfileText, RoleEdit, ServerEdit, Text,
 };
 
+use crate::account;
 use crate::views::{self, Views};
 
 pub(crate) type Result<T, E = ApiError> = std::result::Result<T, E>;
@@ -146,6 +147,15 @@ impl Orders<'_> {
             Command::ListAccountSessions
             | Command::RevokeAccountSession { .. }
             | Command::RevokeOtherAccountSessions { .. } => self.account(command).await,
+            Command::GetAccount
+            | Command::ChangeUsername { .. }
+            | Command::ChangeEmail { .. }
+            | Command::ChangePassword { .. }
+            | Command::BeginTotp { .. }
+            | Command::ConfirmTotp { .. }
+            | Command::DisableTotp { .. }
+            | Command::ShowRecoveryCodes { .. }
+            | Command::RenewRecoveryCodes { .. } => self.own_account(command).await,
             Command::MarkRead { channel } => self.mark_read(&channel).await,
             Command::AddFriendByName { .. }
             | Command::Friend { .. }
@@ -251,21 +261,15 @@ impl Orders<'_> {
     }
 
     /// Proves to the instance that the user is the owner of the account.
-    async fn ticket(
+    pub(crate) async fn ticket(
         &self,
         method: ipc::MfaMethod,
         code: &ipc::SecretInput,
     ) -> Result<SecretString> {
-        let code = SecretString::from(code.expose().to_owned());
-        let answer = match method {
-            ipc::MfaMethod::Totp => MfaAnswer::Totp(code),
-            ipc::MfaMethod::Recovery => MfaAnswer::Recovery(code),
-            ipc::MfaMethod::Password => MfaAnswer::Password(code),
-        };
         self.client
-            .create_mfa_ticket(&answer, self.action)
+            .create_mfa_ticket(&account::answer(method, code), self.action)
             .await
-            .map_err(failed)
+            .map_err(account::written)
     }
 
     async fn mark_read(&self, channel: &ipc::ChannelId) -> Result<Done> {

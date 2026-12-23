@@ -101,6 +101,12 @@ pub enum ErrorCode {
     /// The Stoat account has no user name yet. The official client finishes it.
     AccountUnfinished,
     InvalidMfaCode,
+    /// Stoat refuses the new password of the account: too short, or known from a leak.
+    WeakPassword,
+    UsernameTaken,
+    InvalidUsername,
+    /// Stoat refuses the new address, or cannot write to it.
+    EmailRefused,
     InvalidInstance,
     PermissionDenied,
     NotFound,
@@ -115,6 +121,8 @@ pub enum ErrorCode {
     UnsupportedFile,
     RateLimited,
     Offline,
+    /// No answer came. The change may be done: look before a new try.
+    AnswerLost,
     /// The instance refused the request.
     InstanceRejected,
     /// This build does not have the function.

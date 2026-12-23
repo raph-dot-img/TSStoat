@@ -15,12 +15,13 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 - Test: `i2_no_reply_and_no_event_holds_a_key_or_a_session_state`, `i2_no_reply_and_no_file_holds_the_token`, `i2_the_token_is_never_in_an_address`, `i2_secret_input_is_absent_from_debug_output`, `i1_another_program_on_the_port_gets_no_passphrase`.
 - Structure: `tss-ipc`, the only format between the program and the page, does not depend on `tss-crypto`.
+- The page also shows the key of an authenticator application and the recovery codes: the user must copy them (ADR 0026).
 - **Gap**: the search covers the usual commands and the usual ways to write bytes, not each command nor a transformed key.
 
 ## I3. No clear text when the encryption fails
 
 - Test, states: `i3_protected_states_never_become_clear_alone`, `i3_clear_text_needs_a_clear_state_that_the_user_saw`.
-- Test, engine and conversations: `i3_never_sends_plaintext_in_encrypted_conversation` (in `tss-crypto` and in `tss-core`), `a_second_device_never_falls_back_to_clear_text`, `i8_a_restored_backup_uses_no_old_key`.
+- Test, engine and conversations: `i3_never_sends_plaintext_in_encrypted_conversation` (in `tss-crypto` and in `tss-core`), `a_second_device_never_falls_back_to_clear_text`, `i3_a_new_installation_with_the_old_device_number_blocks_clear_text`, `i8_a_restored_backup_uses_no_old_key`.
 - Test, outbox: `i3_a_clear_item_is_not_sent_once_the_conversation_is_protected`.
 - Test, whole programs: `i3_i4_two_people_write_and_the_server_reads_nothing`, `i3_a_clear_message_that_waits_for_the_rate_limit_does_not_leave_after_the_acceptance`, `i3_a_new_channel_with_the_same_person_asks_before_clear_text`, `i3_a_clear_message_that_arrives_while_the_program_is_closed_gets_a_warning`.
 - Test, late or withdrawn steps: `i3_an_acceptance_read_after_the_expiry_encrypts_the_conversation`, `i3_a_withdrawn_end_does_not_count_as_a_confirmation`, `i3_an_unknown_state_never_permits_clear_text`.
@@ -52,7 +53,7 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 ## I7. Nothing sensitive at rest in clear
 
-- Test, disk: `i7_no_marker_reaches_the_disk`, `i7_every_file_is_private`, `i7_a_record_copied_to_another_row_is_refused`, `i7_core_dumps_are_disabled`.
+- Test, disk: `i7_no_marker_reaches_the_disk`, `i7_every_file_is_private`, `i7_account_secrets_stay_out_of_files_and_events`, `i7_a_record_copied_to_another_row_is_refused`, `i7_core_dumps_are_disabled`.
 - Test, logs and errors: `i7_errors_and_debug_output_hide_content`, `i7_errors_and_debug_output_hide_the_content`, `i7_debug_output_hides_the_content`, `i7_debug_output_hides_the_text`, `i7_debug_output_hides_secrets`, `i7_debug_output_has_no_secret`, `i7_debug_texts_hold_no_secret`, `i7_debug_hides_the_text`, `i7_a_secret_header_is_hidden`.
 - Test, page: `i7_nothing_comes_back_after_the_lock`, `i7_the_page_empties_when_the_program_is_gone`.
 - **Gap**: swap and hibernation, and the memory of the browser (`docs/THREAT_MODEL.md`, section 4).

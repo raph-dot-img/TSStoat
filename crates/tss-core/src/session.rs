@@ -15,7 +15,7 @@ use tss_ipc::{
 };
 use tss_stoat::gateway::{GatewayConfig, GatewayEvent, StopReason};
 use tss_stoat::state::StoatState;
-use tss_stoat::{ApiUrl, Client, ClientConfig, Connector, Credentials, HumanAction, Id, MfaAnswer};
+use tss_stoat::{ApiUrl, Client, ClientConfig, Connector, Credentials, HumanAction, Id};
 use tss_store::passphrase::{self, WordList};
 use tss_store::{Batch, Database, Profile, Space};
 use zeroize::Zeroizing;
@@ -68,6 +68,8 @@ pub struct Open {
     pub(crate) database: SharedDatabase,
     pub(crate) settings: Mutex<Settings>,
     uploads: Mutex<Uploads>,
+    /// One change of the Stoat account at a time.
+    pub(crate) account_orders: tokio::sync::Mutex<()>,
     /// Work for the signed-in account. It stops with the session.
     tasks: Mutex<JoinSet<()>>,
     activity: Mutex<Activity>,
@@ -427,6 +429,7 @@ impl Sessions {
             database,
             settings: Mutex::new(settings),
             uploads: Mutex::default(),
+            account_orders: tokio::sync::Mutex::default(),
             tasks: Mutex::default(),
             activity: Mutex::new(Activity::now()),
             tickets: Mutex::default(),
@@ -538,11 +541,7 @@ impl Sessions {
             let pending = tickets.get(name).ok_or(ErrorCode::NotFound)?;
             (pending.connector.clone(), pending.ticket.clone())
         };
-        let answer = match method {
-            MfaMethod::Totp => MfaAnswer::Totp(secret(code)),
-            MfaMethod::Recovery => MfaAnswer::Recovery(secret(code)),
-            MfaMethod::Password => MfaAnswer::Password(secret(code)),
-        };
+        let answer = crate::account::answer(method, code);
         // A wrong code keeps the ticket: the user can type another one.
         let outcome = connector
             .login_mfa(&ticket, &answer, SESSION_NAME, &HumanAction::from_click())

@@ -53,6 +53,10 @@ impl Browser {
                 "--disable-component-update",
                 "--disable-sync",
                 "--disable-default-apps",
+                // No other computer. Chromium asks Google if a password leaked, and its
+                // warning then blocks the page.
+                "--no-proxy-server",
+                "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost",
                 // CI containers run as root, where the sandbox cannot start.
                 "--no-sandbox",
             ])

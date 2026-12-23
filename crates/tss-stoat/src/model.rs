@@ -1270,7 +1270,7 @@ pub struct MfaStatus {
 pub struct AccountInfo {
     #[serde(rename = "_id")]
     pub id: Id,
-    /// The server hides a part of the address.
+    /// Shown as the server gives it, whole or with a part hidden.
     pub email: Text,
 }
 

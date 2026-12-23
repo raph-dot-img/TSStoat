@@ -14,6 +14,7 @@ pub fn dialog() -> AnyView {
     let mut list: Vec<Tab> = vec![
         (|t| t.set_general, general),
         (|t| t.set_profile, my_profile),
+        (|t| t.set_account, crate::account::tab),
         (|t| t.set_sessions, sessions),
         (|t| t.set_security, vault),
     ];
@@ -339,7 +340,6 @@ fn sessions() -> AnyView {
                 })
                 .collect_view()
         }),
-        p().class("hint").child(ui.t(|t| t.account_elsewhere)),
         div().class("row").child((
             text_button(Tone::Danger, ui.t(|t| t.session_revoke_others), move || {
                 target.set(Some(None));

@@ -1,6 +1,6 @@
 //! Privacy of a conversation: badge, state and decisions.
 use crate::api;
-use crate::i18n::fill;
+use crate::i18n::{Texts, fill};
 use crate::state::{Dialog, Ui, ui};
 use crate::widgets::*;
 use leptos::ev;
@@ -364,7 +364,7 @@ pub fn safety_dialog(user: UserId) -> AnyView {
                 let load = load.clone();
                 (
                     digits_view(&number.digits),
-                    qr(ui, &number.qr),
+                    qr(ui, &number.qr, |t| t.safety_qr),
                     p().child((strong().child(trust_text(ui, number.trust)),)),
                     div().class("row").child((
                         file_button(
@@ -435,7 +435,7 @@ async fn compare_qr(
 }
 
 /// Dark cells as one path, on a light margin of four cells.
-fn qr(ui: Ui, matrix: &QrMatrix) -> AnyView {
+pub fn qr(ui: Ui, matrix: &QrMatrix, label: fn(&'static Texts) -> &'static str) -> AnyView {
     let width = matrix.width as usize;
     if width == 0 || matrix.cells.len() != width * width {
         return ().into_any();
@@ -453,7 +453,7 @@ fn qr(ui: Ui, matrix: &QrMatrix) -> AnyView {
         .attr("class", "qr")
         .attr("viewBox", format!("0 0 {side} {side}"))
         .attr("role", "img")
-        .attr("aria-label", ui.t(|t| t.safety_qr))
+        .attr("aria-label", ui.t(label))
         .child(svg::path().attr("d", path))
         .into_any()
 }

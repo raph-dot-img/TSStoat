@@ -231,7 +231,8 @@ impl Http {
         };
         let policy = Policy {
             bucket: &bucket,
-            is_write: call.route.is_write(),
+            // A ticket serves once: a new try would say that the proof is wrong.
+            is_write: call.route.is_write() || call.mfa_ticket.is_some(),
             max_bytes: self.config.max_response_bytes,
             redirects: false,
         };

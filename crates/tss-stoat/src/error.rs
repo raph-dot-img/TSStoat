@@ -96,6 +96,13 @@ pub enum ApiErrorKind {
     UnverifiedAccount,
     LockedOut,
     CompromisedPassword,
+    ShortPassword,
+    UsernameTaken,
+    InvalidUsername,
+    /// The provider of the address is not accepted.
+    Blacklisted,
+    EmailFailed,
+    DiscriminatorChangeRatelimited,
     DisallowedMfaMethod,
     OnboardingNotFinished,
     NotFound,
@@ -143,6 +150,12 @@ impl ApiErrorKind {
             "UnverifiedAccount" => Self::UnverifiedAccount,
             "LockedOut" => Self::LockedOut,
             "CompromisedPassword" => Self::CompromisedPassword,
+            "ShortPassword" => Self::ShortPassword,
+            "UsernameTaken" => Self::UsernameTaken,
+            "InvalidUsername" => Self::InvalidUsername,
+            "Blacklisted" | "DisallowedContactSupport" => Self::Blacklisted,
+            "EmailFailed" => Self::EmailFailed,
+            "DiscriminatorChangeRatelimited" => Self::DiscriminatorChangeRatelimited,
             "DisallowedMFAMethod" => Self::DisallowedMfaMethod,
             "OnboardingNotFinished" => Self::OnboardingNotFinished,
             "NotFound" | "UnknownUser" | "UnknownChannel" | "UnknownServer" | "UnknownMessage" => {
@@ -207,6 +220,14 @@ mod tests {
             .delivery(),
             Delivery::Rejected
         );
+    }
+
+    #[test]
+    fn a_refused_mail_provider_is_not_the_end_of_the_session() {
+        // Name that the published server gives with 401, absent from the specification.
+        let kind = ApiErrorKind::from_json(&json!({"type": "DisallowedContactSupport"}));
+        assert_eq!(kind, ApiErrorKind::Blacklisted);
+        assert!(!Error::Api { status: 401, kind }.is_invalid_session());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! messages, as a Stoat server would show them.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use secrecy::SecretString;
 use tss_core::conversation::{Privacy, Side, State};
@@ -10,8 +10,8 @@ use tss_core::outbox::{self, Item, SharedDatabase};
 use tss_core::secure::{
     Click, ContactTrust, Incoming, Kind, LineBody, Secure, SecureError, lines, note_delivery,
 };
-use tss_crypto::wire::{Body, Envelope};
-use tss_crypto::{CryptoError, Draft, LinkRequest};
+use tss_crypto::wire::{AccountId, Body, Envelope};
+use tss_crypto::{Change, CryptoError, Draft, Engine, LinkRequest};
 use tss_stoat::{HumanAction, Id};
 use tss_store::{Batch, Profile, Space};
 
@@ -800,6 +800,75 @@ fn a_second_device_never_falls_back_to_clear_text() {
     for device in [&mut phone, &mut laptop] {
         assert_eq!(channel.read(device, number), "to both");
     }
+}
+
+/// Two installations of one account that drew the same device number. The number is random,
+/// from 1 to 127, so about 14 installations are enough to find two.
+fn installations_with_one_number(user: &Id) -> [(Engine, Vec<Change>); 2] {
+    let account = AccountId {
+        instance: HOST.parse().unwrap(),
+        user: user.as_str().parse().unwrap(),
+    };
+    let mut made = BTreeMap::new();
+    loop {
+        let (mut engine, changes) = Engine::create(&account, NOW).unwrap();
+        engine.commit();
+        let number = engine.device_id().unwrap();
+        if let Some(other) = made.insert(number, (engine, changes)) {
+            return [other, made.remove(&number).unwrap()];
+        }
+    }
+}
+
+/// A new installation can draw the device number of the old one, and must not take the old
+/// messages for its own.
+#[test]
+fn i3_a_new_installation_with_the_old_device_number_blocks_clear_text() {
+    let (mut alice, mut bob, mut channel) = private_pair();
+    let install = |device: &mut Device, (engine, changes): (Engine, Vec<Change>)| {
+        (device._directory, device.database) = empty_database();
+        device.secure = Secure::adopt(device.database.clone(), engine, &changes).unwrap();
+    };
+    let [old, new] = installations_with_one_number(&bob.user);
+    install(&mut bob, old);
+    connect(&mut alice, &mut bob, &mut channel);
+    let (offered, accepted) = (0, 1);
+    let item = bob.send("from the old installation").unwrap();
+    let from_bob = channel.publish(&mut bob, &item);
+    channel.show(&mut alice, from_bob);
+    let item = alice.send("to the old installation").unwrap();
+    let from_alice = channel.publish(&mut alice, &item);
+
+    // Its own messages are no reason to block, also when it reads them again.
+    assert!(matches!(
+        channel.show(&mut bob, accepted),
+        Incoming::OwnMessage(None)
+    ));
+    assert_eq!(bob.state(), ENCRYPTED);
+
+    install(&mut bob, new);
+    assert!(matches!(
+        channel.show(&mut bob, offered),
+        Incoming::Offer { .. }
+    ));
+    assert!(matches!(
+        channel.show(&mut bob, accepted),
+        Incoming::NotForThisDevice
+    ));
+    let used = bob.click(|secure, click| secure.accept_offer(click, &message_id(offered)));
+    assert!(matches!(used, Err(SecureError::NoOffer)));
+    // Each of them is enough, because a page does not always hold the oldest messages.
+    let kind = bob.kind.clone();
+    let allow = |bob: &mut Device| {
+        assert_eq!(bob.privacy(), Privacy::Blocked);
+        bob.secure.allow_clear(&self::channel(), &kind).unwrap();
+        assert_eq!(bob.privacy(), Privacy::Clear);
+    };
+    allow(&mut bob);
+    channel.show(&mut bob, from_bob);
+    allow(&mut bob);
+    channel.show(&mut bob, from_alice);
+    allow(&mut bob);
 }
 
 /// Devices in the same group. Nobody activated the encryption.

@@ -42,6 +42,14 @@ pub enum PermissionTarget {
     ChannelRole(ChannelId, RoleId),
 }
 
+/// Shows Stoat that the user is the owner of the account.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountProof {
+    pub method: MfaMethod,
+    pub code: SecretInput,
+}
+
 /// An order of the user. One click makes one command (I9): the page must not
 /// send a command that writes to Stoat without a user action.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +93,43 @@ pub enum Command {
         token: SecretInput,
     },
     Logout,
+    /// What Stoat says about the account itself.
+    GetAccount,
+    /// Stoat always asks for the password here, never for a code.
+    ChangeUsername {
+        username: String,
+        password: SecretInput,
+    },
+    /// Stoat can wait until the user opens a link sent to the new address.
+    ChangeEmail {
+        email: String,
+        password: SecretInput,
+        /// Needed when the second factor is active.
+        proof: Option<AccountProof>,
+    },
+    /// Password of the Stoat account, not the passphrase of the vault.
+    ChangePassword {
+        current: SecretInput,
+        new: SecretInput,
+        proof: Option<AccountProof>,
+    },
+    /// Prepares the second factor. It is active only after [`Self::ConfirmTotp`].
+    BeginTotp {
+        proof: AccountProof,
+    },
+    ConfirmTotp {
+        code: SecretInput,
+    },
+    DisableTotp {
+        proof: AccountProof,
+    },
+    ShowRecoveryCodes {
+        proof: AccountProof,
+    },
+    /// The codes of before stop working.
+    RenewRecoveryCodes {
+        proof: AccountProof,
+    },
     ListAccountSessions,
     /// The proofs that Stoat accepts for this account.
     ListMfaMethods,
@@ -487,6 +532,9 @@ pub enum Reply {
     Passphrase(SecretInput),
     Strength(PassphraseStrength),
     Login(LoginOutcome),
+    Account(AccountView),
+    TotpSetup(TotpSetup),
+    RecoveryCodes(Vec<SecretInput>),
     AccountSessions(Vec<AccountSessionView>),
     MfaMethods(Vec<MfaMethod>),
     PolicyChanges(Vec<PolicyChangeView>),
