@@ -895,6 +895,11 @@ impl Live {
 
     /// Runs an order that touches neither a message nor the encryption.
     async fn order(&self, command: Command) -> Result<Reply> {
+        let _turn = if crate::account::changes_account(&command) {
+            Some(self.open.account_orders.lock().await)
+        } else {
+            None
+        };
         let (client, state, media, session, security) = {
             let link = self.lock()?;
             (

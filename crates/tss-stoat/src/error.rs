@@ -153,7 +153,7 @@ impl ApiErrorKind {
             "ShortPassword" => Self::ShortPassword,
             "UsernameTaken" => Self::UsernameTaken,
             "InvalidUsername" => Self::InvalidUsername,
-            "Blacklisted" => Self::Blacklisted,
+            "Blacklisted" | "DisallowedContactSupport" => Self::Blacklisted,
             "EmailFailed" => Self::EmailFailed,
             "DiscriminatorChangeRatelimited" => Self::DiscriminatorChangeRatelimited,
             "DisallowedMFAMethod" => Self::DisallowedMfaMethod,
@@ -220,6 +220,14 @@ mod tests {
             .delivery(),
             Delivery::Rejected
         );
+    }
+
+    #[test]
+    fn a_refused_mail_provider_is_not_the_end_of_the_session() {
+        // Name that the published server gives with 401, absent from the specification.
+        let kind = ApiErrorKind::from_json(&json!({"type": "DisallowedContactSupport"}));
+        assert_eq!(kind, ApiErrorKind::Blacklisted);
+        assert!(!Error::Api { status: 401, kind }.is_invalid_session());
     }
 
     #[test]

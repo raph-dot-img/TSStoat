@@ -166,6 +166,38 @@ async fn i7_account_secrets_stay_out_of_files_and_events() {
 }
 
 #[tokio::test]
+async fn two_pages_that_prepare_a_second_factor_show_the_same_codes() {
+    let mock = MockServer::start(Options::default()).await.unwrap();
+    let user = mock.create_user("alice");
+    let base = tempfile::tempdir().unwrap();
+    let program = program(base.path());
+    let mut events = program.sessions().subscribe();
+    create(&program).await;
+    run(&program, login(&mock, &user)).await.unwrap();
+    until(&mut events, online).await;
+    // The first page waits while the second one starts.
+    mock.fail_next("PATCH /auth/mfa/recovery", Fault::Delay(200));
+    let begin = || {
+        let proof = AccountProof {
+            method: MfaMethod::Password,
+            code: secret(&user.password),
+        };
+        run(&program, Command::BeginTotp { proof })
+    };
+    let codes = |reply| match reply {
+        Ok(Reply::TotpSetup(setup)) => setup
+            .recovery_codes
+            .iter()
+            .map(|code| code.expose().to_owned())
+            .collect::<Vec<_>>(),
+        other => panic!("not a key: {other:?}"),
+    };
+    let (first, second) = tokio::join!(begin(), begin());
+    assert_eq!(codes(first), codes(second));
+    mock.assert_no_violation();
+}
+
+#[tokio::test]
 async fn unlock_reconnects_even_if_the_instance_answers_late() {
     let mock = MockServer::start(Options::default()).await.unwrap();
     let user = mock.create_user("alice");

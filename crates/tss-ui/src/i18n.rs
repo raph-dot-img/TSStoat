@@ -475,6 +475,9 @@ texts! {
     codes_renew_hint: "Les anciens codes ne marcheront plus.", "The old codes will stop working.";
     codes_keep: "Garde ces codes hors de cet ordinateur. Sans eux, tu perds ton compte si tu perds ton téléphone. TSStoat ne les enregistre pas.", "Keep these codes away from this computer. Without them, you lose your account if you lose your telephone. TSStoat does not save them.";
     codes_copy: "Copier les codes", "Copy the codes";
+    codes_lost: "Tes anciens codes de récupération ne marchent peut-être plus. Dans les réglages, ouvre Compte Stoat, puis clique sur « Voir les codes » et garde la nouvelle liste.", "Your old recovery codes may no longer work. In the settings, open Stoat account, then click Show the codes and keep the new list.";
+    code_once: "Un code de récupération sert une seule fois, même si Stoat refuse ensuite le changement.", "A recovery code works one time only, even if Stoat then refuses the change.";
+    code_used: "Ce code de récupération a peut-être déjà servi. Pour recommencer, prends le suivant.", "This recovery code may be used now. To try again, take the next one.";
     codes_saved: "J'ai gardé ces codes", "I have kept these codes";
     account_proof: "La vérification en deux étapes est active. Donne aussi un code.", "Two-step verification is on. Also give a code.";
     account_on_site: "Pour créer un compte, retrouver un mot de passe oublié ou supprimer ton compte, utilise le client officiel.", "To create an account, recover a forgotten password or delete your account, use the official client.";

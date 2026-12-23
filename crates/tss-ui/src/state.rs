@@ -254,6 +254,19 @@ impl Ui {
         });
     }
 
+    /// Stays until the user closes it: missing it would cost something.
+    pub fn keep_notice(self, text: impl Into<String>) {
+        let (key, text) = (self.next_key(), text.into());
+        self.toasts.update(|all| {
+            all.retain(|toast| toast.text != text);
+            all.push(Toast {
+                key,
+                text,
+                error: true,
+            });
+        });
+    }
+
     pub fn fail(self, error: &ApiError) {
         self.toast(self.error_text(error), true);
     }

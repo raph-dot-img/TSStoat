@@ -68,6 +68,8 @@ pub struct Open {
     pub(crate) database: SharedDatabase,
     pub(crate) settings: Mutex<Settings>,
     uploads: Mutex<Uploads>,
+    /// One change of the Stoat account at a time.
+    pub(crate) account_orders: tokio::sync::Mutex<()>,
     /// Work for the signed-in account. It stops with the session.
     tasks: Mutex<JoinSet<()>>,
     activity: Mutex<Activity>,
@@ -427,6 +429,7 @@ impl Sessions {
             database,
             settings: Mutex::new(settings),
             uploads: Mutex::default(),
+            account_orders: tokio::sync::Mutex::default(),
             tasks: Mutex::default(),
             activity: Mutex::new(Activity::now()),
             tickets: Mutex::default(),

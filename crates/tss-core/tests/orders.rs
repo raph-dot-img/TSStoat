@@ -788,6 +788,18 @@ async fn the_name_the_address_and_the_password_change() {
         alice.code(email("wrong")).await,
         ErrorCode::InvalidCredentials
     );
+    for refused in ["new@blocked.example", "new@unreachable.example"] {
+        let command = Command::ChangeEmail {
+            email: refused.into(),
+            password: typed(password),
+            proof: None,
+        };
+        assert_eq!(
+            alice.code(command).await,
+            ErrorCode::EmailRefused,
+            "{refused}"
+        );
+    }
     alice.ok(email(password)).await;
     assert_eq!(account(&mut alice).await.email, "n***@example.org");
 
@@ -878,6 +890,24 @@ async fn the_second_factor_is_turned_on_and_off() {
     alice.ok(change(proof)).await;
 
     let known = texts(&setup);
+    // A typing error costs no recovery code.
+    for (current, new, error) in [
+        ("a longer password", "short", ErrorCode::WeakPassword),
+        ("short", "another password", ErrorCode::InvalidCredentials),
+    ] {
+        let command = Command::ChangePassword {
+            current: typed(current),
+            new: typed(new),
+            proof: Some(by(MfaMethod::Recovery, &known[0])),
+        };
+        assert_eq!(alice.code(command).await, error);
+    }
+    // A lost answer is not a wrong code, and the ticket is not sent twice.
+    mock.fail_next("POST /auth/mfa/recovery", Fault::LostAnswer);
+    let lost = Command::ShowRecoveryCodes {
+        proof: by(MfaMethod::Totp, &now()),
+    };
+    assert_eq!(alice.code(lost).await, ErrorCode::AnswerLost);
     let show = Command::ShowRecoveryCodes {
         proof: by(MfaMethod::Recovery, &known[0]),
     };

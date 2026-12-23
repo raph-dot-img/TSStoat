@@ -1311,6 +1311,67 @@ async fn the_second_factor_is_turned_on_after_the_codes_are_kept() {
     assert!(!shown.as_str().unwrap().contains("galet-0"), "{shown}");
 }
 
+async fn ask_for_new_codes(b: &mut Browser) {
+    b.click("Réglages").await;
+    b.click("Compte Stoat").await;
+    b.click("Créer de nouveaux codes").await;
+    b.fill("Code de l'application", "123456").await;
+    b.click("Confirmer").await;
+}
+
+#[tokio::test]
+async fn new_recovery_codes_are_never_lost_in_silence() {
+    const NOTICE: &str = "Tes anciens codes de récupération ne marchent peut-être plus.";
+    let (demo, _launcher, mut browser) = signed_in(1100, 900).await;
+    let b = &mut browser;
+    // The user leaves before the answer.
+    demo.state().answer_delay = Duration::from_millis(1_500);
+    ask_for_new_codes(b).await;
+    b.wait("[...document.querySelectorAll('dialog button')].filter(e => e.disabled).length >= 7")
+        .await;
+    b.key("Escape").await;
+    b.wait_text(NOTICE).await;
+    demo.state().answer_delay = Duration::ZERO;
+    b.click("Fermer").await;
+    b.wait(&format!("!document.body.innerText.includes('{NOTICE}')"))
+        .await;
+
+    // The user leaves without a confirmation, then with one.
+    ask_for_new_codes(b).await;
+    b.wait_text("galet-00009").await;
+    b.key("Escape").await;
+    b.wait_text(NOTICE).await;
+    b.click("Fermer").await;
+    ask_for_new_codes(b).await;
+    b.wait_text("galet-00009").await;
+    b.click("J'ai gardé ces codes").await;
+    b.key("Escape").await;
+    b.wait("!document.querySelector('dialog')").await;
+    let shown = b.eval("document.body.innerText").await;
+    assert!(!shown.as_str().unwrap().contains(NOTICE));
+}
+
+#[tokio::test]
+async fn a_late_answer_keeps_what_the_user_types() {
+    let (demo, _launcher, mut browser) = signed_in(1100, 900).await;
+    let b = &mut browser;
+    b.click("Réglages").await;
+    b.click("Compte Stoat").await;
+    b.click("Changer l'e-mail").await;
+    b.fill("Nouvel e-mail", "new@example.org").await;
+    b.fill("Mot de passe Stoat actuel", PASSWORD).await;
+    b.fill("Code de l'application", "123456").await;
+    demo.state().answer_delay = Duration::from_millis(1_000);
+    b.click("Confirmer").await;
+    b.wait_text("Demande acceptée.").await;
+    // The account loads again now.
+    b.click("Changer le nom").await;
+    b.fill("Nouveau nom d'utilisateur", "alicia").await;
+    pause(1_500).await;
+    b.wait("[...document.querySelectorAll('dialog input')].some(e => e.value === 'alicia')")
+        .await;
+}
+
 #[tokio::test]
 async fn the_password_of_the_account_changes() {
     let (demo, _launcher, mut browser) = signed_in(1100, 900).await;

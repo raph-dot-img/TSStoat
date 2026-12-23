@@ -29,13 +29,27 @@ struct Page {
     account: RwSignal<Option<AccountView>>,
     form: RwSignal<Option<Form>>,
     setup: RwSignal<Option<TotpSetup>>,
-    codes: RwSignal<Option<Vec<SecretInput>>>,
+    codes: RwSignal<Option<Shown>>,
+    /// An order is running. It cannot be cancelled, so nothing else starts.
+    busy: RwSignal<bool>,
+}
+
+#[derive(Clone)]
+struct Shown {
+    codes: Vec<SecretInput>,
+    /// They replace codes that the user has on paper.
+    renewed: bool,
 }
 
 impl Page {
     fn load(self) {
         self.ui.ask(Command::GetAccount, move |reply| {
             if let Reply::Account(found) = reply {
+                // The open form asks for the proofs of before.
+                let before = self.account.try_get_untracked().flatten();
+                if before.is_some_and(|before| before.methods != found.methods) {
+                    self.form.try_set(None);
+                }
                 self.account.try_set(Some(found));
             }
         });
@@ -48,14 +62,33 @@ impl Page {
     }
 
     /// Keeps the form on a refusal, so that the user corrects one field only.
-    fn send(self, busy: RwSignal<bool>, command: Command, then: impl FnOnce(Reply) + 'static) {
-        busy.set(true);
+    fn send(
+        self,
+        command: Command,
+        then: impl FnOnce(Reply) + 'static,
+        refused: impl FnOnce(ErrorCode) + 'static,
+    ) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
         self.ui.spawn(async move {
             let result = api::send(self.ui, command).await;
-            busy.try_set(false);
+            self.busy.try_set(false);
             match result {
                 Ok(reply) => then(reply),
-                Err(error) => self.ui.refused(&error),
+                Err(error) => {
+                    self.ui.refused(&error);
+                    refused(error.code);
+                    // The page can be late, or the change can be done.
+                    if matches!(
+                        error.code,
+                        ErrorCode::AnswerLost | ErrorCode::Conflict | ErrorCode::InvalidMfaCode
+                    ) && !self.account.is_disposed()
+                    {
+                        self.load();
+                    }
+                }
             }
         });
     }
@@ -75,16 +108,19 @@ pub fn tab() -> AnyView {
         form: RwSignal::new(None),
         setup: RwSignal::new(None),
         codes: RwSignal::new(None),
+        busy: RwSignal::new(false),
     };
     page.load();
     (
         move || page.account.get().map(|account| summary(page, account)),
         move || {
-            let account = page.account.get()?;
-            page.form.get().map(|form| form_of(page, form, &account))
+            // Without a subscription: new data must not empty what the user types.
+            let form = page.form.get()?;
+            let account = page.account.get_untracked()?;
+            Some(form_of(page, form, &account))
         },
         move || page.setup.get().map(|setup| totp_setup(page, setup)),
-        move || page.codes.get().map(|codes| codes_view(page.ui, &codes)),
+        move || page.codes.get().map(|shown| shown_codes(page, &shown)),
         p().class("hint").child(page.ui.t(|t| t.account_on_site)),
     )
         .into_any()
@@ -93,7 +129,9 @@ pub fn tab() -> AnyView {
 fn summary(page: Page, account: AccountView) -> AnyView {
     let ui = page.ui;
     let edit = move |label: Label, form| {
-        text_button(Tone::Plain, ui.t(label), move || page.open(form)).into_any()
+        text_button(Tone::Plain, ui.t(label), move || page.open(form))
+            .disabled(move || page.busy.get())
+            .into_any()
     };
     let line = move |label: Label, value: AnyView, buttons: AnyView| {
         li().child((
@@ -134,6 +172,7 @@ fn summary(page: Page, account: AccountView) -> AnyView {
                     text_button(Tone::Danger, ui.t(|t| t.totp_off), move || {
                         page.open(Form::TotpOff);
                     })
+                    .disabled(move || page.busy.get())
                     .into_any()
                 } else {
                     edit(|t| t.totp_on, Form::TotpOn)
@@ -158,7 +197,6 @@ fn form_of(page: Page, form: Form, account: &AccountView) -> AnyView {
     let code = RwSignal::new(String::new());
     let (text, password) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
     let (new, again) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
-    let busy = RwSignal::new(false);
     on_cleanup(move || {
         for field in [text, password, new, again] {
             field.try_set(String::new());
@@ -213,19 +251,36 @@ fn form_of(page: Page, form: Form, account: &AccountView) -> AnyView {
             Form::ShowCodes => Command::ShowRecoveryCodes { proof: proof() },
             Form::RenewCodes => Command::RenewRecoveryCodes { proof: proof() },
         };
-        page.send(busy, command, move |reply| match (form, reply) {
+        let recovery = method.get_untracked() == MfaMethod::Recovery;
+        let refused = move |code| {
+            if form == Form::RenewCodes
+                && matches!(code, ErrorCode::AnswerLost | ErrorCode::InstanceRejected)
+            {
+                ui.keep_notice(ui.texts().codes_lost);
+            }
+            // Stoat takes the code before it looks at the change.
+            if recovery && code != ErrorCode::InvalidMfaCode {
+                ui.toast(ui.texts().code_used, true);
+            }
+        };
+        let then = move |reply| match (form, reply) {
             (_, Reply::TotpSetup(setup)) => {
                 page.form.try_set(None);
                 page.setup.try_set(Some(setup));
             }
             (_, Reply::RecoveryCodes(codes)) => {
                 page.form.try_set(None);
-                page.codes.try_set(Some(codes));
+                let renewed = form == Form::RenewCodes;
+                // The user left. The old codes are dead, and nobody saw the new ones.
+                if page.codes.try_set(Some(Shown { codes, renewed })).is_some() && renewed {
+                    ui.keep_notice(ui.texts().codes_lost);
+                }
             }
             (Form::Email, _) => page.finish(|t| t.email_done),
             (Form::Password, _) => page.finish(|t| t.password_done),
             _ => page.finish(|t| t.done),
-        });
+        };
+        page.send(command, then, refused);
     };
     let title: Label = match form {
         Form::Username => |t| t.username_change,
@@ -281,11 +336,37 @@ fn form_of(page: Page, form: Form, account: &AccountView) -> AnyView {
             submit_form,
             (
                 fields,
+                move || (method.get() == MfaMethod::Recovery).then(|| hint(|t| t.code_once)),
                 div().class("row").child((
-                    submit(ui.t(|t| t.confirm), busy),
-                    text_button(Tone::Plain, ui.t(|t| t.cancel), move || page.form.set(None)),
+                    submit(ui.t(|t| t.confirm), page.busy),
+                    text_button(Tone::Plain, ui.t(|t| t.cancel), move || page.form.set(None))
+                        .disabled(move || page.busy.get()),
                 )),
             ),
+        ),
+    )
+        .into_any()
+}
+
+/// Codes on request. New ones ask for a confirmation, because the old ones are dead.
+fn shown_codes(page: Page, shown: &Shown) -> AnyView {
+    let ui = page.ui;
+    let view = codes_view(ui, &shown.codes);
+    if !shown.renewed {
+        return view;
+    }
+    let kept = RwSignal::new(false);
+    on_cleanup(move || {
+        if kept.try_get_untracked() == Some(false) {
+            ui.keep_notice(ui.texts().codes_lost);
+        }
+    });
+    (
+        view,
+        toggle(
+            ui.t(|t| t.codes_saved),
+            move || kept.get(),
+            move |on| kept.set(on),
         ),
     )
         .into_any()
@@ -316,7 +397,6 @@ fn totp_setup(page: Page, setup: TotpSetup) -> AnyView {
     let ui = page.ui;
     let saved = RwSignal::new(false);
     let typed = RwSignal::new(String::new());
-    let busy = RwSignal::new(false);
     let TotpSetup {
         secret,
         qr: matrix,
@@ -351,11 +431,11 @@ fn totp_setup(page: Page, setup: TotpSetup) -> AnyView {
                             let command = Command::ConfirmTotp {
                                 code: digits.into(),
                             };
-                            page.send(busy, command, move |_| page.finish(|t| t.totp_done));
+                            page.send(command, move |_| page.finish(|t| t.totp_done), |_| {});
                         },
                         (
                             field(ui.t(|t| t.mfa_totp), "text", typed),
-                            submit(ui.t(|t| t.totp_finish), busy),
+                            submit(ui.t(|t| t.totp_finish), page.busy),
                         ),
                     ),
                 )

@@ -269,7 +269,7 @@ impl Orders<'_> {
         self.client
             .create_mfa_ticket(&account::answer(method, code), self.action)
             .await
-            .map_err(failed)
+            .map_err(account::written)
     }
 
     async fn mark_read(&self, channel: &ipc::ChannelId) -> Result<Done> {

@@ -779,6 +779,13 @@ impl World {
                     return fail("InvalidCredentials");
                 }
                 self.take_ticket_with_mfa(request)?;
+                let email = text(&body["email"]);
+                if email.ends_with("@blocked.example") {
+                    return fail("Blacklisted");
+                }
+                if email.ends_with("@unreachable.example") {
+                    return fail("EmailFailed");
+                }
                 self.account(user)?.email = text(&body["email"]).into();
                 Value::Null
             }

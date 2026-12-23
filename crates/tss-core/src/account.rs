@@ -19,8 +19,16 @@ const SHORTEST_PASSWORD: usize = 8;
 const SECRET_LENGTH: std::ops::RangeInclusive<usize> = 16..=128;
 
 /// A lost answer is not a refusal: the password can be the new one already.
-fn written(error: Error) -> ipc::ApiError {
-    if error.delivery() == Delivery::Unknown {
+pub(crate) fn written(error: Error) -> ipc::ApiError {
+    // The server writes the mail before it saves, and answers 500 if it cannot.
+    let refused = matches!(
+        error,
+        Error::Api {
+            kind: ApiErrorKind::EmailFailed,
+            ..
+        }
+    );
+    if !refused && error.delivery() == Delivery::Unknown {
         ErrorCode::AnswerLost.into()
     } else {
         failed(error)
@@ -37,6 +45,24 @@ pub(crate) fn answer(method: ipc::MfaMethod, code: &SecretInput) -> MfaAnswer {
         ipc::MfaMethod::Recovery => MfaAnswer::Recovery(secret(code)),
         ipc::MfaMethod::Password => MfaAnswer::Password(secret(code)),
     }
+}
+
+/// Stoat reads the whole account, then writes it back. Two of these orders at the same time could
+/// undo each other, so they wait for their turn. A recovery code also changes the account.
+pub(crate) const fn changes_account(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::ChangeUsername { .. }
+            | Command::ChangeEmail { .. }
+            | Command::ChangePassword { .. }
+            | Command::BeginTotp { .. }
+            | Command::ConfirmTotp { .. }
+            | Command::DisableTotp { .. }
+            | Command::ShowRecoveryCodes { .. }
+            | Command::RenewRecoveryCodes { .. }
+            | Command::RevokeAccountSession { .. }
+            | Command::RevokeOtherAccountSessions { .. }
+    )
 }
 
 impl Orders<'_> {
@@ -79,6 +105,9 @@ impl Orders<'_> {
                 password,
                 proof,
             } => {
+                if password.expose().len() < SHORTEST_PASSWORD {
+                    return Err(ErrorCode::InvalidCredentials.into());
+                }
                 let ticket = self.optional_ticket(proof.as_ref()).await?;
                 client
                     .change_email(email.trim(), &secret(&password), ticket.as_ref(), action)
@@ -89,6 +118,13 @@ impl Orders<'_> {
                 new,
                 proof,
             } => {
+                // Before the proof: a recovery code would be lost for a typing error.
+                if current.expose().len() < SHORTEST_PASSWORD {
+                    return Err(ErrorCode::InvalidCredentials.into());
+                }
+                if new.expose().len() < SHORTEST_PASSWORD {
+                    return Err(ErrorCode::WeakPassword.into());
+                }
                 let ticket = self.optional_ticket(proof.as_ref()).await?;
                 let password = NewPassword {
                     current: secret(&current),
@@ -106,7 +142,10 @@ impl Orders<'_> {
             }
             Command::ShowRecoveryCodes { proof } => {
                 let ticket = self.proven(&proof).await?;
-                let codes = client.fetch_recovery_codes(&ticket).await.map_err(failed)?;
+                let codes = client
+                    .fetch_recovery_codes(&ticket)
+                    .await
+                    .map_err(written)?;
                 return Ok(Reply::RecoveryCodes(shown_codes(&codes)?).into());
             }
             Command::RenewRecoveryCodes { proof } => {

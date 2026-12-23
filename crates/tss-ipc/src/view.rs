@@ -628,7 +628,7 @@ pub struct MemberPage {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountView {
-    /// The instance hides a part of the address.
+    /// Shown as the instance gives it, whole or with a part hidden.
     pub email: String,
     /// The second factor is active.
     pub totp: bool,
