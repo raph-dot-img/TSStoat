@@ -31,6 +31,7 @@ The encryption uses three known tools. TSStoat invents no cryptography.
 - Server channels are not encrypted.
 - A conversation is encrypted only if both people use TSStoat and accept.
 - At first contact, a malicious instance can sit between you. Compare your safety number by another channel.
+- Stoat sees your IP address, unless you send the traffic through Tor. Tor does not hide your account.
 - A compromised computer or a malicious browser extension can read everything.
 
 The [threat model](docs/THREAT_MODEL.md) gives the complete list.

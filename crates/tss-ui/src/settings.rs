@@ -16,6 +16,7 @@ pub fn dialog() -> AnyView {
         (|t| t.set_profile, my_profile),
         (|t| t.set_sessions, sessions),
         (|t| t.set_security, vault),
+        (|t| t.set_network, crate::network::settings),
     ];
     if untrack(|| ui.has(Feature::Devices)) {
         list.push((|t| t.set_devices, devices));

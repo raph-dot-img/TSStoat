@@ -127,6 +127,8 @@ fn external_link(raw: String) -> AnyView {
         h2().child(ui.t(|t| t.link_title)),
         p().child(ui.t(|t| t.link_body)),
         p().class("address").dir("ltr").child(href.clone()),
+        ui.has_proxy()
+            .then(|| p().class("notice").child(ui.t(|t| t.link_outside_proxy))),
         div().class("row").child((
             text_button(Tone::Plain, ui.t(|t| t.cancel), move || {
                 ui.dialog.set(None);

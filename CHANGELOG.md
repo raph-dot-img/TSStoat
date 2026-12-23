@@ -2,6 +2,12 @@
 
 Each version lists what changes for the user. The numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- All the traffic can go through Tor or another SOCKS5 proxy, from the first connection. If the proxy stops, TSStoat stays offline: it never connects directly instead.
+- A warning shows before a link opens in the browser, outside of the proxy.
+- `update check` accepts `--tor`, `--proxy=<address>` and `--direct`. Without an option, it now asks before it contacts GitHub directly.
+
 ## 0.1.0
 
 First version.

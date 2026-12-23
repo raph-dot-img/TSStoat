@@ -41,7 +41,8 @@ pub struct Connector {
 impl Connector {
     /// Reads the configuration of an instance.
     pub async fn discover(api: ApiUrl, config: ClientConfig) -> Result<Self> {
-        let resolver = Resolver::new(&api);
+        let resolver = Resolver::new(&api, config.proxy.is_some());
+        resolver.check(api.url())?;
         let http = Http::new(config, resolver.clone())?;
         let instance = http.discover(api).await?;
         for url in [
@@ -62,6 +63,12 @@ impl Connector {
 
     pub fn instance(&self) -> &Instance {
         &self.instance
+    }
+
+    /// Ends every call of this connector and of its clients, now and later. The program uses it
+    /// before it changes the route of the traffic.
+    pub fn close(&self) {
+        self.http.close();
     }
 
     /// Uses a session token that already exists: a stored one, or one that the user pasted.
@@ -110,6 +117,11 @@ impl Client {
         &self.connector.instance
     }
 
+    /// See [`Connector::close`]. The event connection ends when its [`Gateway`] is dropped.
+    pub fn close(&self) {
+        self.connector.close();
+    }
+
     /// Identifier of the signed-in account.
     pub fn user_id(&self) -> &Id {
         &self.user_id
@@ -117,10 +129,12 @@ impl Client {
 
     /// Opens the event connection.
     pub fn connect_events(&self, config: GatewayConfig) -> Result<Gateway> {
-        let resolver = Resolver::new(&self.instance().api);
+        let proxy = self.http().config.proxy.clone();
+        let resolver = Resolver::new(&self.instance().api, proxy.is_some());
         Gateway::connect(
             self.instance().events.clone(),
             resolver,
+            proxy,
             self.token.clone(),
             config,
         )

@@ -78,8 +78,10 @@ A test proves the cases that it runs, not the absence of errors. There was no ex
 
 - Test: `i10_the_instance_configuration_is_checked`, `i10_link_images_go_through_the_proxy_of_the_instance`, `i6_a_download_never_leaves_the_file_server`.
 - Test, the manual search for a new version: `i10_redirects_stay_at_github`.
+- Test, proxy: `i10_all_the_traffic_goes_through_the_proxy`, `i10_behind_a_proxy_no_name_is_looked_up_here`, `i10_nothing_goes_around_the_proxy_from_the_first_connection`, `i10_a_sign_in_without_the_proxy_fails_and_stays_silent`, `i10_a_change_of_route_locks_the_vault`, `i10_the_search_goes_through_the_proxy_or_fails`, `i10_tor_is_chosen_before_the_first_connection`. The simulated server announces a port that is a trap, and only the proxy leads to the real one: `the_trap_sees_a_direct_connection` checks the trap itself.
 - Structure: only `tss-stoat` opens connections to the outside, with one exception. `tsstoat update check` contacts GitHub (`crates/tsstoat/src/update.rs`), only when the user types this command. The interface never does.
 - **Gap**: no test records all the connections of the release program.
+- **Gap**: the behaviour behind a proxy was never tested on Windows or macOS, nor with the real Stoat instance.
 
 ## I11. No unsafe code
 

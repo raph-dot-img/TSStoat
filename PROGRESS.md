@@ -20,6 +20,10 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 | 10 | done | `docs/API_COVERAGE.md`: no function without a state. On 2026-12-22 the online API is version 0.16.6, and its description is identical to the frozen one. French and English, accessibility checks with axe-core, notifications (`cargo test -p tss-web --test browser`) |
 | 11 | done, except what needs GitHub and other machines (see below). `cargo xtask verify` from a clean clone: `TSSTOAT VERIFY: PASS`. `i8_a_brutal_stop_loses_no_message_and_uses_no_key_twice`: 12 brutal stops during the sending and the receiving. 10 minutes of fuzzing for each target. Line coverage 92.8 % (without `tss-ui` and `xtask`). 50,000 local messages (`cargo run --release -p tss-core --example large_history`, 4 shared CPUs, simulated server in the same process): interface ready 0.7 s and history readable 1.4 s after the passphrase, 254 MB at rest. Goals of SPEC.md: 2 s and 300 MB | user guide and README, `docs/RELEASING.md`, `docs/BUILDING.md` |
 
+## Version 0.2, in progress
+
+- Proxy and Tor (ADR 0101): done on its branch. Evidence: `cargo test -p tss-stoat --test it proxy::`, `cargo test -p tss-core --test proxy`, `cargo test -p tsstoat --test daily i10_`. Still to try by hand: the real Stoat instance through Tor (sign-in, events, files), Tor Browser, Windows and macOS.
+
 ## Known limits
 
 - Two error texts are not precise: a sixth device gives "the encryption failed", and a backup of another account gives "you do not have the permission".

@@ -1,6 +1,7 @@
 //! Screens before the conversations: access, vault, account.
 use crate::api;
 use crate::i18n::fill;
+use crate::network::RouteForm;
 use crate::state::{Link, Ui, ui};
 use crate::widgets::*;
 use gloo_timers::future::TimeoutFuture;
@@ -33,7 +34,7 @@ pub fn no_link() -> AnyView {
 }
 
 /// Shows the error of the last try next to the form.
-fn error_line(error: RwSignal<Option<String>>) -> AnyView {
+pub fn error_line(error: RwSignal<Option<String>>) -> AnyView {
     p().class("form-error")
         .role("alert")
         .child(move || error.get())
@@ -228,6 +229,7 @@ pub fn logged_out() -> AnyView {
     let with_token = RwSignal::new(false);
     let mfa = RwSignal::new(None::<(MfaTicketRef, Vec<MfaMethod>)>);
     let (error, busy) = (RwSignal::new(None::<String>), RwSignal::new(false));
+    let route = RouteForm::new(ui);
 
     let submit_form = move || {
         let command = if with_token.get_untracked() {
@@ -246,8 +248,17 @@ pub fn logged_out() -> AnyView {
         token.set(String::new());
         busy.set(true);
         error.set(None);
+        // The route on the screen comes first, always: another page can have changed it.
+        let proxy = route.value();
         spawn_local(async move {
-            let result = api::send(ui, command).await;
+            let result = match route.apply(ui, proxy).await {
+                Ok(()) => api::send(ui, command).await,
+                Err(text) => {
+                    busy.try_set(false);
+                    error.try_set(Some(text));
+                    return;
+                }
+            };
             busy.try_set(false);
             match result {
                 Ok(Reply::Login(LoginOutcome::Mfa { ticket, methods })) => {
@@ -261,7 +272,12 @@ pub fn logged_out() -> AnyView {
         });
     };
 
+    // The form shows all at once: a late route would move the fields under the mouse.
+    let known = Memo::new(move |_| ui.proxy.with(Option::is_some));
     card(move || {
+        if !known.get() {
+            return p().role("status").child(ui.t(|t| t.loading)).into_any();
+        }
         if let Some((ticket, methods)) = mfa.get() {
             return mfa_form(ticket, methods, mfa);
         }
@@ -272,6 +288,7 @@ pub fn logged_out() -> AnyView {
             form_view(
                 submit_form,
                 (
+                    route.view(ui),
                     field(ui.t(|t| t.instance), "url", instance),
                     if by_token {
                         field(ui.t(|t| t.token), "password", token)

@@ -68,6 +68,10 @@ pub enum Command {
     },
     GetSettings,
     SetSettings(Settings),
+    GetProxy,
+    /// With a connected account, a change locks the vault: the next unlock uses the new route,
+    /// and nothing of the old connection remains.
+    SetProxy(Proxy),
 
     // Stoat account.
     Login {
@@ -484,6 +488,7 @@ pub enum Reply {
     Done,
     Status(AppStatus),
     Settings(Settings),
+    Proxy(Proxy),
     Passphrase(SecretInput),
     Strength(PassphraseStrength),
     Login(LoginOutcome),

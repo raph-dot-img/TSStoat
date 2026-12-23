@@ -21,11 +21,14 @@ fuzzing = []
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom.workspace = true
+# The SOCKS5 client of reqwest, for the event connection too.
+hyper-util = { version = "0.1.22", default-features = false, features = ["client-legacy", "client-proxy", "tokio"] }
 percent-encoding = "2.3"
 # `multipart` and `stream` serve file uploads. No system proxy, no cookies, no decompression:
 # a compressed answer could hide its real size.
-reqwest = { version = "0.13.5", default-features = false, features = ["http2", "json", "multipart", "query", "rustls-no-provider", "stream"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["http2", "json", "multipart", "query", "rustls-no-provider", "socks", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+rustls-native-certs = "0.8"
 rustls-platform-verifier = "0.7"
 # `serde` only adds reading: a secret still cannot be written by accident.
 secrecy = { workspace = true, features = ["serde"] }
@@ -35,8 +38,10 @@ thiserror.workspace = true
 time = { version = "0.3", default-features = false, features = ["formatting", "parsing", "std"] }
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots", "url"] }
+tower-service = "0.3"
 tracing.workspace = true
 url = "2.5"
+webpki-root-certs = "1"
 zeroize.workspace = true
 
 [dev-dependencies]

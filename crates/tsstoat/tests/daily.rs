@@ -9,7 +9,7 @@ mod browser;
 use std::sync::Arc;
 
 use browser::Browser;
-use tss_mock::{MockServer, Options, TestUser, totp_code};
+use tss_mock::{MockServer, Options, SocksProxy, TestUser, Trap, totp_code};
 use tss_store::Profile;
 use tss_web::LocalServer;
 use tsstoat::backend::RealBackend;
@@ -114,6 +114,80 @@ fn files_contain(base: &tempfile::TempDir, needle: &[u8]) -> bool {
             let content = std::fs::read(path).unwrap();
             content.windows(needle.len()).any(|part| part == needle)
         })
+}
+
+/// The user chooses Tor in the first form, before the program contacts anything.
+#[tokio::test(flavor = "multi_thread")]
+async fn i10_tor_is_chosen_before_the_first_connection() {
+    let trap = Trap::start().await.unwrap();
+    let mock = MockServer::start(Options {
+        announced_port: Some(trap.port()),
+        ..Options::default()
+    })
+    .await
+    .unwrap();
+    let (alice, bob) = (mock.create_user("alice"), mock.create_user("bob"));
+    mock.befriend(&alice, &bob);
+    let proxy = SocksProxy::start(0, mock.address()).await.unwrap();
+    let (mut browser, _base) = install(&mock, 1200).await;
+    let b = &mut browser;
+    b.wait_text("L'instance voit ton adresse IP.").await;
+    choose_route(b, "tor").await;
+    b.wait_text("Il ne repasse jamais en connexion directe.")
+        .await;
+    b.wait("[...document.querySelectorAll('input')].some(i => i.value === '127.0.0.1:9050')")
+        .await;
+    b.screenshot("tor-first-connection").await;
+
+    // A wrong address stops the sign-in.
+    b.fill("Adresse IP et port du proxy", "proxy.example.org:9050")
+        .await;
+    sign_in(b, &alice).await;
+    b.wait_text("Donne une adresse IP et un port").await;
+    // The browser reports the refused request.
+    b.problems
+        .retain(|problem| !problem.contains("400 (Bad Request)"));
+
+    b.fill("Adresse IP et port du proxy", &proxy.address().to_string())
+        .await;
+    sign_in(b, &alice).await;
+    online(b).await;
+
+    // A link leaves TSStoat, so the user must know that the proxy does not cover it.
+    b.click("Écrire un message").await;
+    b.wait_text("Le prochain message part en clair").await;
+    b.click_css("#composer").await;
+    b.insert("https://example.org/kayak").await;
+    b.key("Enter").await;
+    b.click("https://example.org/kayak").await;
+    b.wait_text("Il n'utilise pas le proxy de TSStoat").await;
+    b.screenshot("tor-link").await;
+    b.key("Escape").await;
+
+    // The settings show the route. A change locks the vault.
+    b.click("Réglages").await;
+    b.click("Réseau").await;
+    b.wait_text("Un changement verrouille le coffre").await;
+    b.wait("document.querySelector('dialog select').value === 'tor'")
+        .await;
+    b.screenshot("tor-settings").await;
+    choose_route(b, "socks5").await;
+    b.click("Enregistrer").await;
+    b.wait_text("Coffre verrouillé").await;
+    b.fill("Phrase secrète", PASSPHRASE).await;
+    b.key("Enter").await;
+    online(b).await;
+
+    assert_eq!(trap.visits(), 0, "a connection avoided the proxy");
+    let visits = proxy.visits();
+    assert!(visits.iter().all(|visit| visit.by_name));
+    assert!(visits[0].user.is_some() && visits.last().unwrap().user.is_none());
+    finish(&mock, &[&browser]);
+}
+
+async fn choose_route(b: &mut Browser, route: &str) {
+    b.wait("document.querySelector('select')").await;
+    b.eval(&format!("(() => {{ const s = document.querySelector('dialog select') ?? document.querySelector('select'); s.value = '{route}'; s.dispatchEvent(new Event('change')); }})()")).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

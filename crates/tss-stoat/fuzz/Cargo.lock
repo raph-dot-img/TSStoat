@@ -1359,9 +1359,11 @@ dependencies = [
  "bytes",
  "futures-util",
  "getrandom 0.4.4",
+ "hyper-util",
  "percent-encoding",
  "reqwest",
  "rustls",
+ "rustls-native-certs",
  "rustls-platform-verifier",
  "secrecy",
  "serde",
@@ -1370,8 +1372,10 @@ dependencies = [
  "time",
  "tokio",
  "tokio-tungstenite",
+ "tower-service",
  "tracing",
  "url",
+ "webpki-root-certs",
  "zeroize",
 ]
 

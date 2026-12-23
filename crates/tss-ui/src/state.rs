@@ -92,6 +92,8 @@ pub struct Ui {
     pub link: RwSignal<Link>,
     pub status: RwSignal<Option<AppStatus>>,
     pub settings: RwSignal<Settings>,
+    /// `None` until the program answers.
+    pub proxy: RwSignal<Option<Proxy>>,
     pub connection: RwSignal<Connection>,
     pub me: RwSignal<Option<UserId>>,
     pub limits: RwSignal<Option<Limits>>,
@@ -152,6 +154,7 @@ impl Ui {
             link: RwSignal::new(Link::Starting),
             status: RwSignal::new(None),
             settings: RwSignal::new(settings),
+            proxy: RwSignal::new(None),
             connection: RwSignal::new(Connection::Connecting),
             me: RwSignal::new(None),
             limits: RwSignal::new(None),
@@ -252,6 +255,11 @@ impl Ui {
             TimeoutFuture::new(if error { 9_000 } else { 4_000 }).await;
             self.toasts.update(|all| all.retain(|t| t.key != key));
         });
+    }
+
+    /// `true` also while the program has not answered: a warning too many does no harm.
+    pub fn has_proxy(self) -> bool {
+        self.proxy.with(|proxy| *proxy != Some(Proxy::Direct))
     }
 
     pub fn fail(self, error: &ApiError) {
@@ -792,10 +800,19 @@ impl Ui {
         if phase != Phase::Ready {
             self.clear();
         }
+        if phase == Phase::Locked {
+            self.proxy.set(None);
+        }
         if matches!(phase, Phase::Ready | Phase::LoggedOut) && before != Some(phase) {
             self.ask(Command::GetSettings, move |reply| {
                 if let Reply::Settings(settings) = reply {
                     self.settings.set(settings);
+                }
+            });
+            self.proxy.set(None);
+            self.ask(Command::GetProxy, move |reply| {
+                if let Reply::Proxy(proxy) = reply {
+                    self.proxy.set(Some(proxy));
                 }
             });
         }

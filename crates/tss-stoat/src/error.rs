@@ -22,6 +22,9 @@ pub enum Error {
     InvalidUrl(&'static str),
     #[error("connection failed")]
     Connect,
+    /// The proxy does not answer, or it does not reach the instance. Nothing left directly.
+    #[error("connection through the proxy failed")]
+    Proxy,
     /// The connection broke, or the answer did not arrive, after the request left.
     #[error("connection lost")]
     ConnectionLost,
@@ -52,6 +55,7 @@ impl Error {
         match self {
             Self::InvalidUrl(_)
             | Self::Connect
+            | Self::Proxy
             | Self::RateLimited { .. }
             | Self::InvalidRequest(_)
             | Self::FileTooLarge { .. }
@@ -199,6 +203,7 @@ mod tests {
             assert_eq!(error.delivery(), Delivery::Unknown, "{error}");
         }
         assert_eq!(Error::Connect.delivery(), Delivery::NotSent);
+        assert_eq!(Error::Proxy.delivery(), Delivery::NotSent);
         assert_eq!(
             Error::Api {
                 status: 403,

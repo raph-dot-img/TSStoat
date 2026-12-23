@@ -18,9 +18,10 @@ use url::Url;
 use crate::action::HumanAction;
 use crate::error::{ApiErrorKind, Error, Result};
 use crate::events::{Frame, Ready, ServerEvent, parse};
-use crate::http::random_below;
+use crate::http::{PROXY_PATIENCE, random_below};
 use crate::ids::Id;
 use crate::net::Resolver;
+use crate::proxy::Proxy;
 use crate::tls;
 
 /// Largest frame. The `Ready` event of a large account takes several megabytes.
@@ -134,12 +135,17 @@ impl Gateway {
     pub(crate) fn connect(
         mut url: Url,
         resolver: Resolver,
+        proxy: Option<Proxy>,
         token: Arc<SecretString>,
-        config: GatewayConfig,
+        mut config: GatewayConfig,
     ) -> Result<Self> {
         url.set_query(Some(QUERY));
+        if proxy.is_some() {
+            config.connect_timeout *= PROXY_PATIENCE;
+            config.pong_timeout *= PROXY_PATIENCE;
+        }
         let connector = match url.scheme() {
-            "wss" => Connector::Rustls(Arc::new(tls::client_config(&[])?)),
+            "wss" => Connector::Rustls(Arc::new(tls::client_config(&[], proxy.is_some())?)),
             _ => Connector::Plain,
         };
         let (events_sender, events) = mpsc::channel(config.queue.max(1));
@@ -147,6 +153,7 @@ impl Gateway {
         let task = Task {
             url,
             resolver,
+            proxy,
             token,
             config,
             connector,
@@ -196,6 +203,7 @@ impl From<Error> for End {
 struct Task {
     url: Url,
     resolver: Resolver,
+    proxy: Option<Proxy>,
     token: Arc<SecretString>,
     config: GatewayConfig,
     connector: Connector,
@@ -297,23 +305,30 @@ impl Task {
         }
     }
 
-    /// Connects, signs in and waits for the first state.
-    async fn open(&self) -> Result<(Socket, (Box<Ready>, Vec<Frame>)), End> {
+    async fn connect_directly(&self) -> Result<TcpStream> {
         let host = self
             .url
             .host_str()
-            .ok_or(End::Retry)?
+            .ok_or(Error::Connect)?
             .trim_start_matches('[')
             .trim_end_matches(']');
-        let port = self.url.port_or_known_default().ok_or(End::Retry)?;
+        let port = self.url.port_or_known_default().ok_or(Error::Connect)?;
         let addresses = self
             .resolver
             .resolve(host, port)
             .await
             .map_err(|_| Error::Connect)?;
-        let stream = TcpStream::connect(&*addresses)
+        TcpStream::connect(&*addresses)
             .await
-            .map_err(|_| Error::Connect)?;
+            .map_err(|_| Error::Connect)
+    }
+
+    /// Connects, signs in and waits for the first state.
+    async fn open(&self) -> Result<(Socket, (Box<Ready>, Vec<Frame>)), End> {
+        let stream = match &self.proxy {
+            Some(proxy) => proxy.connect(&self.url).await?,
+            None => self.connect_directly().await?,
+        };
         let _ = stream.set_nodelay(true);
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_FRAME))

@@ -7,6 +7,7 @@ mod gateway;
 mod hostile;
 mod media;
 mod messages;
+mod proxy;
 mod requests;
 mod servers;
 mod users;

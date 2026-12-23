@@ -52,7 +52,7 @@ pub fn run(data: Option<&Path>) -> bool {
         clock(SystemTime::now()),
         key(release::KEY),
         when(
-            tss_stoat::tls_config(&[]).is_ok(),
+            tss_stoat::tls_config(&[], false).is_ok(),
             Level::Failure,
             "the certificates of the system can be used",
             "the certificates of the system cannot be used: no connection is possible",

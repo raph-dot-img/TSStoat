@@ -115,6 +115,8 @@ pub enum ErrorCode {
     UnsupportedFile,
     RateLimited,
     Offline,
+    /// The proxy does not answer, or it does not reach the instance. Nothing left directly.
+    ProxyFailed,
     /// The instance refused the request.
     InstanceRejected,
     /// This build does not have the function.
