@@ -11,6 +11,21 @@ use tss_web::{Backend, MediaBody, Upload};
 pub const PASSPHRASE: &str = "une loutre range sept galets";
 pub const PASSWORD: &str = "invented password";
 
+/// Invented, and visible as such.
+pub const TOTP_KEY: &str = "LOUTRELOUTRELOUT";
+
+fn recovery_codes() -> Vec<SecretInput> {
+    (0..10).map(|n| format!("galet-{n:05}").into()).collect()
+}
+
+fn accepted(state: &State, proof: &AccountProof) -> Result<(), ApiError> {
+    match (state.totp, proof.method, proof.code.expose()) {
+        (true, MfaMethod::Totp, "123456") | (false, MfaMethod::Password, PASSWORD) => Ok(()),
+        (true, ..) => Err(ErrorCode::InvalidMfaCode.into()),
+        (false, ..) => Err(ErrorCode::InvalidCredentials.into()),
+    }
+}
+
 const HOUR: i64 = 3_600_000;
 
 pub struct Demo {
@@ -40,6 +55,8 @@ pub struct State {
     pub media_reads: u32,
     pub policies: Vec<PolicyChangeView>,
     old_session_revoked: bool,
+    /// The second factor of the account.
+    pub totp: bool,
 }
 
 pub fn user(name: &str) -> UserId {
@@ -277,6 +294,7 @@ impl Default for Demo {
                 media_reads: 0,
                 policies: Vec::new(),
                 old_session_revoked: false,
+                totp: true,
             }),
             events: broadcast::channel(256).0,
         }
@@ -468,6 +486,61 @@ impl Demo {
             Command::AcceptPolicyChanges => {
                 state.policies.clear();
                 Ok(Reply::Done)
+            }
+            Command::GetAccount => Ok(Reply::Account(AccountView {
+                email: "c***@example.org".into(),
+                totp: state.totp,
+                methods: if state.totp {
+                    vec![MfaMethod::Totp, MfaMethod::Recovery]
+                } else {
+                    vec![MfaMethod::Password]
+                },
+            })),
+            Command::ChangePassword { current, proof, .. } => {
+                if current.expose() != PASSWORD {
+                    return Err(ErrorCode::InvalidCredentials.into());
+                }
+                match proof {
+                    Some(proof) if state.totp => accepted(state, &proof)?,
+                    None if !state.totp => {}
+                    _ => return Err(ErrorCode::InvalidMfaCode.into()),
+                }
+                Ok(Reply::Done)
+            }
+            Command::ChangeUsername { password, .. } | Command::ChangeEmail { password, .. } => {
+                if password.expose() == PASSWORD {
+                    Ok(Reply::Done)
+                } else {
+                    Err(ErrorCode::InvalidCredentials.into())
+                }
+            }
+            Command::BeginTotp { proof } => {
+                accepted(state, &proof)?;
+                let width = 21;
+                Ok(Reply::TotpSetup(TotpSetup {
+                    secret: TOTP_KEY.to_owned().into(),
+                    qr: QrMatrix {
+                        width,
+                        cells: (0..width * width).map(|cell| cell % 3 == 0).collect(),
+                    },
+                    recovery_codes: recovery_codes(),
+                }))
+            }
+            Command::ConfirmTotp { code } => {
+                if code.expose() != "123456" {
+                    return Err(ErrorCode::InvalidMfaCode.into());
+                }
+                state.totp = true;
+                Ok(Reply::Done)
+            }
+            Command::DisableTotp { proof } => {
+                accepted(state, &proof)?;
+                state.totp = false;
+                Ok(Reply::Done)
+            }
+            Command::ShowRecoveryCodes { proof } | Command::RenewRecoveryCodes { proof } => {
+                accepted(state, &proof)?;
+                Ok(Reply::RecoveryCodes(recovery_codes()))
             }
             Command::ListMfaMethods => Ok(Reply::MfaMethods(vec![
                 MfaMethod::Totp,

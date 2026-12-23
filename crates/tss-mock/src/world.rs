@@ -34,7 +34,7 @@ pub(crate) fn fail<T>(kind: &str) -> Outcome<T> {
         "AlreadyFriends" | "AlreadySentRequest" | "Blocked" | "AlreadyInGroup"
         | "AlreadyInServer" | "UsernameTaken" => 409,
         "PayloadTooLarge" | "EmptyMessage" | "FileTooLarge" | "FileTooSmall" => 422,
-        "InternalError" => 500,
+        "InternalError" | "EmailFailed" => 500,
         _ => 400,
     };
     Err((status, json!({ "type": kind, "location": "tss-mock" })))

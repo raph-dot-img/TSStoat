@@ -80,6 +80,7 @@ What remains: a site can find out that a program listens on the port, by timing.
 - With `--no-open`, the address with the token is printed in the terminal. Whoever sees the terminal within 60 seconds can use it, once.
 - A token does not unlock the vault: the passphrase is still needed.
 - Directories are `0700` and files `0600` on Unix; on Windows the ACL is limited to the user.
+- The page shows the key of the authenticator application and the recovery codes, on request and after a proof of identity. The program does not save them. The clipboard gets them only if the user clicks Copy, and other programs can read it (ADR 0026).
 - After the program stops, another program can take its port. The page then sends nothing: the event stream must first repeat a secret that only our program knows. **A page that is loaded again, or opened by hand, comes from whoever holds the port.** Always open the interface from TSStoat, and never type the passphrase in a page that you opened yourself.
 - Connections are limited in number and in time. Another user can still take all the places and make the interface slow or unavailable.
 - **An administrator of the machine is not covered.**

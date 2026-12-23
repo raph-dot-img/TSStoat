@@ -383,7 +383,9 @@ pub fn proof_fields(
     };
     let options = methods.clone();
     on_cleanup(move || drop(code.try_set(String::new())));
-    (
+    // A list with one choice asks nothing.
+    let several = methods.len() > 1;
+    let list = move || {
         choice(
             ui.t(|t| t.mfa_method),
             move || {
@@ -399,7 +401,10 @@ pub fn proof_fields(
                     code.set(String::new());
                 }
             },
-        ),
+        )
+    };
+    (
+        several.then(list),
         field(move || text(method.get()), "password", code),
     )
         .into_any()

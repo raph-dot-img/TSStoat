@@ -214,7 +214,15 @@ pub fn error(error: &Error) -> ipc::ApiError {
         Error::RateLimited { retry_after } => wait(ErrorCode::RateLimited, *retry_after),
         Error::Api { kind, .. } => match kind {
             ApiErrorKind::InSlowmode { retry_after } => wait(ErrorCode::RateLimited, *retry_after),
-            ApiErrorKind::LockedOut => ErrorCode::RateLimited.into(),
+            ApiErrorKind::LockedOut | ApiErrorKind::DiscriminatorChangeRatelimited => {
+                ErrorCode::RateLimited.into()
+            }
+            ApiErrorKind::CompromisedPassword | ApiErrorKind::ShortPassword => {
+                ErrorCode::WeakPassword.into()
+            }
+            ApiErrorKind::UsernameTaken => ErrorCode::UsernameTaken.into(),
+            ApiErrorKind::InvalidUsername => ErrorCode::InvalidUsername.into(),
+            ApiErrorKind::Blacklisted | ApiErrorKind::EmailFailed => ErrorCode::EmailRefused.into(),
             ApiErrorKind::InvalidCredentials => ErrorCode::InvalidCredentials.into(),
             ApiErrorKind::InvalidToken | ApiErrorKind::DisallowedMfaMethod => {
                 ErrorCode::InvalidMfaCode.into()

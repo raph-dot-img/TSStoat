@@ -2,6 +2,7 @@
 //! or from a contact: they are hostile text, never markup.
 use crate::id::*;
 use crate::notifications::NotificationRules;
+use crate::secret::SecretInput;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -641,6 +642,32 @@ pub struct MessagePage {
 pub struct MemberPage {
     pub members: Vec<MemberView>,
     pub users: Vec<UserView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountView {
+    /// Shown as the instance gives it, whole or with a part hidden.
+    pub email: String,
+    /// The second factor is active.
+    pub totp: bool,
+    /// The proofs that Stoat accepts now.
+    pub methods: Vec<MfaMethod>,
+}
+
+/// What the user copies in an authenticator application, and on paper. The page
+/// must show it (ADR 0026). The program keeps no copy.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct TotpSetup {
+    pub secret: SecretInput,
+    /// The same secret, for the camera of a telephone.
+    pub qr: QrMatrix,
+    pub recovery_codes: Vec<SecretInput>,
+}
+
+impl std::fmt::Debug for TotpSetup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TotpSetup([redacted])")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

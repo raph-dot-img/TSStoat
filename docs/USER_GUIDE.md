@@ -188,7 +188,19 @@ Stoat accepts 100 messages at a time, and refuses those older than 7 days.
 
 - **Settings**, then **Stoat sessions** shows where your account is open. Stoat asks for a proof before it closes a session.
 - If the instance changes its terms, a notice shows. Read them, then click **I have read and I accept**. TSStoat accepts nothing for you.
-- To change your e-mail, your password, your username or the two-step verification, use the official client.
+- **Settings**, then **Stoat account** changes your username, your e-mail, your password and the two-step verification. Stoat asks for your password, and for a code if the verification is on.
+- After a change of e-mail, Stoat can send a link to the new address. Open it: the old address stays active until then.
+- The password of your Stoat account is not the passphrase of your vault. After a change, your other sessions can stay open. Close them in **Stoat sessions** if somebody knows the old password.
+- To create an account, recover a forgotten password or delete your account, use the official client.
+
+To turn on the two-step verification:
+
+1. Install an authenticator application on your telephone.
+2. In **Stoat account**, click **Turn on the verification**. Give your password.
+3. Keep the recovery codes away from this computer. They are the only way in if you lose your telephone, and TSStoat does not save them.
+4. Check **I have kept these codes**.
+5. Scan the QR code with the application, or copy the key.
+6. Type the code that the application shows. Click **Check and turn on**.
 
 ## 16. Several accounts
 

@@ -31,6 +31,7 @@ Read `SPEC.md` first: it is the authority. This file says where the work stands.
 
 ## What verify does not cover yet
 
+- The settings of the Stoat account (ADR 0026) were tried on the simulated server only.
 - The end-to-end step on the release binary only tests its command line. The daily run uses the same code, built with the test feature that permits HTTP on 127.0.0.1.
 - Only the CI runs the tests on Linux ARM, macOS and Windows: see the checks of pull request 1. Its first runs, on 2026-12-22, found two defects of the program, now corrected with a test each: a hole in the list of messages, and a deleted message that came back.
 - The release workflow was never executed: it needs a tag. `Windows build` ran once on `develop` (`d092a29`): the native build, `version` and `doctor` passed on Windows Server 2025, then the upload failed because the artifact storage of the account was full. The release workflow also uses this storage.
