@@ -185,6 +185,56 @@ async fn i10_tor_is_chosen_before_the_first_connection() {
     finish(&mock, &[&browser]);
 }
 
+/// The settings of the account use the route too, also when the proxy is down.
+#[tokio::test(flavor = "multi_thread")]
+async fn i10_the_account_settings_go_through_the_proxy() {
+    let trap = Trap::start().await.unwrap();
+    let mock = MockServer::start(Options {
+        announced_port: Some(trap.port()),
+        ..Options::default()
+    })
+    .await
+    .unwrap();
+    let alice = mock.create_user("alice");
+    let proxy = SocksProxy::start(0, mock.address()).await.unwrap();
+    let (mut browser, _base) = install(&mock, 1200).await;
+    let b = &mut browser;
+    choose_route(b, "tor").await;
+    b.fill("Adresse IP et port du proxy", &proxy.address().to_string())
+        .await;
+    b.screenshot("together-sign-in").await;
+    assert_eq!(b.accessibility().await, Vec::<String>::new());
+    sign_in(b, &alice).await;
+    online(b).await;
+
+    b.click("Réglages").await;
+    b.click("Compte Stoat").await;
+    b.wait_text("a***@example.org").await;
+    b.screenshot("together-account").await;
+    assert_eq!(b.accessibility().await, Vec::<String>::new());
+    b.click("Changer le nom").await;
+    b.fill("Nouveau nom d'utilisateur", "alicia").await;
+    b.fill("Mot de passe Stoat actuel", &alice.password).await;
+    b.click("Confirmer").await;
+    b.wait("document.querySelector('.me').innerText.includes('alicia')")
+        .await;
+
+    proxy.stop().await;
+    let changes = || calls(&mock, "PATCH /auth/account/change/password");
+    b.click("Changer le mot de passe").await;
+    b.fill("Mot de passe Stoat actuel", &alice.password).await;
+    let new = "seven grey pebbles";
+    b.fill("Nouveau mot de passe Stoat", new).await;
+    b.fill("Nouveau mot de passe, encore une fois", new).await;
+    b.click("Confirmer").await;
+    b.wait_text("La connexion par le proxy a échoué").await;
+    b.screenshot("together-proxy-down").await;
+
+    assert_eq!(changes(), 0);
+    assert_eq!(trap.visits(), 0, "a connection avoided the proxy");
+    mock.assert_no_violation();
+}
+
 async fn choose_route(b: &mut Browser, route: &str) {
     b.wait("document.querySelector('select')").await;
     b.eval(&format!("(() => {{ const s = document.querySelector('dialog select') ?? document.querySelector('select'); s.value = '{route}'; s.dispatchEvent(new Event('change')); }})()")).await;
