@@ -46,7 +46,23 @@ pub fn app() -> AnyView {
 /// An open dialog shows them itself: it hides all that is outside.
 pub fn toasts() -> AnyView {
     let ui = ui();
+    let node = NodeRef::<Div>::new();
+    // The glass of a dialog would keep them inside it, over its form. A popover
+    // goes out. It opens again for each change, to be above a newer dialog.
+    Effect::new(move |_| {
+        let any = ui.toasts.with(|all| !all.is_empty());
+        request_animation_frame(move || {
+            if let Some(region) = node.try_get_untracked().flatten() {
+                let _ = region.hide_popover();
+                if any {
+                    let _ = region.show_popover();
+                }
+            }
+        });
+    });
     div()
+        .node_ref(node)
+        .attr("popover", "manual")
         .class("toasts")
         .role("status")
         .aria_live("polite")

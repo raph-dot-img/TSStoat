@@ -879,6 +879,29 @@ async fn i12_the_panel_tells_who_reads_the_next_message() {
     no_problem(b);
 }
 
+/// The blur of a dialog would keep a notice inside it, over its form.
+#[tokio::test]
+async fn a_notice_stays_in_the_corner_of_the_window_over_a_dialog() {
+    let (_demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Club des Galets").await;
+    b.click("Réglages du serveur").await;
+    b.click("Émojis").await;
+    b.fill("Nom du nouvel émoji", "Loutre!").await;
+    b.choose_file("dialog input[type=file]", "loutre.gif", "GIF89a")
+        .await;
+    b.wait(
+        "(() => { \
+            const r = document.querySelector('.toast')?.getBoundingClientRect(); \
+            return r && Math.abs(innerWidth - 16 - r.right) < 2 \
+                && Math.abs(innerHeight - 16 - r.bottom) < 2 \
+                && !!document.elementFromPoint(r.x + 20, r.y + r.height / 2)?.closest('.toast'); })()",
+    )
+    .await;
+    b.screenshot("notice-over-dialog").await;
+    no_problem(b);
+}
+
 /// Small windows, and the ones of a zoom of 200 % or 400 %.
 #[tokio::test]
 async fn i4_a_long_draft_hides_no_encryption_state_and_no_decision() {
