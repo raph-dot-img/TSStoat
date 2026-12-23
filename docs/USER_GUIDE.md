@@ -59,13 +59,15 @@ The badge is always visible near the text area. It is about the **next** message
 | **Encrypted, not verified** | Stoat cannot read the message, unless somebody sat between you at first contact |
 | **Encrypted and verified** | The message is encrypted, and you have compared your safety numbers |
 
+The panel **Who can read?**, on the right, says the same in one sentence. In a narrow window, click the badge at the top of the conversation to open it. The orders of the encryption are in this panel: **Enable encryption**, **Safety number** and **Disappearing messages**.
+
 An encrypted conversation never goes back to clear by itself. If the encryption fails, the message is not sent.
 
 ## 6. Encrypt a conversation
 
 Both people must use TSStoat.
 
-1. Open the conversation. Click **Enable encryption**.
+1. Open the conversation. In the panel **Who can read?**, click **Enable encryption**.
 2. Wait for the answer of the other person. Before they agree, the conversation stays in clear.
 3. The other person clicks **Accept**.
 4. Compare your safety numbers (section 7).
@@ -87,7 +89,7 @@ Stoat can still read the old clear messages. The encryption protects only the me
 
 The verification proves that nobody sits between you.
 
-1. Click **Safety number**.
+1. In the panel **Who can read?**, click **Safety number**.
 2. Call the other person, or meet them. Do not use Stoat for this step.
 3. Compare the 60 digits. You can also import an image of their QR code with **Compare with an image of a QR code**.
 4. If everything is the same, click **Mark as verified**.
@@ -160,6 +162,8 @@ The program asks for the passphrases and does not show them. Never write them in
 The team of the instance receives a copy of the message and of its neighbours: up to 15 messages before and 15 after. In an encrypted conversation, the interface first shows the text that the report reveals in clear.
 
 ## 13. Notifications
+
+To remove the transparency of the bars and of the windows, clear **Glass effect** in **Settings**, then **General**.
 
 Notifications are off at first. Turn them on in **Settings**, then **General**. A notification says only **New message**. To see the text, check **Show the content in notifications**. Your system can then keep this text outside the vault.
 

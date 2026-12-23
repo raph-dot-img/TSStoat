@@ -65,6 +65,9 @@ pub enum Theme {
 pub struct Settings {
     pub locale: Locale,
     pub theme: Theme,
+    /// Translucent bars and windows. Settings saved before 0.2 do not have it.
+    #[serde(default = "enabled")]
+    pub glass: bool,
     pub auto_lock_minutes: u32,
     pub notifications: bool,
     /// Off by default: a notification then says only that a message arrived.
@@ -75,11 +78,16 @@ pub struct Settings {
     pub send_read_receipts: bool,
 }
 
+const fn enabled() -> bool {
+    true
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             locale: Locale::Fr,
             theme: Theme::System,
+            glass: true,
             auto_lock_minutes: 15,
             notifications: false,
             notification_content: false,

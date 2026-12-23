@@ -2,6 +2,14 @@
 
 Each version lists what changes for the user. The numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- New look: floating panels, message bubbles, and a glass effect that a setting turns off. TSStoat also turns it off when the system asks for less transparency.
+- The panel "Who can read?" tells who can read the next message. It holds the safety number, the timed messages and the order to enable encryption. In a narrow window, the badge at the top of the conversation opens it.
+- The friends are next to the name of the program, at the top left.
+
+Going back: version 0.1.0 cannot read the settings that this version saves.
+
 ## 0.1.0
 
 First version.

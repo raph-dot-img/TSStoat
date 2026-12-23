@@ -124,6 +124,15 @@ impl Browser {
         .await;
     }
 
+    /// The system asks for less transparency.
+    pub async fn prefer_opaque(&mut self) {
+        self.call(
+            "Emulation.setEmulatedMedia",
+            json!({"features": [{"name": "prefers-reduced-transparency", "value": "reduce"}]}),
+        )
+        .await;
+    }
+
     async fn call(&mut self, method: &str, params: Value) -> Value {
         let answer = self.try_call(method, params).await;
         answer.unwrap_or_else(|error| panic!("{method}: {error}"))

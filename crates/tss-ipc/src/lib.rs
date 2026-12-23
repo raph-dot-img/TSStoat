@@ -173,6 +173,16 @@ mod tests {
     }
 
     #[test]
+    fn settings_of_an_older_version_have_the_glass() {
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("glass");
+        assert_eq!(
+            serde_json::from_value::<Settings>(old).unwrap(),
+            Settings::default()
+        );
+    }
+
+    #[test]
     fn unknown_command_is_rejected() {
         assert!(serde_json::from_str::<Command>(r#"{"run_shell":{"x":1}}"#).is_err());
         assert!(
