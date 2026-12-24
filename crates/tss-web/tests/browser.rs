@@ -8,16 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use support::browser::Browser;
 use support::demo::{Demo, PASSPHRASE, PASSWORD, channel, message, server_channel, user};
+use support::{no_problem, sign_in, start};
 use tss_ipc::*;
 use tss_web::*;
-
-async fn start() -> (Arc<Demo>, Launcher) {
-    let server = LocalServer::bind(0).await.unwrap();
-    let launcher = server.launcher();
-    let demo = Arc::new(Demo::default());
-    tokio::spawn(server.serve(Arc::clone(&demo), std::future::pending()));
-    (demo, launcher)
-}
 
 fn pause(ms: u64) -> tokio::time::Sleep {
     tokio::time::sleep(Duration::from_millis(ms))
@@ -28,29 +21,6 @@ async fn signed_in(width: u32, height: u32) -> (Arc<Demo>, Launcher, Browser) {
     let (demo, launcher) = start().await;
     let browser = sign_in(&launcher, width, height).await;
     (demo, launcher, browser)
-}
-
-async fn sign_in(launcher: &Launcher, width: u32, height: u32) -> Browser {
-    let mut browser = Browser::start(width, height).await;
-    browser.open(&launcher.one_time_url().unwrap()).await;
-    browser.click("J'ai lu ces limites").await;
-    browser.fill("Phrase secrète", PASSPHRASE).await;
-    browser.fill("Répète la phrase secrète", PASSPHRASE).await;
-    browser.click("Créer le coffre").await;
-    browser.fill("E-mail", "otter@example.org").await;
-    browser.fill("Mot de passe", PASSWORD).await;
-    browser.click("Se connecter").await;
-    browser.fill("Code de l'application", "123456").await;
-    browser.click("Se connecter").await;
-    // On a small screen the list exists but is hidden.
-    browser
-        .wait("document.querySelector('.panel')?.textContent.includes('Sortie kayak')")
-        .await;
-    browser
-}
-
-fn no_problem(browser: &Browser) {
-    assert!(browser.problems.is_empty(), "{:#?}", browser.problems);
 }
 
 fn last_command(demo: &Demo) -> String {
@@ -447,106 +417,6 @@ async fn a_message_sent_twice_in_one_moment_still_changes() {
     demo.emit(Event::Message(Box::new(last)));
     b.wait("[...document.querySelectorAll('.message .text')].pop().innerText.includes('changé')")
         .await;
-}
-
-fn message_id(number: i64) -> MessageId {
-    message(&format!("n{number:04}"), "salon000", "bob", 0, "").id
-}
-
-/// Long lists do not slow the page. The limits are wide, because the machine
-/// of a test can be busy. `--nocapture` shows the real times.
-#[tokio::test]
-async fn long_lists_stay_fast() {
-    let (demo, launcher) = start().await;
-    {
-        let mut state = demo.state();
-        for i in 0..200 {
-            let view = server_channel(&format!("salon{i:03}"), &format!("salon-{i:03}"));
-            state.channels.insert(view.id.clone(), view);
-        }
-        let texts = (0..1_000).map(|i| {
-            let author = if i % 7 < 4 { "alice" } else { "bob" };
-            let text = format!("Message numéro {i}, avec **du gras** et https://a.example/{i}");
-            message(&format!("n{i:04}"), "salon000", author, i * 60_000, &text)
-        });
-        state.messages.insert(channel("salon000"), texts.collect());
-    }
-    let mut browser = sign_in(&launcher, 1280, 800).await;
-    let b = &mut browser;
-    b.eval(
-        "window.slowest = 0; new PerformanceObserver(list => { for (const e of list.getEntries()) \
-         window.slowest = Math.max(window.slowest, e.duration); }).observe({ type: 'longtask' })",
-    )
-    .await;
-    let mut report = Vec::new();
-    let mut watch = std::time::Instant::now();
-    let mut lap = |name: &str, most: u64| {
-        let time = watch.elapsed();
-        report.push(format!("{name}: {time:?}"));
-        assert!(time < Duration::from_millis(most), "{report:#?}");
-        watch = std::time::Instant::now();
-    };
-
-    b.click("Club des Galets").await;
-    b.wait(
-        "[...document.querySelectorAll('.panel')].some(p => p.textContent.includes('salon-199'))",
-    )
-    .await;
-    lap("server with 200 channels", 2_000);
-    b.click("salon-000").await;
-    b.wait_text("Message numéro 999").await;
-    lap("conversation", 5_000);
-    b.wait("(() => { const t = document.querySelector('.timeline'); return t.scrollTop > 0 && t.scrollHeight - t.scrollTop - t.clientHeight < 5; })()")
-        .await;
-    // The reader goes up to the first message. Each page keeps the place: the
-    // message that was at the top stays in view, even when the end is cut.
-    for first in (0..19).rev().map(|page| page * 50) {
-        let top = format!("document.querySelector('#m-{}')", message_id(first + 50));
-        b.eval("document.querySelector('.timeline').scrollTop = 0")
-            .await;
-        b.wait(&format!(
-            "document.querySelector('.timeline').innerText.includes('Message numéro {first},') \
-             && Math.abs({top}.getBoundingClientRect().top \
-             - document.querySelector('.above').getBoundingClientRect().bottom) < 120"
-        ))
-        .await;
-    }
-    lap("1000 messages upwards", 20_000);
-    b.click("Revenir aux messages récents").await;
-    b.wait_text("Message numéro 999").await;
-    lap("back to the end", 2_000);
-    for i in 1_000..2_000 {
-        let text = format!("Message numéro {i}");
-        demo.receive(message(
-            &format!("n{i:04}"),
-            "salon000",
-            "bob",
-            i * 60_000,
-            &text,
-        ));
-        if i % 100 == 99 {
-            b.wait_text(&text).await;
-        }
-    }
-    lap("1000 new messages", 20_000);
-    b.click_css("#composer").await;
-    b.insert("je tape").await;
-    b.wait("document.querySelector('#composer').value === 'je tape'")
-        .await;
-    lap("typing", 1_000);
-    b.wait("document.querySelectorAll('.message').length === 300")
-        .await;
-    b.click("Verrouiller").await;
-    b.wait_text("Coffre verrouillé").await;
-    b.fill("Phrase secrète", PASSPHRASE).await;
-    lap("lock", 2_000);
-    b.click("Déverrouiller").await;
-    b.wait("document.querySelector('.panel')?.textContent.includes('Sortie kayak')")
-        .await;
-    lap("unlock", 2_000);
-    println!("{report:#?}");
-    println!("slowest task: {} ms", b.eval("window.slowest").await);
-    no_problem(b);
 }
 
 /// The list keeps a limited number of rows. New messages remove the oldest ones while
