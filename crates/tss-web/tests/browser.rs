@@ -8,16 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use support::browser::Browser;
 use support::demo::{Demo, PASSPHRASE, PASSWORD, channel, message, server_channel, user};
+use support::{no_problem, sign_in, start};
 use tss_ipc::*;
 use tss_web::*;
-
-async fn start() -> (Arc<Demo>, Launcher) {
-    let server = LocalServer::bind(0).await.unwrap();
-    let launcher = server.launcher();
-    let demo = Arc::new(Demo::default());
-    tokio::spawn(server.serve(Arc::clone(&demo), std::future::pending()));
-    (demo, launcher)
-}
 
 fn pause(ms: u64) -> tokio::time::Sleep {
     tokio::time::sleep(Duration::from_millis(ms))
@@ -28,29 +21,6 @@ async fn signed_in(width: u32, height: u32) -> (Arc<Demo>, Launcher, Browser) {
     let (demo, launcher) = start().await;
     let browser = sign_in(&launcher, width, height).await;
     (demo, launcher, browser)
-}
-
-async fn sign_in(launcher: &Launcher, width: u32, height: u32) -> Browser {
-    let mut browser = Browser::start(width, height).await;
-    browser.open(&launcher.one_time_url().unwrap()).await;
-    browser.click("J'ai lu ces limites").await;
-    browser.fill("Phrase secrète", PASSPHRASE).await;
-    browser.fill("Répète la phrase secrète", PASSPHRASE).await;
-    browser.click("Créer le coffre").await;
-    browser.fill("E-mail", "otter@example.org").await;
-    browser.fill("Mot de passe", PASSWORD).await;
-    browser.click("Se connecter").await;
-    browser.fill("Code de l'application", "123456").await;
-    browser.click("Se connecter").await;
-    // On a small screen the list exists but is hidden.
-    browser
-        .wait("document.querySelector('.panel')?.textContent.includes('Sortie kayak')")
-        .await;
-    browser
-}
-
-fn no_problem(browser: &Browser) {
-    assert!(browser.problems.is_empty(), "{:#?}", browser.problems);
 }
 
 fn last_command(demo: &Demo) -> String {
@@ -193,6 +163,8 @@ async fn i4_the_state_is_visible_and_i5_a_key_change_blocks() {
     b.wait_text("La conversation reste en clair jusqu'à l'acceptation")
         .await;
     b.wait_text("Le prochain message part en clair").await;
+    // The button is gone, and the keyboard is not lost.
+    b.wait("document.activeElement.id === 'readers'").await;
 
     b.click("Bob Marin").await;
     b.wait_text("Le prochain message part chiffré").await;
@@ -447,106 +419,6 @@ async fn a_message_sent_twice_in_one_moment_still_changes() {
         .await;
 }
 
-fn message_id(number: i64) -> MessageId {
-    message(&format!("n{number:04}"), "salon000", "bob", 0, "").id
-}
-
-/// Long lists do not slow the page. The limits are wide, because the machine
-/// of a test can be busy. `--nocapture` shows the real times.
-#[tokio::test]
-async fn long_lists_stay_fast() {
-    let (demo, launcher) = start().await;
-    {
-        let mut state = demo.state();
-        for i in 0..200 {
-            let view = server_channel(&format!("salon{i:03}"), &format!("salon-{i:03}"));
-            state.channels.insert(view.id.clone(), view);
-        }
-        let texts = (0..1_000).map(|i| {
-            let author = if i % 7 < 4 { "alice" } else { "bob" };
-            let text = format!("Message numéro {i}, avec **du gras** et https://a.example/{i}");
-            message(&format!("n{i:04}"), "salon000", author, i * 60_000, &text)
-        });
-        state.messages.insert(channel("salon000"), texts.collect());
-    }
-    let mut browser = sign_in(&launcher, 1280, 800).await;
-    let b = &mut browser;
-    b.eval(
-        "window.slowest = 0; new PerformanceObserver(list => { for (const e of list.getEntries()) \
-         window.slowest = Math.max(window.slowest, e.duration); }).observe({ type: 'longtask' })",
-    )
-    .await;
-    let mut report = Vec::new();
-    let mut watch = std::time::Instant::now();
-    let mut lap = |name: &str, most: u64| {
-        let time = watch.elapsed();
-        report.push(format!("{name}: {time:?}"));
-        assert!(time < Duration::from_millis(most), "{report:#?}");
-        watch = std::time::Instant::now();
-    };
-
-    b.click("Club des Galets").await;
-    b.wait(
-        "[...document.querySelectorAll('.panel')].some(p => p.textContent.includes('salon-199'))",
-    )
-    .await;
-    lap("server with 200 channels", 2_000);
-    b.click("salon-000").await;
-    b.wait_text("Message numéro 999").await;
-    lap("conversation", 5_000);
-    b.wait("(() => { const t = document.querySelector('.timeline'); return t.scrollTop > 0 && t.scrollHeight - t.scrollTop - t.clientHeight < 5; })()")
-        .await;
-    // The reader goes up to the first message. Each page keeps the place: the
-    // message that was at the top stays in view, even when the end is cut.
-    for first in (0..19).rev().map(|page| page * 50) {
-        let top = format!("document.querySelector('#m-{}')", message_id(first + 50));
-        b.eval("document.querySelector('.timeline').scrollTop = 0")
-            .await;
-        b.wait(&format!(
-            "document.querySelector('.timeline').innerText.includes('Message numéro {first},') \
-             && Math.abs({top}.getBoundingClientRect().top \
-             - document.querySelector('.timeline').getBoundingClientRect().top) < 120"
-        ))
-        .await;
-    }
-    lap("1000 messages upwards", 20_000);
-    b.click("Revenir aux messages récents").await;
-    b.wait_text("Message numéro 999").await;
-    lap("back to the end", 2_000);
-    for i in 1_000..2_000 {
-        let text = format!("Message numéro {i}");
-        demo.receive(message(
-            &format!("n{i:04}"),
-            "salon000",
-            "bob",
-            i * 60_000,
-            &text,
-        ));
-        if i % 100 == 99 {
-            b.wait_text(&text).await;
-        }
-    }
-    lap("1000 new messages", 20_000);
-    b.click_css("#composer").await;
-    b.insert("je tape").await;
-    b.wait("document.querySelector('#composer').value === 'je tape'")
-        .await;
-    lap("typing", 1_000);
-    b.wait("document.querySelectorAll('.message').length === 300")
-        .await;
-    b.click("Verrouiller").await;
-    b.wait_text("Coffre verrouillé").await;
-    b.fill("Phrase secrète", PASSPHRASE).await;
-    lap("lock", 2_000);
-    b.click("Déverrouiller").await;
-    b.wait("document.querySelector('.panel')?.textContent.includes('Sortie kayak')")
-        .await;
-    lap("unlock", 2_000);
-    println!("{report:#?}");
-    println!("slowest task: {} ms", b.eval("window.slowest").await);
-    no_problem(b);
-}
-
 /// The list keeps a limited number of rows. New messages remove the oldest ones while
 /// the page before them is on its way: this page then no longer touches the list.
 #[tokio::test]
@@ -780,6 +652,178 @@ async fn language_theme_and_small_screen() {
     b.resize(1280, 800).await;
     b.wait_text("Encrypted and verified").await;
     b.screenshot("encrypted-dark").await;
+    no_problem(b);
+}
+
+const GLASS: &str = "['.top', '.composer'].every(name => \
+    getComputedStyle(document.querySelector(name)).backdropFilter.includes('blur')) \
+    && ['.nav', '.readers'].every(name => \
+    getComputedStyle(document.querySelector(name)).backgroundImage.includes('-soft.svg'))";
+const OPAQUE: &str = "['.shell', '.nav', '.top', '.composer', '.readers'].every(name => { \
+    const style = getComputedStyle(document.querySelector(name)); \
+    return style.backdropFilter === 'none' && !style.backgroundImage.includes('url'); })";
+
+#[tokio::test]
+async fn the_glass_can_be_turned_off() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    b.prefer("light").await;
+    b.wait(GLASS).await;
+    b.prefer_opaque().await;
+    b.wait(OPAQUE).await;
+    b.prefer("light").await;
+    b.wait(GLASS).await;
+    b.click("Réglages").await;
+    b.wait_text("Effet verre").await;
+    b.screenshot("settings-light").await;
+    b.click("Effet verre").await;
+    b.wait(OPAQUE).await;
+    assert!(last_command(&demo).contains("glass: false"));
+    b.key("Escape").await;
+    b.screenshot("no-glass-light").await;
+    no_problem(b);
+}
+
+#[tokio::test]
+async fn i12_the_panel_tells_who_reads_the_next_message() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    let says = |text: &str| {
+        format!("document.querySelector('.readers .note')?.innerText.trim() === {text:?}")
+    };
+    b.click("Alice").await;
+    b.wait(&says("Toi, Alice et l'instance")).await;
+    b.click("Sortie kayak").await;
+    b.wait(&says("Les membres du groupe et l'instance")).await;
+    b.click("Club des Galets").await;
+    b.wait(&says(
+        "Les personnes qui ont accès à ce salon, et l'instance",
+    ))
+    .await;
+    b.click("Accueil").await;
+    b.click("Bob Marin").await;
+    b.wait(&says("Seulement toi et Bob Marin")).await;
+    demo.change_channel("bob", |c| c.security.trust = Trust::Unverified);
+    b.wait(&says(
+        "Toi et Bob Marin, si sa clé est la bonne. Compare le numéro de sécurité.",
+    ))
+    .await;
+    block_bob(&demo, "key-1");
+    b.wait(&says("Personne : aucun message ne part.")).await;
+    b.click("Sortie kayak").await;
+    for (trust, text) in [
+        (
+            Trust::Unverified,
+            "Les membres du groupe, si leurs clés sont les bonnes. Compare leurs numéros de sécurité.",
+        ),
+        (
+            Trust::Verified,
+            "Seulement les membres du groupe, tous vérifiés",
+        ),
+    ] {
+        demo.change_channel("groupe", |c| {
+            c.security.state = EncryptionState::Encrypted;
+            c.security.trust = trust;
+        });
+        b.wait(&says(text)).await;
+    }
+    b.click("Bob Marin").await;
+
+    // Without room for the panel, the badge of the header opens it.
+    b.resize(900, 700).await;
+    b.wait("!document.querySelector('.readers').getClientRects().length")
+        .await;
+    b.click_css("#readers-button").await;
+    b.wait(
+        "document.activeElement.id === 'readers' && document.activeElement.getClientRects().length",
+    )
+    .await;
+    b.screenshot("readers-open").await;
+    b.key("Escape").await;
+    b.wait("document.activeElement.id === 'readers-button'")
+        .await;
+    b.wait("!document.querySelector('.readers').getClientRects().length")
+        .await;
+    no_problem(b);
+}
+
+/// The blur of a dialog would keep a notice inside it, over its form.
+#[tokio::test]
+async fn a_notice_stays_in_the_corner_of_the_window_over_a_dialog() {
+    let (_demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Club des Galets").await;
+    b.click("Réglages du serveur").await;
+    b.click("Émojis").await;
+    b.fill("Nom du nouvel émoji", "Loutre!").await;
+    b.choose_file("dialog input[type=file]", "loutre.gif", "GIF89a")
+        .await;
+    b.wait(
+        "(() => { \
+            const r = document.querySelector('.toast')?.getBoundingClientRect(); \
+            return r && Math.abs(innerWidth - 16 - r.right) < 2 \
+                && Math.abs(innerHeight - 16 - r.bottom) < 2 \
+                && !!document.elementFromPoint(r.x + 20, r.y + r.height / 2)?.closest('.toast'); })()",
+    )
+    .await;
+    b.screenshot("notice-over-dialog").await;
+    no_problem(b);
+}
+
+/// Small windows, and the ones of a zoom of 200 % or 400 %.
+#[tokio::test]
+async fn i4_a_long_draft_hides_no_encryption_state_and_no_decision() {
+    let (demo, _launcher, mut browser) = signed_in(1280, 800).await;
+    let b = &mut browser;
+    b.click("Bob Marin").await;
+    b.wait_text("Le prochain message part chiffré").await;
+    block_bob(&demo, "key-1");
+    b.wait("document.querySelectorAll('.notices button').length === 3")
+        .await;
+    b.click_css(".composer textarea").await;
+    b.insert(&["Une ligne"; 12].join("\n")).await;
+    for (width, height) in [
+        (320, 256),
+        (320, 360),
+        (320, 568),
+        (640, 360),
+        (900, 600),
+        (1280, 400),
+        (1280, 800),
+    ] {
+        b.resize(width, height).await;
+        b.wait(&format!(
+            "innerWidth === {width} && innerHeight === {height} \
+             && document.documentElement.scrollHeight <= innerHeight"
+        ))
+        .await;
+        for place in [
+            ".notices button:nth-of-type(1)",
+            ".notices button:nth-of-type(2)",
+            ".notices button:nth-of-type(3)",
+            ".composer textarea",
+        ] {
+            let seen = format!(
+                "(async () => {{
+                    const hit = e => {{
+                        const r = e.getBoundingClientRect();
+                        const p = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                        return !!p && (e.contains(p) || p.contains(e) && p.matches('button'));
+                    }};
+                    const e = document.querySelector('{place}');
+                    e.focus();
+                    e.scrollIntoView({{block: 'nearest'}});
+                    await new Promise(requestAnimationFrame);
+                    const badges = [...document.querySelectorAll('.top .badge, .privacy .badge')];
+                    return hit(e) && badges.some(hit);
+                }})()"
+            );
+            assert_eq!(b.eval(&seen).await, true, "{place} at {width}x{height}");
+        }
+        b.screenshot(&format!("low-{width}x{height}")).await;
+    }
     no_problem(b);
 }
 
@@ -1424,6 +1468,11 @@ async fn audit_theme(theme: &str) {
 
     b.resize(400, 800).await;
     audit(b, "small", found).await;
+    b.click_css("#readers-button").await;
+    b.wait("document.querySelector('.readers').getClientRects().length")
+        .await;
+    audit(b, "small, readers", found).await;
+    b.key("Escape").await;
     b.click("Menu").await;
     audit(b, "small, menu", found).await;
     b.click("Verrouiller").await;

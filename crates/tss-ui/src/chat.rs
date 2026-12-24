@@ -14,8 +14,11 @@ use leptos::either::Either;
 use leptos::ev;
 use leptos::html::*;
 use leptos::prelude::*;
+use send_wrapper::SendWrapper;
 use std::sync::Arc;
 use tss_ipc::*;
+use wasm_bindgen::JsCast as _;
+use wasm_bindgen::prelude::Closure;
 
 /// Messages of one author closer than this share one heading.
 const GROUP_MS: i64 = 5 * 60 * 1000;
@@ -41,35 +44,73 @@ pub fn conversation(id: ChannelId) -> AnyView {
                 .is_some_and(|c| c.server.is_some() || c.kind == ChannelKind::Group)
         })
     });
+    let kind = Memo::new(move |_| view.with(|c| c.as_ref().map(|c| c.kind)));
+    let readers_open = RwSignal::new(false);
+    let sheet = NodeRef::<Div>::new();
+    let (above, below) = (NodeRef::<Div>::new(), NodeRef::<Div>::new());
+    keep_clear(ui, sheet, above, "--above");
+    keep_clear(ui, sheet, below, "--below");
+    let panel = id.clone();
     div()
         .class("conversation")
+        .class(("direct", move || kind.get() == Some(ChannelKind::Direct)))
         .child((
-            top_bar(id.clone(), view, security, has_members),
-            move || {
-                if is_voice.get() {
-                    return div()
-                        .class("page-body")
-                        .child(p().child(ui.t(|t| t.voice_out_of_scope)))
-                        .into_any();
-                }
-                div()
-                    .class("columns")
-                    .child((
-                        div().class("thread").child((
-                            security::notices(id.clone(), security),
-                            timeline(id.clone()),
+            div().class("sheet").node_ref(sheet).child((
+                div().class("above").node_ref(above).child((
+                    top_bar(id.clone(), view, security, has_members, readers_open),
+                    div()
+                        .class("notices")
+                        .child(security::notices(id.clone(), security)),
+                )),
+                move || {
+                    if is_voice.get() {
+                        return div()
+                            .class("page-body")
+                            .child(p().child(ui.t(|t| t.voice_out_of_scope)))
+                            .into_any();
+                    }
+                    (
+                        timeline(id.clone()),
+                        div().class("below").node_ref(below).child((
                             typing_line(id.clone()),
                             chosen_bar(),
                             composer::composer(id.clone(), view, security),
                         )),
-                        move || {
-                            (has_members.get() && ui.members_open.get()).then(|| member_list(view))
-                        },
-                    ))
-                    .into_any()
-            },
+                    )
+                        .into_any()
+                },
+            )),
+            div().class("beside").child((
+                move || {
+                    (!is_voice.get())
+                        .then(|| security::reader_panel(panel.clone(), view, readers_open))
+                },
+                move || (has_members.get() && ui.members_open.get()).then(|| member_list(view)),
+            )),
         ))
         .into_any()
+}
+
+/// The bars float over the messages. The list keeps a free space of their
+/// height at each end, so that no message stays hidden.
+fn keep_clear(ui: Ui, sheet: NodeRef<Div>, bar: NodeRef<Div>, property: &'static str) {
+    Effect::new(move |_| {
+        let (Some(sheet), Some(bar)) = (sheet.get(), bar.get()) else {
+            return;
+        };
+        let watched = bar.clone();
+        let measure = Closure::<dyn FnMut()>::new(move || {
+            let height = format!("{}px", bar.offset_height());
+            let style = web_sys::HtmlElement::style(&sheet);
+            let _ = style.set_property(property, &height);
+            ui.layout.update(|n| *n = n.wrapping_add(1));
+        });
+        if let Ok(observer) = web_sys::ResizeObserver::new(measure.as_ref().unchecked_ref()) {
+            observer.observe(&watched);
+            let kept = SendWrapper::new((observer, measure));
+            on_cleanup(move || kept.0.disconnect());
+        }
+    });
 }
 
 /// Orders for the messages that a moderator chose.
@@ -134,15 +175,22 @@ fn top_bar(
     view: Memo<Option<ChannelView>>,
     security: Memo<ConversationSecurity>,
     has_members: Memo<bool>,
+    readers_open: RwSignal<bool>,
 ) -> AnyView {
     let ui = ui();
     let name = Memo::new(move |_| {
         view.with(|c| c.as_ref().map(|c| ui.channel_name(c)).unwrap_or_default())
     });
-    let (pinned, options) = (id.clone(), id.clone());
+    let (pinned, options) = (id.clone(), id);
     let person = Memo::new(move |_| view.with(|c| c.as_ref().and_then(|c| ui.other_person(c))));
+    let is_voice = Memo::new(move |_| {
+        view.with(|c| {
+            c.as_ref()
+                .is_some_and(|c| c.kind == ChannelKind::ServerVoice)
+        })
+    });
     header()
-        .class("top")
+        .class("top glass")
         .child((
             menu_button(),
             div().class("top-title").child((
@@ -162,8 +210,34 @@ fn top_bar(
                         .map(|text| p().class("topic ellipsis").child(summary(&text)))
                 },
             )),
-            move || security::badge(ui, security.with(ConversationSecurity::badge)),
-            encryption_actions(id, view, security),
+            span()
+                .class(move || if is_voice.get() { "" } else { "only-wide" })
+                .child(move || security::badge(ui, security.with(ConversationSecurity::badge))),
+            // A voice channel has no panel to open.
+            move || {
+                (!is_voice.get()).then(|| {
+                    button()
+                        .r#type("button")
+                        .id("readers-button")
+                        .class("readers-button")
+                        .attr("aria-controls", "readers")
+                        .attr("aria-expanded", move || readers_open.get().to_string())
+                        .on(ev::click, move |_| {
+                            readers_open.update(|open| *open = !*open);
+                            if readers_open.get_untracked() {
+                                // The panel is only there at the next drawing.
+                                request_animation_frame(|| {
+                                    crate::dialogs::focus_by_id("readers");
+                                });
+                            }
+                        })
+                        .child((
+                            move || security::badge(ui, security.with(ConversationSecurity::badge)),
+                            icon(Icon::Unfold),
+                            span().class("visually-hidden").child(ui.t(|t| t.who_reads)),
+                        ))
+                })
+            },
             move || {
                 person.get().map(|user| {
                     icon_button(Icon::People, ui.t(|t| t.profile), move || {
@@ -190,55 +264,6 @@ fn top_bar(
             },
         ))
         .into_any()
-}
-
-fn encryption_actions(
-    id: ChannelId,
-    view: Memo<Option<ChannelView>>,
-    security: Memo<ConversationSecurity>,
-) -> AnyView {
-    let ui = ui();
-    let kind = Memo::new(move |_| view.with(|c| c.as_ref().map(|c| c.kind)));
-    let state = Memo::new(move |_| security.with(|s| s.state));
-    (move || {
-        let possible = match kind.get() {
-            Some(ChannelKind::Direct) => ui.has(Feature::DirectEncryption),
-            Some(ChannelKind::Group) => ui.has(Feature::GroupEncryption),
-            _ => false,
-        };
-        if !possible {
-            return None;
-        }
-        let id = id.clone();
-        let other = view.with(|c| c.as_ref().and_then(|c| ui.other_person(c)));
-        match state.get() {
-            EncryptionState::Plain => Some(
-                text_button(Tone::Primary, ui.t(|t| t.encrypt_enable), move || {
-                    ui.act(Command::OfferEncryption {
-                        channel: id.clone(),
-                    });
-                })
-                .into_any(),
-            ),
-            EncryptionState::Encrypted | EncryptionState::KeyChanged => Some(
-                (
-                    other.map(|user| {
-                        icon_button(Icon::LockCheck, ui.t(|t| t.safety_number), move || {
-                            ui.dialog.set(Some(Dialog::Safety(user.clone())));
-                        })
-                    }),
-                    ui.has(Feature::DisappearingMessages).then(|| {
-                        icon_button(Icon::Clock, ui.t(|t| t.timer), move || {
-                            ui.dialog.set(Some(Dialog::Timer(id.clone())));
-                        })
-                    }),
-                )
-                    .into_any(),
-            ),
-            _ => None,
-        }
-    })
-    .into_any()
 }
 
 /// A row and what depends on the row before it.
@@ -436,6 +461,7 @@ fn message_row(placed: Placed) -> AnyView {
         Memo::new(move |_| message.with(|m| m.system.clone()))
     };
     let first = placed.first;
+    let mine = ui.is_me(&author);
     let chosen = Memo::new({
         let id = id.clone();
         move |_| ui.chosen.with(|all| all.contains(&id))
@@ -463,6 +489,7 @@ fn message_row(placed: Placed) -> AnyView {
         }),
         article()
             .class(if first { "message first" } else { "message" })
+            .class(("mine", mine))
             .class(("mentioned", move || is_mention.get()))
             .class(("chosen", move || chosen.get()))
             .id(format!("m-{id}"))
@@ -1091,7 +1118,7 @@ fn member_list(view: Memo<Option<ChannelView>>) -> AnyView {
         found.into_iter().map(|(_, _, id)| id).collect::<Vec<_>>()
     });
     aside()
-        .class("members")
+        .class("members soft-glass")
         .aria_label(ui.t(|t| t.members))
         .child((
             h2().child(move || format!("{} ({})", ui.texts().members, list.with(Vec::len))),

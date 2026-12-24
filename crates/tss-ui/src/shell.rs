@@ -46,7 +46,23 @@ pub fn app() -> AnyView {
 /// An open dialog shows them itself: it hides all that is outside.
 pub fn toasts() -> AnyView {
     let ui = ui();
+    let node = NodeRef::<Div>::new();
+    // The glass of a dialog would keep them inside it, over its form. A popover
+    // goes out. It opens again for each change, to be above a newer dialog.
+    Effect::new(move |_| {
+        let any = ui.toasts.with(|all| !all.is_empty());
+        request_animation_frame(move || {
+            if let Some(region) = node.try_get_untracked().flatten() {
+                let _ = region.hide_popover();
+                if any {
+                    let _ = region.show_popover();
+                }
+            }
+        });
+    });
     div()
+        .node_ref(node)
+        .attr("popover", "manual")
         .class("toasts")
         .role("status")
         .aria_live("polite")
@@ -81,7 +97,9 @@ fn ready() -> AnyView {
                     dialogs::focus_by_id("messages");
                 })
                 .child(ui.t(|t| t.skip_to_messages)),
-            div().class("nav").child((server_rail(), side_panel())),
+            div()
+                .class("nav soft-glass")
+                .child((brand(), server_rail(), side_panel())),
             // On a small screen, a touch outside closes the panel.
             div()
                 .class("nav-shade")
@@ -94,6 +112,48 @@ fn ready() -> AnyView {
                     Route::Channel(id) => chat::conversation(id),
                 },
             )),
+        ))
+        .into_any()
+}
+
+/// Name of the program, and the friends. They stay in view in a server too.
+fn brand() -> AnyView {
+    let ui = ui();
+    let active = Memo::new(move |_| ui.route.get() == Route::Friends);
+    let requests = Memo::new(move |_| {
+        ui.users.with(|all| {
+            all.values()
+                .filter(|u| u.relationship == Relationship::Incoming)
+                .count() as u32
+        })
+    });
+    header()
+        .class("brand")
+        .child((
+            span().class("brand-mark").aria_hidden("true"),
+            strong().class("grow").child(APP_SHORT_NAME),
+            button()
+                .r#type("button")
+                .class("icon-button friends")
+                .class(("active", move || active.get()))
+                .attr("aria-current", move || active.get().then_some("page"))
+                .title(ui.t(|t| t.friends))
+                .on(ev::click, move |_| {
+                    ui.server.set(None);
+                    ui.route.set(Route::Friends);
+                    ui.nav_open.set(false);
+                })
+                .child((
+                    icon(Icon::People),
+                    span().class("visually-hidden").child(ui.t(|t| t.friends)),
+                    // The bubble is hidden from screen readers.
+                    move || {
+                        let count = requests.get();
+                        (count > 0)
+                            .then(|| span().class("visually-hidden").child(format!("({count})")))
+                    },
+                    count_bubble(move || requests.get()),
+                )),
         ))
         .into_any()
 }
@@ -189,7 +249,7 @@ fn server_rail() -> AnyView {
                     ui.server.set(None);
                     ui.route.set(Route::Friends);
                 })
-                .child(icon(Icon::Home)),
+                .child((icon(Icon::Home), ui.t(|t| t.home))),
             For(ForProps::builder()
                 .each(move || {
                     ui.servers
@@ -331,43 +391,21 @@ fn home_panel() -> AnyView {
             found.into_iter().map(|(_, _, id)| id).collect::<Vec<_>>()
         })
     });
-    let friends_active = Memo::new(move |_| ui.route.get() == Route::Friends);
-    let requests = Memo::new(move |_| {
-        ui.users.with(|all| {
-            all.values()
-                .filter(|u| u.relationship == Relationship::Incoming)
-                .count() as u32
-        })
-    });
     nav()
         .class("panel")
         .aria_label(ui.t(|t| t.conversations))
         .child((
             div().class("panel-head").child((
                 h2().child(ui.t(|t| t.conversations)),
-                icon_button(Icon::Search, ui.t(|t| t.search), move || {
-                    ui.dialog.set(Some(Dialog::Search));
-                }),
                 icon_button(Icon::Plus, ui.t(|t| t.new_group), move || {
                     ui.dialog.set(Some(Dialog::NewGroup));
                 }),
             )),
             button()
                 .r#type("button")
-                .class("channel")
-                .class(("active", move || friends_active.get()))
-                .attr("aria-current", move || {
-                    friends_active.get().then_some("page")
-                })
-                .on(ev::click, move |_| {
-                    ui.route.set(Route::Friends);
-                    ui.nav_open.set(false);
-                })
-                .child((
-                    icon(Icon::People),
-                    span().class("grow").child(ui.t(|t| t.friends)),
-                    count_bubble(move || requests.get()),
-                )),
+                .class("search-button")
+                .on(ev::click, move |_| ui.dialog.set(Some(Dialog::Search)))
+                .child((icon(Icon::Search), ui.t(|t| t.search))),
             For(ForProps::builder()
                 .each(move || list.get())
                 .key(Clone::clone)
@@ -415,10 +453,18 @@ fn channel_item(id: ChannelId) -> AnyView {
                 .map(|c| (c.kind, ui.other_person(c), c.icon.clone()))
         })
     });
+    // Channels of a server are always in clear: the line would repeat itself.
+    let private = Memo::new(move |_| {
+        view.with(|c| {
+            let c = c.as_ref().filter(|c| c.server.is_none())?;
+            Some(c.security.badge())
+        })
+    });
     let seed = id.as_str().to_owned();
     button()
         .r#type("button")
         .class("channel")
+        .class(("with-state", move || private.get().is_some()))
         .class(("active", move || active.get()))
         .class(("unread", move || unread.get()))
         .attr("aria-current", move || active.get().then_some("page"))
@@ -436,25 +482,16 @@ fn channel_item(id: ChannelId) -> AnyView {
                 Some((ChannelKind::ServerVoice, ..)) => icon(Icon::Voice).into_any(),
                 _ => icon(Icon::Hash).into_any(),
             },
-            span().class("grow ellipsis").child(move || name.get()),
-            move || {
-                view.with(|c| {
-                    c.as_ref()
-                        .is_some_and(|c| c.security.badge() != Badge::Clear)
-                })
-                .then(|| {
-                    span()
-                        .class("mini-lock")
-                        .role("img")
-                        .aria_label(move || {
-                            view.with(|c| {
-                                c.as_ref()
-                                    .map_or("", |c| security::badge_text(ui, c.security.badge()))
-                            })
-                        })
-                        .child(icon(Icon::Lock))
-                })
-            },
+            span().class("channel-main").child((
+                span().class("ellipsis").child(move || name.get()),
+                move || {
+                    private.get().map(|badge| {
+                        span()
+                            .class("channel-state")
+                            .child((security::badge_icon(badge), security::badge_text(ui, badge)))
+                    })
+                },
+            )),
             move || {
                 unread.get().then(|| {
                     span()
@@ -587,10 +624,10 @@ fn friends() -> AnyView {
     let ui = ui();
     let username = RwSignal::new(String::new());
     div()
-        .class("page")
+        .class("page sheet")
         .child((
             header()
-                .class("top")
+                .class("top glass")
                 .child((menu_button(), h1().child(ui.t(|t| t.friends)))),
             div()
                 .id("messages")

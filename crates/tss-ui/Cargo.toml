@@ -31,7 +31,7 @@ web-sys = { version = "0.3", features = [
     "EventTarget", "File", "FileList", "History", "HtmlAnchorElement", "HtmlCollection", "HtmlDialogElement",
     "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "KeyboardEvent", "Location",
     "Navigator", "VisibilityState", "Notification", "NotificationOptions", "NotificationPermission",
-    "ScrollBehavior", "ScrollIntoViewOptions", "Storage", "Url", "Window", "ClipboardEvent",
+    "ResizeObserver", "ScrollBehavior", "ScrollIntoViewOptions", "Storage", "Url", "Window", "ClipboardEvent",
 ] }
 
 [dev-dependencies]

@@ -53,6 +53,10 @@ impl Browser {
                 "--disable-component-update",
                 "--disable-sync",
                 "--disable-default-apps",
+                // No other computer. Chromium asks Google if a password leaked, and its
+                // warning then blocks the page.
+                "--no-proxy-server",
+                "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost",
                 // CI containers run as root, where the sandbox cannot start.
                 "--no-sandbox",
             ])
@@ -116,10 +120,23 @@ impl Browser {
     }
 
     /// The theme of the system: `light` or `dark`.
+    /// The transparency is fixed too: some machines ask for less of it.
     pub async fn prefer(&mut self, theme: &str) {
         self.call(
             "Emulation.setEmulatedMedia",
-            json!({"features": [{"name": "prefers-color-scheme", "value": theme}]}),
+            json!({"features": [
+                {"name": "prefers-color-scheme", "value": theme},
+                {"name": "prefers-reduced-transparency", "value": "no-preference"},
+            ]}),
+        )
+        .await;
+    }
+
+    /// The system asks for less transparency.
+    pub async fn prefer_opaque(&mut self) {
+        self.call(
+            "Emulation.setEmulatedMedia",
+            json!({"features": [{"name": "prefers-reduced-transparency", "value": "reduce"}]}),
         )
         .await;
     }

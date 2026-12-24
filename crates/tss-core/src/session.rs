@@ -27,7 +27,10 @@ use crate::uploads::Uploads;
 use crate::views::error as api_error;
 
 pub(crate) const SPACE: Space = Space::new("program");
-pub(crate) const SETTINGS: &[u8] = b"settings";
+/// The settings, in the format of 0.1.0. That version refuses an unknown field,
+/// and then does not open the vault. A newer setting goes in its own record.
+const SETTINGS: &[u8] = b"settings";
+const GLASS: &[u8] = b"settings-glass";
 const ACCOUNT: &[u8] = b"account";
 /// Account that this profile belongs to. It stays after a sign-out, because the
 /// history and the keys of the profile are those of this account.
@@ -156,6 +159,35 @@ pub(crate) fn read<T: serde::de::DeserializeOwned>(
         .map(|value| serde_json::from_slice(&value))
         .transpose()
         .map_err(|_| crate::outbox::OutboxError::Damaged)
+}
+
+pub(crate) fn read_settings(
+    database: &Database,
+) -> std::result::Result<Option<Settings>, crate::outbox::OutboxError> {
+    let settings: Option<Settings> = read(database, SETTINGS)?;
+    let glass: Option<bool> = read(database, GLASS)?;
+    Ok(settings.map(|found| Settings {
+        glass: glass.unwrap_or(found.glass),
+        ..found
+    }))
+}
+
+fn in_first_format(settings: &Settings) -> serde_json::Result<serde_json::Value> {
+    let mut old = serde_json::to_value(settings)?;
+    if let Some(fields) = old.as_object_mut() {
+        fields.remove("glass");
+    }
+    Ok(old)
+}
+
+pub(crate) fn put_settings(batch: &mut Batch, settings: &Settings) -> serde_json::Result<()> {
+    batch.put(
+        SPACE,
+        SETTINGS,
+        &serde_json::to_vec(&in_first_format(settings)?)?,
+    );
+    batch.put(SPACE, GLASS, &serde_json::to_vec(&settings.glass)?);
+    Ok(())
 }
 
 fn put<T: Serialize>(batch: &mut Batch, key: &[u8], value: &T) -> Result<()> {
@@ -416,7 +448,7 @@ impl Sessions {
             .map_err(|error| store_error(&error))?;
         let database = SharedDatabase::new(database);
         let (settings, account) = with_database(&database, |database| {
-            let settings: Option<Settings> = read(database, SETTINGS)?;
+            let settings = read_settings(database)?;
             let account: Option<Account> = read(database, ACCOUNT)?;
             Ok((settings.unwrap_or_default(), account))
         })
@@ -472,7 +504,7 @@ impl Sessions {
         }
         let open = self.open()?;
         let mut batch = Batch::new();
-        put(&mut batch, SETTINGS, &settings)?;
+        put_settings(&mut batch, &settings).map_err(internal)?;
         open.commit(batch).await?;
         *lock(&open.settings) = settings.clone();
         self.emit(Event::Settings(settings));
@@ -846,6 +878,25 @@ async fn blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fields of 0.1.0, which refuses any other. Never add one here.
+    #[test]
+    fn version_0_1_0_can_read_the_saved_settings() {
+        let saved = in_first_format(&Settings::default()).unwrap();
+        let mut fields: Vec<_> = saved.as_object().unwrap().keys().collect();
+        fields.sort_unstable();
+        let expected = [
+            "auto_lock_minutes",
+            "locale",
+            "notification_content",
+            "notifications",
+            "send_read_receipts",
+            "theme",
+            "typing_in_clear",
+            "typing_in_encrypted",
+        ];
+        assert_eq!(fields, expected);
+    }
 
     #[test]
     fn idle_time_counts_the_sleep_of_the_machine() {
